@@ -9,7 +9,7 @@ import { salesThroughLabel } from "@/lib/sales-through-label";
 import { AD_ALERTS_URL, dashboardUrl } from "@/lib/api-urls";
 import { AdAlerts } from "@/components/ad-alerts";
 import { NaverCampaignMultiples } from "@/components/judge/naver-campaign-multiples";
-import { CHANNEL_LABELS, CHANNEL_COLORS, BRAND_LABELS, type DailyAdSpend } from "@/lib/types";
+import { CHANNEL_LABELS, BRAND_LABELS, channelColor, type DailyAdSpend } from "@/lib/types";
 import { useSearchParams, useRouter, usePathname } from "next/navigation";
 import { DeferredResponsiveContainer } from "@/components/deferred-chart";
 import { isPurchaseConversionMeasured, NAVER_ROAS_UNTRUSTED_ACCOUNTS } from "@/lib/conversion-tracking";
@@ -150,7 +150,7 @@ function AdsPageInner() {
       .map(([ch, v]) => ({
         channel: ch,
         label: channelMap[ch]?.label || CHANNEL_LABELS[ch] || ch,
-        color: channelMap[ch]?.color || CHANNEL_COLORS[ch] || "#6b7280",
+        color: channelMap[ch]?.color || channelColor(ch),
         ...v,
         roas: v.spend > 0 ? v.convValue / v.spend : 0,
         ctr: v.impressions > 0 ? (v.clicks / v.impressions) * 100 : 0,
@@ -387,7 +387,7 @@ function AdsPageInner() {
                   />
                   <Legend {...legendProps} {...legendToggleProps(roasToggle)} />
                   {activeChannels.map((ch) => (
-                    <Line key={ch} type="monotone" dataKey={ch} name={channelMap[ch]?.label || CHANNEL_LABELS[ch] || ch} stroke={CHANNEL_COLORS[ch] || "#6b7280"} strokeWidth={1.5} dot={false} isAnimationActive={false} hide={roasToggle.isHidden(ch)} {...activeDotProps} />
+                    <Line key={ch} type="monotone" dataKey={ch} name={channelMap[ch]?.label || CHANNEL_LABELS[ch] || ch} stroke={channelColor(ch)} strokeWidth={1.5} dot={false} isAnimationActive={false} hide={roasToggle.isHidden(ch)} {...activeDotProps} />
                   ))}
                 </LineChart>
               </DeferredResponsiveContainer>
@@ -419,8 +419,8 @@ function AdsPageInner() {
                       stackId="1"
                       hide={spendToggle.isHidden(ch)}
                       isAnimationActive={false}
-                      stroke={CHANNEL_COLORS[ch] || "#6b7280"}
-                      fill={CHANNEL_COLORS[ch] || "#6b7280"}
+                      stroke={channelColor(ch)}
+                      fill={channelColor(ch)}
                       fillOpacity={0.3}
                       {...activeDotProps}
                     />

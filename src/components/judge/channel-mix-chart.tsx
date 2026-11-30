@@ -18,7 +18,7 @@ import { axisEnd, daysBetween, lastDataDate } from "@/lib/bucket";
 import { kstDate } from "@/lib/date";
 import { periodAxis, periodKey, periodCalendarDays } from "@/lib/sales-period";
 import { biggestShareShift, SHARE_LOOKBACK, SHARE_MIN_SHIFT_PP } from "@/lib/judge-charts";
-import { BRAND_LABELS } from "@/lib/types";
+import { BRAND_LABELS, FALLBACK_COLOR } from "@/lib/types";
 import { useConfig } from "@/hooks/use-config";
 import { CalendarHeatmap } from "@/components/charts/calendar-heatmap";
 import { calendarPendingFrom, seriesTotal, topVisibleKey, TOTAL_LABEL, VISIBLE_TOTAL_LABEL } from "@/lib/chart-math";
@@ -31,7 +31,7 @@ import {
 //   처음엔 판단 그래프 문법대로 무채색 + 강조 하나로 그렸는데, 카페24·스마트스토어·기타가 다 회색이라
 //   누가 누군지 안 보였다. 쌓은 막대처럼 계열이 여럿인 그래프는 계열 색이 먼저다.
 //   가장 크게 움직인 하나는 색을 바꾸지 않고 테두리로 표시한다.
-const FALLBACK = "#6b7280";
+const FALLBACK = FALLBACK_COLOR;
 const INCOMPLETE_OPACITY = 0.45;
 
 interface SalesRow { date: string; channel?: string | null; brand?: string | null; revenue?: number | null }

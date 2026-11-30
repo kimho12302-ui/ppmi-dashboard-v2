@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { freshFetch } from "@/lib/fresh-fetch";
 import { API, StatusBadge } from "@/components/settings/shared";
-import { CHANNEL_COLORS } from "@/lib/types";
+import { CHANNEL_COLORS, FALLBACK_COLOR } from "@/lib/types";
 
 /* ── 채널 설정 탭 ── */
 interface ChannelRow { id: number; key: string; label: string; color: string; type: string; auto: boolean; order: number; active: boolean }
@@ -13,7 +13,7 @@ export function ChannelConfigTab() {
   const [channels, setChannels] = useState<ChannelRow[]>([]);
   const [status, setStatus] = useState<string | null>(null);
   const [editId, setEditId] = useState<number | null>(null);
-  const [form, setForm] = useState({ key: "", label: "", color: "#6b7280", type: "ad", auto: false, order: 0, active: true });
+  const [form, setForm] = useState({ key: "", label: "", color: FALLBACK_COLOR, type: "ad", auto: false, order: 0, active: true });
 
   const load = useCallback(async () => {
     const res = await freshFetch(`${API}?type=channel_config`);
@@ -27,7 +27,7 @@ export function ChannelConfigTab() {
     const payload = { type: "channel_config", data: { ...form, order: Number(form.order) } };
     const res = await fetch(API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
     setStatus(res.ok ? "✅ 저장 완료" : "❌ 저장 실패");
-    if (res.ok) { load(); setEditId(null); setForm({ key: "", label: "", color: "#6b7280", type: "ad", auto: false, order: 0, active: true }); }
+    if (res.ok) { load(); setEditId(null); setForm({ key: "", label: "", color: FALLBACK_COLOR, type: "ad", auto: false, order: 0, active: true }); }
   };
 
   const del = async (id: number) => {
@@ -94,7 +94,7 @@ export function ChannelConfigTab() {
             <button onClick={save} className="px-4 py-2 bg-primary text-primary-foreground rounded-md text-sm font-medium hover:opacity-90">
               {editId ? "수정" : "추가"}
             </button>
-            {editId && <button onClick={() => { setEditId(null); setForm({ key: "", label: "", color: "#6b7280", type: "ad", auto: false, order: 0, active: true }); }} className="text-sm text-muted-foreground hover:underline">취소</button>}
+            {editId && <button onClick={() => { setEditId(null); setForm({ key: "", label: "", color: FALLBACK_COLOR, type: "ad", auto: false, order: 0, active: true }); }} className="text-sm text-muted-foreground hover:underline">취소</button>}
             <StatusBadge status={status} />
           </div>
         </div>

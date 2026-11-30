@@ -13,6 +13,7 @@ import { PhotoSearch } from "@/components/photo-search";
 import { useFilterParams, useFetch } from "@/hooks/use-dashboard-data";
 import { formatNumber, formatCurrency, cn } from "@/lib/utils";
 import { bucketAxis } from "@/lib/bucket";
+import { FALLBACK_COLOR } from "@/lib/types";
 import {
   BarChart, Bar, LineChart, Line,
   XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Legend,
@@ -334,7 +335,7 @@ function ContentInner() {
                   {byType.map((r) => (
                     <tr key={r.content_type} className="border-b border-border/50 hover:bg-muted/50">
                       <td className="py-2 pr-4 font-medium">
-                        <span className="inline-block w-2 h-2 rounded-full mr-2" style={{ backgroundColor: TYPE_COLORS[r.content_type] || "#6b7280" }} />
+                        <span className="inline-block w-2 h-2 rounded-full mr-2" style={{ backgroundColor: TYPE_COLORS[r.content_type] || FALLBACK_COLOR }} />
                         {TYPE_LABELS[r.content_type] || r.content_type}
                       </td>
                       <td className="py-2 pr-4 text-right">{formatNumber(r.posts)}</td>
@@ -375,7 +376,7 @@ function ContentInner() {
                       dataKey={ct}
                       name={TYPE_LABELS[ct] || ct}
                       stackId="posts"
-                      fill={TYPE_COLORS[ct] || "#6b7280"}
+                      fill={TYPE_COLORS[ct] || FALLBACK_COLOR}
                     />
                   ))}
                 </BarChart>

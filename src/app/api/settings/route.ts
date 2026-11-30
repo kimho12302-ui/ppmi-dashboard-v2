@@ -5,6 +5,7 @@ import { cachedGET, revalidateAfter } from "@/lib/api-cache";
 import { fetchAll } from "@/lib/db";
 import { PNL_PRODUCTS, MANUAL_COST_KIND_MAX, isMissingTable } from "@/lib/bl-pnl";
 import { kstDate } from "@/lib/date";
+import { FALLBACK_COLOR } from "@/lib/types";
 
 const PNL_PRODUCT_KEYS = new Set<string>(PNL_PRODUCTS.map((p) => p.key));
 
@@ -372,7 +373,7 @@ async function postImpl(req: NextRequest) {
       case "brand_config": {
         const { key, label, color, order: ord, active, parent_key, category } = data;
         const { error } = await supabase.from("brand_config").upsert(
-          { key, label, color: color || "#6b7280", order: ord || 0, active: active !== false, parent_key: parent_key || null, category: category || null },
+          { key, label, color: color || FALLBACK_COLOR, order: ord || 0, active: active !== false, parent_key: parent_key || null, category: category || null },
           { onConflict: "key" }
         );
         if (error) throw error;
@@ -383,7 +384,7 @@ async function postImpl(req: NextRequest) {
       case "channel_config": {
         const { key, label, color, type: chType, auto: chAuto, order: ord, active } = data;
         const { error } = await supabase.from("channel_config").upsert(
-          { key, label, color: color || "#6b7280", type: chType || "ad", auto: chAuto || false, order: ord || 0, active: active !== false },
+          { key, label, color: color || FALLBACK_COLOR, type: chType || "ad", auto: chAuto || false, order: ord || 0, active: active !== false },
           { onConflict: "key" }
         );
         if (error) throw error;

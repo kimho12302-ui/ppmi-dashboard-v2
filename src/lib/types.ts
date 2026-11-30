@@ -218,7 +218,8 @@ export const IMPRESSION_SOURCE_COLORS: Record<string, string> = {
   coupang: COUPANG_COLOR,
 };
 
-const FALLBACK_COLOR = "#6b7280";
+/** 색이 정해지지 않은 키의 대체색(회색). 화면 곳곳의 `|| "#6b7280"` 사본을 이것으로 모았다(2026-12-01) */
+export const FALLBACK_COLOR = "#6b7280";
 export const brandColor = (key: string): string => BRAND_COLORS[key] || FALLBACK_COLOR;
 
 export const CHANNEL_LABELS: Record<string, string> = {

@@ -7,7 +7,7 @@ import { useFilterParams, useFetch } from "@/hooks/use-dashboard-data";
 import { LazyMount } from "@/components/lazy-mount";
 import { matchesBrand } from "@/lib/brand-groups";
 import { ProductTrendChart } from "@/components/product-trend-chart";
-import { CHANNEL_LABELS, SALES_CHANNEL_COLORS, BRAND_LABELS, BRAND_COLORS, type DailySales, type ProductSales } from "@/lib/types";
+import { CHANNEL_LABELS, SALES_CHANNEL_COLORS, BRAND_LABELS, FALLBACK_COLOR, brandColor, type DailySales, type ProductSales } from "@/lib/types";
 
 // 카테고리 분류는 브랜드마다 체계가 달라(너티=라인업, 아이언펫=키트/추가, 사입=유통 브랜드, 밸런스랩=검사/기타)
 // 여러 브랜드를 한 막대에 섞으면 읽을 수 없다. 브랜드 하나를 골랐을 때만 그린다(2026-11-04).
@@ -125,7 +125,7 @@ function SalesPageInner() {
       .map(([ch, v]) => ({
         channel: ch,
         label: channelMap[ch]?.label || CHANNEL_LABELS[ch] || ch,
-        color: channelMap[ch]?.color || SALES_CHANNEL_COLORS[ch] || "#6b7280",
+        color: channelMap[ch]?.color || SALES_CHANNEL_COLORS[ch] || FALLBACK_COLOR,
         ...v,
       }))
       .sort((a, b) => b.revenue - a.revenue);
@@ -266,7 +266,7 @@ function SalesPageInner() {
                 <XAxis {...yAxisProps} type="number" tickFormatter={(v) => `${(v / 10000).toFixed(0)}만`} />
                 <YAxis {...xAxisProps} type="category" dataKey="category" width={100} />
                 <Tooltip {...tooltipProps({ kind: "bar-h" })} formatter={(val) => (val == null ? "-" : formatCurrency(Number(val)))} />
-                <Bar {...barProps} isAnimationActive={false} dataKey="revenue" name="매출" fill={BRAND_COLORS[brand] || "#6b7280"} radius={BAR_RADIUS_H} />
+                <Bar {...barProps} isAnimationActive={false} dataKey="revenue" name="매출" fill={brandColor(brand)} radius={BAR_RADIUS_H} />
               </BarChart>
             </DeferredResponsiveContainer>
           </CardContent>
@@ -321,7 +321,7 @@ function SalesPageInner() {
                   <tr key={`${p.brand}-${p.product}`} className="border-b border-border/50 hover:bg-muted/50">
                     <td className="py-2 pr-4 text-muted-foreground">{i + 1}</td>
                     <td className="py-2 pr-4">
-                      <span className="text-xs px-1.5 py-0.5 rounded" style={{ backgroundColor: `${brandMap[p.brand]?.color || BRAND_COLORS[p.brand] || '#6b7280'}20`, color: brandMap[p.brand]?.color || BRAND_COLORS[p.brand] || '#6b7280' }}>
+                      <span className="text-xs px-1.5 py-0.5 rounded" style={{ backgroundColor: `${brandMap[p.brand]?.color || brandColor(p.brand)}20`, color: brandMap[p.brand]?.color || brandColor(p.brand) }}>
                         {brandMap[p.brand]?.label || BRAND_LABELS[p.brand] || p.brand}
                       </span>
                     </td>

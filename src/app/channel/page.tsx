@@ -7,7 +7,7 @@ import { useFilterParams, useFetch } from "@/hooks/use-dashboard-data";
 import { formatWon, cn } from "@/lib/utils";
 import { bucketAxis, bucketKey, bucketLabel, lastDataDate, type Gran } from "@/lib/bucket";
 import { md } from "@/lib/sales-through-label";
-import { SALES_GROUP_COLORS } from "@/lib/types";
+import { SALES_GROUP_COLORS, FALLBACK_COLOR } from "@/lib/types";
 import { DeferredResponsiveContainer } from "@/components/deferred-chart";
 import { LineChart, Line, XAxis, YAxis, Tooltip, ReferenceLine } from "recharts";
 import { ActiveDot, LINE_DOT, TIP_CARD_SM } from "@/components/charts/chart-style";
@@ -182,7 +182,7 @@ function ChannelInner() {
   const dumbbell = (() => {
     const withCmp = groups.filter((g) => g.cmp && (g.cmp.revenue > 0 || g.cmp.prevRevenue > 0));
     if (!withCmp.length || !data?.compareThrough || !data?.prevFrom || !data?.prevCompareThrough) return null;
-    const color = (k: string) => SALES_GROUP_COLORS[k] || "#6b7280";
+    const color = (k: string) => SALES_GROUP_COLORS[k] || FALLBACK_COLOR;
     const short = (l: string) => l.split(" (")[0];
     const rev: DumbbellRow[] = withCmp.map((g) => ({ key: g.key, label: short(g.label), color: color(g.key), prev: g.cmp!.prevRevenue, cur: g.cmp!.revenue }));
     // 광고비 0·5만 원 미만이면 어느 쪽인지 사실대로(chart-math dumbbellRoas, 테스트 있음)
@@ -287,7 +287,7 @@ function ChannelInner() {
                   <div key={g.key} className="rounded-lg border p-2 min-w-0">
                     <div className="flex items-baseline justify-between gap-2">
                       <span className="text-xs font-medium truncate flex items-center gap-1.5">
-                        <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: SALES_GROUP_COLORS[g.key] || "#6b7280" }} />
+                        <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: SALES_GROUP_COLORS[g.key] || FALLBACK_COLOR }} />
                         {g.label}
                       </span>
                       <span className="text-[11px] text-muted-foreground shrink-0">기간 {g.roasToSales.toFixed(2)}x</span>

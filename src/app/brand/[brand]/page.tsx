@@ -8,7 +8,7 @@ import { DateRangeSelector } from "@/components/ui/date-range-selector";
 import { useFilterParams, useFetch } from "@/hooks/use-dashboard-data";
 import { salesThroughLabel } from "@/lib/sales-through-label";
 import { formatCurrency, formatNumber, formatPercent, cn } from "@/lib/utils";
-import { BRAND_LABELS, AD_CHANNEL_COLORS, CHANNEL_COLORS } from "@/lib/types";
+import { BRAND_LABELS, AD_CHANNEL_COLORS, CHANNEL_COLORS, FALLBACK_COLOR } from "@/lib/types";
 import { useConfig } from "@/hooks/use-config";
 import { bucketize, bucketAxis, bucketLabel, isAfterLastData, lastDataDate, GRAN_LABELS, type Gran } from "@/lib/bucket";
 import { StoreDetailChartView } from "@/components/store-detail-chart";
@@ -338,7 +338,7 @@ function BrandInner({ brand }: { brand: string }) {
               <div className="space-y-2">
                 {adChannels.map(c => (
                   <BarRow key={c.channel} label={AD_CH_KOR[c.channel] || c.channel} value={c.spend} max={maxAd}
-                    sub={c.roas > 0 ? `${c.roas.toFixed(1)}x` : "-"} color={AD_CHANNEL_COLORS[c.channel] || "#6b7280"} />
+                    sub={c.roas > 0 ? `${c.roas.toFixed(1)}x` : "-"} color={AD_CHANNEL_COLORS[c.channel] || FALLBACK_COLOR} />
                 ))}
               </div>
             ) : <p className="text-sm text-muted-foreground py-6 text-center">광고 집행 없음</p>}

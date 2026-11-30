@@ -12,7 +12,7 @@ import { dashboardUrl, brandDetailUrl } from "@/lib/api-urls";
 import { useDataStatus } from "@/hooks/use-data-status";
 import { useConfig } from "@/hooks/use-config";
 import {
-  BRAND_LABELS, BRAND_COLORS, CHANNEL_LABELS, CHANNEL_COLORS, SALES_CHANNEL_COLORS, brandColor,
+  BRAND_LABELS, CHANNEL_LABELS, SALES_CHANNEL_COLORS, brandColor, channelColor,
 } from "@/lib/types";
 import { formatCurrency, formatNumber, formatPercent, formatRoas, isRoasUntracked } from "@/lib/utils";
 import {
@@ -117,7 +117,7 @@ function OverviewInner() {
     return (data?.channels || []).map((c) => ({
       channel: c.channel,
       label: channelMap[c.channel]?.label || CHANNEL_LABELS[c.channel] || c.channel,
-      color: channelMap[c.channel]?.color || CHANNEL_COLORS[c.channel] || "#6b7280",
+      color: channelMap[c.channel]?.color || channelColor(c.channel),
       spend: c.spend,
       roas: c.roas,
     })).sort((a, b) => b.spend - a.spend);
@@ -127,7 +127,7 @@ function OverviewInner() {
     return (data?.salesByChannel || []).map((c) => ({
       channel: c.channel,
       label: channelMap[c.channel]?.label || CHANNEL_LABELS[c.channel] || c.channel,
-      color: channelMap[c.channel]?.color || SALES_CHANNEL_COLORS[c.channel] || CHANNEL_COLORS[c.channel] || "#6b7280",
+      color: channelMap[c.channel]?.color || SALES_CHANNEL_COLORS[c.channel] || channelColor(c.channel),
       revenue: c.revenue,
     })).sort((a, b) => b.revenue - a.revenue);
   }, [data, channelMap]);
@@ -652,7 +652,7 @@ function OverviewInner() {
               {topProducts.slice(0, 5).map((p, i) => (
                 <div key={`${p.brand}-${p.product}`} className="flex items-center gap-2 text-sm">
                   <span className="text-muted-foreground w-4">{i + 1}</span>
-                  <span className="text-xs px-1 py-0.5 rounded shrink-0" style={{ backgroundColor: `${BRAND_COLORS[p.brand] || "#6b7280"}20`, color: BRAND_COLORS[p.brand] || "#6b7280" }}>
+                  <span className="text-xs px-1 py-0.5 rounded shrink-0" style={{ backgroundColor: `${brandColor(p.brand)}20`, color: brandColor(p.brand) }}>
                     {BRAND_LABELS[p.brand] || p.brand}
                   </span>
                   <span className="flex-1 truncate">{p.product}</span>

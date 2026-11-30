@@ -12,7 +12,7 @@ import {
 } from "recharts";
 import { xAxisProps, yAxisProps, gridProps, tooltipCardProps, TIP_CARD } from "@/components/charts/chart-style";
 import { ParetoChart, buildPareto, PARETO_LINE } from "@/components/charts/pareto-chart";
-import { AD_CHANNEL_COLORS, type KeywordPerformance } from "@/lib/types";
+import { AD_CHANNEL_COLORS, FALLBACK_COLOR, type KeywordPerformance } from "@/lib/types";
 import { CoupangKeywordSection } from "@/components/coupang-keywords";
 import { NaverSearchTermSection } from "@/components/naver-search-terms";
 import { SearchDemandSection } from "@/components/search-demand";
@@ -354,8 +354,8 @@ function KeywordsInner() {
                     <span
                       className="text-xs px-1.5 py-0.5 rounded"
                       style={{
-                        backgroundColor: `${PLATFORM_COLORS[k.platform] || '#6b7280'}20`,
-                        color: PLATFORM_COLORS[k.platform] || '#6b7280',
+                        backgroundColor: `${PLATFORM_COLORS[k.platform] || FALLBACK_COLOR}20`,
+                        color: PLATFORM_COLORS[k.platform] || FALLBACK_COLOR,
                       }}
                     >
                       {PLATFORM_LABELS[k.platform] || k.platform}

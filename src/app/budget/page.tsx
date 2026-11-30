@@ -5,7 +5,7 @@ import { PageShell } from "@/components/page-shell";
 import { KpiCard } from "@/components/ui/kpi-card";
 import { Card, CardContent } from "@/components/ui/card";
 import { useFetch } from "@/hooks/use-dashboard-data";
-import { BRAND_LABELS, BRAND_COLORS, CHANNEL_LABELS, type DailyAdTotal } from "@/lib/types";
+import { BRAND_LABELS, brandColor, CHANNEL_LABELS, type DailyAdTotal } from "@/lib/types";
 import { dailyAdsUrl } from "@/lib/api-urls";
 import { useConfig } from "@/hooks/use-config";
 import { formatCurrency, formatPercent } from "@/lib/utils";
@@ -152,7 +152,7 @@ function BudgetInner() {
           <div className="space-y-3">
             {(t?.perBrand || []).filter(b => b.targetAd > 0 || b.actualAd > 0).sort((a, b) => b.actualAd - a.actualAd).map((b) => {
               const label = brandMap[b.brand]?.label || BRAND_LABELS[b.brand] || b.brand;
-              const color = brandMap[b.brand]?.color || BRAND_COLORS[b.brand] || "#6b7280";
+              const color = brandMap[b.brand]?.color || brandColor(b.brand);
               // 초과(빨강)는 실제 돈 기준(오늘 장중 포함). 막대 길이·빠름(주황)은 세로선과 같은 날(광고비 원장 마지막 날)까지의 소진율.
               const over = b.adConsumption > 1;
               const through = b.adConsumptionThrough ?? b.adConsumption;
