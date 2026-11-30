@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { createSharedFetch, useSharedFetch } from "@/hooks/shared-fetch";
+import type { CollectorHealth } from "@/lib/data-sources";
 
 /**
  * /api/data-status 를 화면 여러 곳이 함께 쓴다(상단 레일 + KPI 신뢰도 배지 + 설정 패널).
@@ -28,16 +29,8 @@ export interface StatusSource {
   entry: string | null;
 }
 
-export interface CollectorHealth {
-  source: string;
-  lastRun: string | null;
-  lastSuccess: string | null;
-  latestDataDate: string | null;
-  rowsWritten: number | null;
-  ok: boolean;
-  health: "running" | "frozen" | "failing" | "stopped";
-  dataLagDays: number | null;
-}
+// 수집기 건강 타입은 서버 계산(data-sources.ts)과 같은 것을 쓴다(2026-12-01 중복 정리). type 만 가져와 화면 번들에 서버 코드가 들어오지 않는다.
+export type { CollectorHealth };
 
 export interface DataStatus {
   sources: StatusSource[];
@@ -50,53 +43,9 @@ export interface DataStatus {
   };
 }
 
-let cache: DataStatus | null = null;
-let inflight: Promise<DataStatus> | null = null;
-const listeners = new Set<() => void>();
-
-async function load(force = false): Promise<DataStatus> {
-  if (!force && cache) return cache;
-  if (!force && inflight) return inflight;
-  inflight = fetch("/api/data-status")
-    .then((r) => {
-      if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      return r.json();
-    })
-    .then((d: DataStatus) => {
-      cache = d;
-      inflight = null;
-      listeners.forEach((fn) => fn());
-      return d;
-    })
-    .catch((e) => {
-      inflight = null;
-      throw e;
-    });
-  return inflight;
-}
+const store = createSharedFetch<DataStatus>("/api/data-status");
 
 export function useDataStatus() {
-  const [data, setData] = useState<DataStatus | null>(cache);
-  const [failed, setFailed] = useState(false);
-
-  const refresh = useCallback(async () => {
-    setFailed(false);
-    try {
-      setData(await load(true));
-    } catch {
-      setFailed(true);
-    }
-  }, []);
-
-  useEffect(() => {
-    let alive = true;
-    const onChange = () => { if (alive) setData(cache); };
-    listeners.add(onChange);
-    load()
-      .then((d) => { if (alive) setData(d); })
-      .catch(() => { if (alive) setFailed(true); });
-    return () => { alive = false; listeners.delete(onChange); };
-  }, []);
-
+  const { data, failed, refresh } = useSharedFetch(store);
   return { data, failed, refresh };
 }
