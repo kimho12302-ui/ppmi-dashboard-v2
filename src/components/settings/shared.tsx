@@ -8,11 +8,13 @@ export const API = "/api/settings";
 // ★ IA(2026-09): 매일 하는 입력(daily/upload)과 어쩌다 만지는 설정(나머지)을 분리한다.
 //   이전에는 7개가 한 줄에 섞여 있었고 진입점이 사이드바 최하단 "설정" 뿐이라,
 //   최빈 작업이 configuration 뒤에 숨어 있었다. /daily 가 앞의 둘만 보여준다.
-export const DAILY_TAB_KEYS = ["daily", "upload"] as const;
+// 2026-12-01 「리뷰/CS」(reviewcs)는 매일 보는 일이라 두 화면 다 보인다.
+export const DAILY_TAB_KEYS = ["daily", "upload", "reviewcs"] as const;
 
 export const TABS = [
   { key: "daily", label: "📋 일일 입력" },
   { key: "upload", label: "📤 엑셀 업로드" },
+  { key: "reviewcs", label: "💬 리뷰/CS" },
   { key: "brands", label: "🏷️ 브랜드" },
   { key: "channels", label: "📡 채널" },
   { key: "costs", label: "💰 제품 원가" },

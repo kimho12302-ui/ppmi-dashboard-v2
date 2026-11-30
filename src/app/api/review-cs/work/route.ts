@@ -1,0 +1,57 @@
+// PC 일꾼의 할 일과 결과 (2026-12-01). 규칙은 src/lib/review-cs-core.ts(validateWork·runWork).
+//   GET  /api/review-cs/work   → { reviews: 승인된 리뷰(쿠팡 제외), asks: 대기 중인 물어보기 }  오래된 것부터
+//   POST /api/review-cs/work   ← { results: [{type:'review', id, status:'posting'|'posted'|'failed', error?},
+//                                            {type:'ask', id, status:'answered'|'failed', answer?}] }
+//   둘 다 헤더 x-ppmi-key 필수(라우트 안에서 다시 본다). 관리자 키가 없거나 표가 없으면 GET 200 {setupNeeded}, POST 503.
+//   조건이 안 맞는 결과(이미 처리됨·없는 id)는 items[].applied=false 로 알려 주고 전체는 200.
+import { NextRequest, NextResponse } from "next/server";
+import { API_KEY_HEADER, isApiKeyValid } from "@/lib/team-auth";
+import { loadWork, reviewCsDb } from "@/lib/review-cs";
+import { runWork, validateWork } from "@/lib/review-cs-core";
+
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
+
+const NO_STORE = { "Cache-Control": "private, no-store" };
+const WORK_FAIL = "할 일을 불러오지 못했습니다";
+const unauthorized = () => NextResponse.json({ ok: false, error: "수집기 접근 키(x-ppmi-key)가 필요합니다" }, { status: 401 });
+
+export async function GET(req: NextRequest) {
+  if (!isApiKeyValid(req.headers.get(API_KEY_HEADER))) return unauthorized();
+  const ready = reviewCsDb();
+  if (!ready.ok) return NextResponse.json({ setupNeeded: true, why: ready.why }, { headers: NO_STORE });
+  try {
+    const res = await loadWork(ready.client);
+    if (res.kind === "setup") return NextResponse.json({ setupNeeded: true, why: res.why }, { headers: NO_STORE });
+    if (res.kind === "error") {
+      console.error("[review-cs work GET]", res.error?.code ?? "", res.error?.message ?? "");
+      return NextResponse.json({ error: WORK_FAIL }, { status: 500, headers: NO_STORE });
+    }
+    return NextResponse.json({ setupNeeded: false, ...res.data }, { headers: NO_STORE });
+  } catch (e) {
+    console.error("[review-cs work GET]", e instanceof Error ? e.message : String(e));
+    return NextResponse.json({ error: WORK_FAIL }, { status: 500, headers: NO_STORE });
+  }
+}
+
+export async function POST(req: NextRequest) {
+  if (!isApiKeyValid(req.headers.get(API_KEY_HEADER))) return unauthorized();
+  const ready = reviewCsDb();
+  if (!ready.ok) return NextResponse.json({ ok: false, setupNeeded: true, error: ready.why }, { status: 503 });
+  let body: unknown;
+  try {
+    body = await req.json();
+  } catch {
+    return NextResponse.json({ ok: false, error: "JSON 파싱 실패" }, { status: 400 });
+  }
+  const v = validateWork(body);
+  if (!v.ok) return NextResponse.json({ ok: false, error: v.error, details: v.details }, { status: 400 });
+  try {
+    const res = await runWork(ready.db, v.value, Date.now());
+    if (res.status === 500) console.error("[review-cs work POST]", res.body.step ?? "", res.body.code ?? "");
+    return NextResponse.json(res.body, { status: res.status });
+  } catch (e) {
+    console.error("[review-cs work POST]", e instanceof Error ? e.message : String(e));
+    return NextResponse.json({ ok: false, error: "결과를 저장하지 못했습니다" }, { status: 500 });
+  }
+}

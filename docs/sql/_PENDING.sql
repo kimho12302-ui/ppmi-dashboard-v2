@@ -1,4 +1,12 @@
 -- ============================================================
+--  ★ 2026-12-01 추가: 「리뷰/CS」 탭 → 별도 파일 하나만 붙여넣으면 된다
+--    docs/sql/2026-12-01-review-cs.sql  (표 4개 cs_inbox·review_inbox·cs_asks·cs_knowledge, RLS 켬, anon·authenticated 권한 없음)
+--    ★ 먼저 Vercel Production 환경변수 SUPABASE_SERVICE_ROLE_KEY 를 넣는다(Supabase Project Settings > API > service_role).
+--      이 표들은 관리자 키로만 읽고 쓴다. 키·SQL 전에는 탭이 「설정 필요」만 보인다
+--    끝의 확인 select 셋을 하나씩 실행: ① rls 넷 다 true ② 0행 ③ 0행이면 정상
+-- ============================================================
+
+-- ============================================================
 --  ★ 2026-11-27 추가: 키워드 화면 네이버 검색어 30일 시간 초과 → 별도 파일 하나, 한 줄짜리
 --    docs/sql/2026-11-27-naver-search-term-timeout.sql  (naver_search_term_summary 에만 함수 단위 한도 12초)
 --    안 돌리면 30일 네이버 검색어가 계속 57014 로 실패한다. 끝의 select 에 {statement_timeout=12s} 가 보이면 정상

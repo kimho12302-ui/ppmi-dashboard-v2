@@ -4,7 +4,7 @@ import type { ScreenGuide } from "../types";
 // 코드 대조: src/components/settings-screen.tsx(mode=all) · settings/brand-config-tab.tsx · channel-config-tab.tsx ·
 //   cost-tab.tsx · targets-tab.tsx · events-tab.tsx · event-markers.tsx(EventManagerPanel) · src/app/api/settings/route.ts ·
 //   api/targets · api/monthly-summary·api/dashboard(원가는 manufacturing_cost 만 씀)
-// 「📋 일일 입력」·「📤 엑셀 업로드」 두 탭은 일일 입력 화면과 같은 구현이라 자세한 설명은 daily.ts 에 있다.
+// 「📋 일일 입력」·「📤 엑셀 업로드」·「💬 리뷰/CS」(2026-12-01) 세 탭은 일일 입력 화면과 같은 구현이라 자세한 설명은 daily.ts 에 있다.
 // 2026-11-10 재기획 맞춤: 색 정본은 src/lib/types.ts(BRAND_COLORS·CHANNEL_COLORS). 기본 브랜드·채널 색은 이 화면에서 바꿔도
 // 반영되지 않는다(brand-config-tab.tsx·channel-config-tab.tsx 안내문, use-config.ts). 일일 입력 탭은 입력 표 먼저·상태 칸 접힘.
 
@@ -16,12 +16,12 @@ const guide: ScreenGuide = {
     {
       target: "",
       title: "설정",
-      body: "대시보드 계산에 쓰이는 기준값을 넣는 곳입니다. 위쪽 탭 여덟 개로 오가고, 고른 탭은 주소에 남아(예: /settings?tab=targets) 링크로 바로 열립니다. 앞의 두 탭은 「일일 입력」 화면과 같습니다. ← → 키로도 넘길 수 있습니다.",
+      body: "대시보드 계산에 쓰이는 기준값을 넣는 곳입니다. 위쪽 탭 아홉 개로 오가고, 고른 탭은 주소에 남아(예: /settings?tab=targets) 링크로 바로 열립니다. 앞의 세 탭은 「일일 입력」 화면과 같습니다. ← → 키로도 넘길 수 있습니다.",
     },
     {
       target: "settings-tabs",
-      title: "탭 여덟 개",
-      body: "「📋 일일 입력」·「📤 엑셀 업로드」는 매일 하는 일, 「🏷️ 브랜드」·「📡 채널」·「💰 제품 원가」·「🎯 목표 설정」·「📅 이벤트 관리」·「📦 재고」는 가끔 만지는 설정입니다. 좁은 화면에서는 탭 줄을 옆으로 밀어 봅니다.",
+      title: "탭 아홉 개",
+      body: "「📋 일일 입력」·「📤 엑셀 업로드」·「💬 리뷰/CS」는 매일 하는 일, 「🏷️ 브랜드」·「📡 채널」·「💰 제품 원가」·「🎯 목표 설정」·「📅 이벤트 관리」·「📦 재고」는 가끔 만지는 설정입니다. 좁은 화면에서는 탭 줄을 옆으로 밀어 봅니다.",
     },
     {
       target: "settings-tab-daily",
@@ -32,6 +32,11 @@ const guide: ScreenGuide = {
       target: "settings-tab-upload",
       title: "📤 엑셀 업로드",
       body: "판매 실적(이카운트) 엑셀과 쿠팡 광고 보고서를 올리는 탭입니다. 판매 실적은 파일 안 날짜를 알아서 읽습니다.",
+    },
+    {
+      target: "settings-tab-reviewcs",
+      title: "💬 리뷰/CS",
+      body: "스마트스토어·쿠팡·톡톡 새 문의와 리뷰를 한곳에서 보는 탭입니다. 회사 PC 가 아침과 16:30 에 새 문의·추천 답·리뷰 초안을 올립니다. 「설정 필요」만 보이면 아직 준비 전입니다(시스템 담당 몫).",
     },
     {
       target: "settings-tab-brands",
@@ -111,6 +116,7 @@ const guide: ScreenGuide = {
           rows: [
             ["「📋 일일 입력」", "퍼널·GFA·건별 비용·마케팅 이벤트", "퍼널·광고비·이익 (일일 입력 매뉴얼)"],
             ["「📤 엑셀 업로드」", "판매 실적·쿠팡 광고 보고서 파일", "매출·광고비 (일일 입력 매뉴얼)"],
+            ["「💬 리뷰/CS」", "새 문의 처리, 리뷰 답글 승인, 바로 물어보기", "숫자 계산에는 안 쓰임 (일일 입력 매뉴얼 「💬 리뷰/CS」 절)"],
             ["「🏷️ 브랜드」", "브랜드 이름·색·카테고리", "화면에 보이는 브랜드 이름(기본 네 브랜드 색은 고정, 새 브랜드 색만 반영)"],
             ["「📡 채널」", "채널 이름·색·종류", "화면에 보이는 채널 이름(기본 채널 색은 고정, 새 채널 색만 반영)"],
             ["「💰 제품 원가」", "제품별 원가·제조원가·배송비, 월별 총배송비", "Overview·월별 요약의 원가·배송비·이익"],
@@ -125,9 +131,9 @@ const guide: ScreenGuide = {
     },
     {
       id: "daily-tabs",
-      title: "📋 일일 입력 · 📤 엑셀 업로드 탭",
+      title: "📋 일일 입력 · 📤 엑셀 업로드 · 💬 리뷰/CS 탭",
       blocks: [
-        { kind: "p", text: "두 탭은 사이드바 「일일 입력」 화면과 **같은 화면** 입니다. 같은 곳에 저장되고 같은 결과가 나옵니다. 칸마다의 사용법, 빈 칸이 0 으로 덮이는 함정, 저장 뒤 문구 뜻은 「일일 입력」 화면의 「매뉴얼」을 여세요." },
+        { kind: "p", text: "세 탭은 사이드바 「일일 입력」 화면과 **같은 화면** 입니다. 같은 곳에 저장되고 같은 결과가 나옵니다. 칸마다의 사용법, 빈 칸이 0 으로 덮이는 함정, 저장 뒤 문구 뜻은 「일일 입력」 화면의 「매뉴얼」을 여세요." },
         { kind: "p", text: "「대시보드 상태」 화면이나 상태 띠의 「입력하기 →」·「일일 입력 →」 링크는 이 설정 화면의 두 탭으로 열리는 경우가 많습니다(예: /settings?tab=upload, /settings?tab=daily). 어느 쪽에서 넣어도 같습니다." },
       ],
     },

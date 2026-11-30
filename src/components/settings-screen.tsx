@@ -13,6 +13,7 @@ import { TargetsTab } from "@/components/settings/targets-tab";
 import { UploadTab } from "@/components/settings/upload-tab";
 import { EventsTab } from "@/components/settings/events-tab";
 import { InventoryTab } from "@/components/settings/inventory-tab";
+import { ReviewCsTab } from "@/components/settings/review-cs-tab";
 
 export type SettingsMode = "all" | "daily";
 
@@ -57,6 +58,7 @@ function SettingsInner({ mode }: { mode: SettingsMode }) {
 
       {tab === "daily" && <DailyInputTab onSwitchTab={setTab} />}
       {tab === "upload" && <UploadTab />}
+      {tab === "reviewcs" && <ReviewCsTab />}
       {!daily && tab === "brands" && <BrandConfigTab />}
       {!daily && tab === "channels" && <ChannelConfigTab />}
       {!daily && tab === "costs" && <CostTab />}
