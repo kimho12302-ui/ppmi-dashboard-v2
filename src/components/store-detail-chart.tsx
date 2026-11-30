@@ -10,6 +10,7 @@ import {
   ComposedChart, Bar, Line, XAxis, YAxis, Tooltip, Legend, CartesianGrid,
 } from "recharts";
 import { DeferredResponsiveContainer } from "@/components/deferred-chart";
+import { ToggleButtons } from "@/components/ui/toggle-buttons";
 import {
   xAxisProps, yAxisProps, gridProps, legendProps, tooltipProps, barProps, activeDotProps, BAR_RADIUS,
   useSeriesToggle, legendToggleProps,
@@ -96,15 +97,7 @@ export function StoreDetailChartView({ data, from, to }: { data: StoreDetailResp
                 </button>
               ))}
             </div>
-            <div className="flex items-center gap-0.5 rounded-lg bg-muted p-1">
-              {GRAN_LABELS.map((g) => (
-                <button key={g.key} onClick={() => setGran(g.key)}
-                  className={cn("px-2.5 py-1 text-xs font-medium rounded-md transition-colors",
-                    gran === g.key ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}>
-                  {g.label}
-                </button>
-              ))}
-            </div>
+            <ToggleButtons options={GRAN_LABELS} value={gran} onChange={setGran} />
           </div>
         </div>
         {series.length > 0 ? (

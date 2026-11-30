@@ -9,11 +9,14 @@ import { CHANNEL_COLORS, FALLBACK_COLOR } from "@/lib/types";
 /* ── 채널 설정 탭 ── */
 interface ChannelRow { id: number; key: string; label: string; color: string; type: string; auto: boolean; order: number; active: boolean }
 
+// 새로 추가할 때의 빈 칸(처음·저장 뒤·취소 세 곳이 같은 값)
+const EMPTY_FORM = { key: "", label: "", color: FALLBACK_COLOR, type: "ad", auto: false, order: 0, active: true };
+
 export function ChannelConfigTab() {
   const [channels, setChannels] = useState<ChannelRow[]>([]);
   const [status, setStatus] = useState<string | null>(null);
   const [editId, setEditId] = useState<number | null>(null);
-  const [form, setForm] = useState({ key: "", label: "", color: FALLBACK_COLOR, type: "ad", auto: false, order: 0, active: true });
+  const [form, setForm] = useState(EMPTY_FORM);
 
   const load = useCallback(async () => {
     const res = await freshFetch(`${API}?type=channel_config`);
@@ -27,7 +30,7 @@ export function ChannelConfigTab() {
     const payload = { type: "channel_config", data: { ...form, order: Number(form.order) } };
     const res = await fetch(API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
     setStatus(res.ok ? "✅ 저장 완료" : "❌ 저장 실패");
-    if (res.ok) { load(); setEditId(null); setForm({ key: "", label: "", color: FALLBACK_COLOR, type: "ad", auto: false, order: 0, active: true }); }
+    if (res.ok) { load(); setEditId(null); setForm(EMPTY_FORM); }
   };
 
   const del = async (id: number) => {
@@ -94,7 +97,7 @@ export function ChannelConfigTab() {
             <button onClick={save} className="px-4 py-2 bg-primary text-primary-foreground rounded-md text-sm font-medium hover:opacity-90">
               {editId ? "수정" : "추가"}
             </button>
-            {editId && <button onClick={() => { setEditId(null); setForm({ key: "", label: "", color: FALLBACK_COLOR, type: "ad", auto: false, order: 0, active: true }); }} className="text-sm text-muted-foreground hover:underline">취소</button>}
+            {editId && <button onClick={() => { setEditId(null); setForm(EMPTY_FORM); }} className="text-sm text-muted-foreground hover:underline">취소</button>}
             <StatusBadge status={status} />
           </div>
         </div>

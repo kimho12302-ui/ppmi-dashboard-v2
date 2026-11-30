@@ -22,6 +22,7 @@ import {
   useSeriesToggle, legendToggleProps, totalTooltipProps,
 } from "@/components/charts/chart-style";
 import { topVisibleKey } from "@/lib/chart-math";
+import { ToggleButtons } from "@/components/ui/toggle-buttons";
 
 // 브랜드 종합 페이지 (2026-08): 사이드바 브랜드 클릭 시 진입.
 // 개요와 달리 브랜드 탭(전체/펫/밸런스랩)을 두지 않는다 — 브랜드는 경로로 고정, 기간만 선택.
@@ -238,24 +239,8 @@ function BrandInner({ brand }: { brand: string }) {
               </span>
             </h3>
             <div className="flex items-center gap-2">
-              <div className="flex items-center gap-0.5 rounded-lg bg-muted p-1">
-                {dims.map(d => (
-                  <button key={d.key} onClick={() => setDim(d.key)}
-                    className={cn("px-2.5 py-1 text-xs font-medium rounded-md transition-colors",
-                      dim === d.key ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}>
-                    {d.label}
-                  </button>
-                ))}
-              </div>
-              <div className="flex items-center gap-0.5 rounded-lg bg-muted p-1">
-                {GRAN_LABELS.map(g => (
-                  <button key={g.key} onClick={() => setGran(g.key)}
-                    className={cn("px-2.5 py-1 text-xs font-medium rounded-md transition-colors",
-                      gran === g.key ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}>
-                    {g.label}
-                  </button>
-                ))}
-              </div>
+              <ToggleButtons options={dims} value={dim} onChange={setDim} />
+              <ToggleButtons options={GRAN_LABELS} value={gran} onChange={setGran} />
             </div>
           </div>
           {chartData.length > 0 && stackKeys.length > 0 ? (
