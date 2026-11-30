@@ -7,10 +7,12 @@ import { ReviewCsAsk, kstShort, type Ask, type Knowledge } from "@/components/se
 
 // 「입력·설정 > 리뷰/CS」 탭 (2026-12-01). 설계 정본: 볼트 Work/PPMI/projects/CS-통합응대/대시보드-리뷰CS-설계.md
 //   1. 새 문의: 회사 PC 가 하루 두 번(아침·16:30) 올린 새 문의 + 추천 답. 답은 담당자가 판매처 화면에서 직접 단다
-//   2. 리뷰 승인 대기: 1~3점과 불만 표현이 있는 4·5점. 초안을 고쳐 「승인」하면 PC 일꾼이 다음 회차에 단다
-//   3. 자동으로 단 답글(접힘): 최근 4·5점 게시 기록
+//   2. 리뷰 승인 대기: 1~3점과 불만 표현이 있는 4·5점. 초안을 고쳐 「승인」하면 PC 일꾼이 다음 회차에 단다. 맡기 전이면 「승인 취소」
+//   3. 자동으로 단 답글(접힘): PC 가 단 4·5점 자동 답글 기록(posted + source auto)
 //   4. 바로 물어보기(review-cs-ask.tsx)
 // API: GET /api/review-cs, POST /api/review-cs/action. 관리자 키·표가 없으면 「설정 필요」만 보인다.
+// 건수는 서버가 따로 센 총수(counts)다. 목록이 잘렸으면 「상위 N건만」을 띄운다.
+// 동작 뒤 다시 읽기가 실패해도 지금 화면은 그대로 두고 위에 오류 띠만 띄운다(입력 중인 초안이 사라지지 않게).
 // ★ 고객 문의·리뷰 원문을 console 에 찍지 않는다. 글은 전부 텍스트로만 그린다(HTML 해석 없음).
 
 interface CsItem {
@@ -27,7 +29,6 @@ interface CsItem {
   status: "new" | "done" | "skip";
   handled_by: string | null;
   handled_at: string | null;
-  batch_at: string;
 }
 interface ReviewItem {
   id: string;
@@ -39,18 +40,24 @@ interface ReviewItem {
   draft: string | null;
   final: string | null;
   status: string;
+  source: string | null;
   posted_at: string | null;
   approved_by: string | null;
   error: string | null;
+  updated_at: string | null;
 }
+interface Counts { csOpen: number; csHandled: number; reviewNeeds: number; reviewWaiting: number; viewOnly: number; autoPosted: number; autoReady: number }
+interface Limits { csOpen: number; csHandled: number; reviewNeeds: number; reviewWaiting: number; viewOnly: number; autoPosted: number; asks: number }
 interface ScreenData {
   since: string;
-  cs: CsItem[];
+  csOpen: CsItem[];
+  csHandled: CsItem[];
   reviewQueue: ReviewItem[];
   autoPosted: ReviewItem[];
-  autoReadyCount: number;
   asks: Ask[];
   knowledge: Knowledge[];
+  counts: Counts;
+  limits: Limits;
 }
 type State =
   | { kind: "loading" }
@@ -70,6 +77,7 @@ const CHANNEL_LABEL: Record<string, string> = {
 };
 const channelLabel = (c: string) => CHANNEL_LABEL[c] ?? c;
 const stars = (n: number) => "★".repeat(Math.max(0, Math.min(5, n))) + "☆".repeat(Math.max(0, 5 - n));
+const FINAL_MAX = 2000;
 /** https 주소만 링크로 만든다(서버도 막지만 화면에서 한 번 더) */
 const safeHref = (u: string | null) => {
   if (!u) return null;
@@ -105,6 +113,7 @@ async function postAction(body: Record<string, unknown>): Promise<{ ok: boolean;
       body: JSON.stringify(body),
     });
     const d = await r.json().catch(() => ({}));
+    // 이미 목표 상태(빠른 두 번 클릭)는 서버가 200 {already:true} 로 준다
     return r.ok ? { ok: true } : { ok: false, error: d.error || `HTTP ${r.status}` };
   } catch {
     return { ok: false, error: "네트워크 오류" };
@@ -113,13 +122,21 @@ async function postAction(body: Record<string, unknown>): Promise<{ ok: boolean;
 
 const btn = "px-2.5 py-1 rounded text-xs font-medium whitespace-nowrap border border-border hover:bg-muted disabled:opacity-50";
 const btnPrimary = "px-2.5 py-1 rounded text-xs font-medium whitespace-nowrap bg-primary text-primary-foreground disabled:opacity-50";
+const dangerBox = { background: "var(--sig-danger-surface)", color: "var(--sig-danger)" };
+
+/** 목록이 총수보다 짧으면 「상위 N건만」 */
+function Truncated({ shown, total }: { shown: number; total: number }) {
+  if (shown >= total) return null;
+  return <p className="text-[11px] text-muted-foreground">전체 {total}건 중 상위 {shown}건만 보입니다.</p>;
+}
 
 export function ReviewCsTab() {
   const [state, setState] = useState<State>({ kind: "loading" });
   const [busy, setBusy] = useState<string | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
+  const [banner, setBanner] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
+  /** 처음 읽기(또는 오류 화면의 「다시 불러오기」): 실패하면 오류 화면 */
+  const loadFirst = useCallback(async () => {
     try {
       const r = await fetch("/api/review-cs", { cache: "no-store" });
       const d = await r.json().catch(() => ({}));
@@ -131,16 +148,39 @@ export function ReviewCsTab() {
     }
   }, []);
 
-  useEffect(() => { load(); }, [load]);
+  /** 다시 읽기(동작 뒤·새로고침): 실패해도 지금 화면은 그대로, 띠만 */
+  const refresh = useCallback(async (): Promise<boolean> => {
+    try {
+      const r = await fetch("/api/review-cs", { cache: "no-store" });
+      const d = await r.json().catch(() => ({}));
+      if (d.setupNeeded) {
+        setState({ kind: "setup", why: d.why || "설정 필요" });
+        return true;
+      }
+      if (!r.ok) {
+        setBanner(`다시 불러오지 못했습니다(${d.error || `HTTP ${r.status}`}). 보이는 목록은 조금 전 상태입니다.`);
+        return false;
+      }
+      setState({ kind: "ok", data: d as ScreenData });
+      return true;
+    } catch {
+      setBanner("다시 불러오지 못했습니다(네트워크 오류). 보이는 목록은 조금 전 상태입니다.");
+      return false;
+    }
+  }, []);
 
-  const act = async (key: string, body: Record<string, unknown>) => {
-    if (busy) return;
+  useEffect(() => { loadFirst(); }, [loadFirst]);
+
+  const act = async (key: string, body: Record<string, unknown>): Promise<boolean> => {
+    if (busy) return false;
     setBusy(key);
-    setActionError(null);
+    setBanner(null);
     const res = await postAction(body);
-    if (!res.ok) setActionError(res.error ?? "처리하지 못했습니다");
-    await load();
+    const reloaded = await refresh();
+    if (!res.ok) setBanner(res.error ?? "처리하지 못했습니다");
+    else if (!reloaded) setBanner("저장은 됐지만 목록을 다시 불러오지 못했습니다. 「새로고침」을 눌러 주세요.");
     setBusy(null);
+    return res.ok;
   };
 
   if (state.kind === "loading") return <p className="text-sm text-muted-foreground p-4">불러오는 중...</p>;
@@ -151,7 +191,7 @@ export function ReviewCsTab() {
           <h3 className="font-semibold">리뷰/CS: 설정 필요</h3>
           <div className="text-xs rounded px-3 py-2 leading-relaxed" style={{ background: "var(--sig-warn-surface)", color: "var(--sig-warn)" }}>
             <p className="font-medium">{state.why}</p>
-            <p>Vercel 환경변수 SUPABASE_SERVICE_ROLE_KEY 와 SQL(docs/sql/2026-12-01-review-cs.sql) 둘 다 끝나야 이 탭이 열립니다.</p>
+            <p>서버 관리자 키와 표 만들기(docs/sql/2026-12-01-review-cs.sql)가 끝나야 이 탭이 열립니다.</p>
           </div>
         </CardContent>
       </Card>
@@ -161,52 +201,56 @@ export function ReviewCsTab() {
     return (
       <Card>
         <CardContent className="p-4 space-y-2">
-          <p className="text-xs rounded px-3 py-2" style={{ background: "var(--sig-danger-surface)", color: "var(--sig-danger)" }}>{state.message}</p>
-          <button onClick={() => { setState({ kind: "loading" }); load(); }} className={btn}>다시 불러오기</button>
+          <p className="text-xs rounded px-3 py-2" style={dangerBox}>{state.message}</p>
+          <button onClick={() => { setState({ kind: "loading" }); loadFirst(); }} className={btn}>다시 불러오기</button>
         </CardContent>
       </Card>
     );
   }
 
   const d = state.data;
-  const openCs = d.cs.filter((c) => c.status === "new");
-  const handledCs = d.cs.filter((c) => c.status !== "new");
+  const c = d.counts;
 
   return (
     <div className="space-y-4">
-      {actionError && (
-        <p className="text-xs rounded px-3 py-2" style={{ background: "var(--sig-danger-surface)", color: "var(--sig-danger)" }}>{actionError}</p>
+      {banner && (
+        <div className="text-xs rounded px-3 py-2 flex items-center gap-2" style={dangerBox}>
+          <span className="flex-1">{banner}</span>
+          <button onClick={() => setBanner(null)} className="underline shrink-0">닫기</button>
+        </div>
       )}
 
       <Card data-tour="reviewcs-inbox">
         <CardContent className="p-4 space-y-3">
           <div className="flex items-start justify-between gap-3 flex-wrap">
             <div>
-              <h3 className="font-semibold">새 문의 {openCs.length}건</h3>
+              <h3 className="font-semibold">새 문의 {c.csOpen}건</h3>
               <p className="text-xs text-muted-foreground">
                 회사 PC 가 아침·16:30 에 올린 오늘·어제 회차 문의입니다. 답은 「판매처에서 열기」로 판매처 화면에서 직접 다세요(주문 정보 때문). 다 했으면 「처리함」.
               </p>
             </div>
-            <button onClick={() => load()} className={cn(btn, "shrink-0")}>새로고침</button>
+            <button disabled={!!busy} onClick={async () => { setBanner(null); await refresh(); }} className={cn(btn, "shrink-0")}>새로고침</button>
           </div>
-          {openCs.length === 0 ? (
+          {d.csOpen.length === 0 ? (
             <p className="text-xs text-muted-foreground">새 문의가 없습니다.</p>
           ) : (
             <ul className="space-y-3">
-              {openCs.map((c) => <CsCard key={c.id} c={c} busy={busy} onAct={act} />)}
+              {d.csOpen.map((item) => <CsCard key={item.id} c={item} busy={busy} onAct={act} />)}
             </ul>
           )}
-          {handledCs.length > 0 && (
+          <Truncated shown={d.csOpen.length} total={c.csOpen} />
+          {c.csHandled > 0 && (
             <details>
-              <summary className="text-xs cursor-pointer text-muted-foreground">처리한 문의 {handledCs.length}건</summary>
+              <summary className="text-xs cursor-pointer text-muted-foreground">처리한 문의 {c.csHandled}건</summary>
               <ul className="mt-2 space-y-1">
-                {handledCs.map((c) => (
-                  <li key={c.id} className="text-xs text-muted-foreground">
-                    {channelLabel(c.channel)} · {c.product_name ?? "상품 없음"} · {c.status === "done" ? "처리함" : "건너뜀"}
-                    {c.handled_by ? ` (${c.handled_by} ${kstShort(c.handled_at)})` : ""}
+                {d.csHandled.map((item) => (
+                  <li key={item.id} className="text-xs text-muted-foreground">
+                    {channelLabel(item.channel)} · {item.product_name ?? "상품 없음"} · {item.status === "done" ? "처리함" : "건너뜀"}
+                    {item.handled_by ? ` (${item.handled_by} ${kstShort(item.handled_at)})` : ""}
                   </li>
                 ))}
               </ul>
+              <Truncated shown={d.csHandled.length} total={c.csHandled} />
             </details>
           )}
         </CardContent>
@@ -215,9 +259,12 @@ export function ReviewCsTab() {
       <Card data-tour="reviewcs-reviews">
         <CardContent className="p-4 space-y-3">
           <div>
-            <h3 className="font-semibold">리뷰 승인 대기 {d.reviewQueue.filter((r) => r.status === "pending" || r.status === "failed").length}건</h3>
+            <h3 className="font-semibold">
+              리뷰 승인 대기 {c.reviewNeeds}건
+              {c.reviewWaiting > 0 && <span className="ml-2 text-xs font-normal text-muted-foreground">승인돼 PC 가 달 차례 {c.reviewWaiting}건</span>}
+            </h3>
             <p className="text-xs text-muted-foreground">
-              1~3점과 불만 표현이 있는 4·5점입니다. 별점 낮은 순. 초안을 고쳐 「승인」하면 PC 가 다음 회차에 답글을 답니다. 쿠팡은 판매자 답글 기능이 없어 보기만 합니다.
+              1~3점과 불만 표현이 있는 4·5점입니다. 별점 낮은 순. 초안을 고쳐 「승인」하면 PC 가 다음 회차에 답글을 답니다. PC 가 맡기 전에는 「승인 취소」로 되돌릴 수 있습니다. 쿠팡은 판매자 답글 기능이 없어 보기만 합니다.
             </p>
           </div>
           {d.reviewQueue.length === 0 ? (
@@ -227,6 +274,7 @@ export function ReviewCsTab() {
               {d.reviewQueue.map((r) => <ReviewCard key={r.id} r={r} busy={busy} onAct={act} />)}
             </ul>
           )}
+          <Truncated shown={d.reviewQueue.filter((r) => r.status === "pending" || r.status === "failed").length} total={c.reviewNeeds} />
         </CardContent>
       </Card>
 
@@ -234,7 +282,7 @@ export function ReviewCsTab() {
         <CardContent className="p-4">
           <details>
             <summary className="cursor-pointer font-semibold">
-              자동으로 단 답글 <span className="text-xs font-normal text-muted-foreground">최근 {d.autoPosted.length}건 · 자동 게시 대기 {d.autoReadyCount}건</span>
+              자동으로 단 답글 <span className="text-xs font-normal text-muted-foreground">전체 {c.autoPosted}건 · 자동 게시 대기 {c.autoReady}건</span>
             </summary>
             {d.autoPosted.length === 0 ? (
               <p className="mt-2 text-xs text-muted-foreground">아직 자동으로 단 답글이 없습니다.</p>
@@ -246,11 +294,12 @@ export function ReviewCsTab() {
                       <span style={{ color: "var(--sig-warn)" }}>{stars(r.rating)}</span> · {channelLabel(r.channel)} · {r.product_name ?? "상품 없음"} · {kstShort(r.posted_at)} 게시
                     </div>
                     {r.content && <p className="whitespace-pre-wrap break-words">{r.content}</p>}
-                    <p className="whitespace-pre-wrap break-words rounded bg-muted px-2 py-1">{r.final ?? r.draft ?? ""}</p>
+                    <p className="whitespace-pre-wrap break-words rounded bg-muted px-2 py-1">{r.final ?? ""}</p>
                   </li>
                 ))}
               </ul>
             )}
+            <div className="mt-2"><Truncated shown={d.autoPosted.length} total={c.autoPosted} /></div>
           </details>
         </CardContent>
       </Card>
@@ -265,7 +314,7 @@ export function ReviewCsTab() {
   );
 }
 
-type OnAct = (key: string, body: Record<string, unknown>) => Promise<void>;
+type OnAct = (key: string, body: Record<string, unknown>) => Promise<boolean>;
 
 function CsCard({ c, busy, onAct }: { c: CsItem; busy: string | null; onAct: OnAct }) {
   const [copied, setCopied] = useState(false);
@@ -324,15 +373,41 @@ function CsCard({ c, busy, onAct }: { c: CsItem; busy: string | null; onAct: OnA
 const REVIEW_STATUS_NOTE: Record<string, string> = {
   approved: "승인됨 · 다음 회차에 PC 가 답니다",
   posting: "PC 가 다는 중",
-  failed: "게시 실패 · 고쳐서 다시 승인할 수 있습니다",
+  failed: "게시 실패 · 판매처에서 답글이 이미 달렸는지 먼저 확인한 뒤 다시 승인",
   view_only: "쿠팡: 판매자 답글 기능 없음, 보기만",
 };
 
+const serverText = (r: ReviewItem) => r.final ?? r.draft ?? "";
+
 function ReviewCard({ r, busy, onAct }: { r: ReviewItem; busy: string | null; onAct: OnAct }) {
-  const [text, setText] = useState(r.final ?? r.draft ?? "");
-  const editable = r.status === "pending" || r.status === "failed" || r.status === "auto_ready";
+  const [text, setText] = useState(serverText(r));
+  const [dirty, setDirty] = useState(false);
+  const [changedByOther, setChangedByOther] = useState(false);
+  const editable = r.status === "pending" || r.status === "failed";
   const key = `review:${r.id}`;
   const note = REVIEW_STATUS_NOTE[r.status];
+
+  // 서버의 최종 답·상태·수정 시각이 바뀌면: 손대지 않았거나 서버 값이 내 글과 같으면(내가 승인함) 서버 값으로 맞추고,
+  // 손댄 글과 다르면 「다른 사람이 바꿈」 표시(입력 중인 글은 지우지 않는다)
+  useEffect(() => {
+    if (!dirty || serverText(r).trim() === text.trim()) {
+      setText(serverText(r));
+      setDirty(false);
+      setChangedByOther(false);
+    } else {
+      setChangedByOther(true);
+    }
+    // 의존: 서버 쪽 세 칸만. text·dirty 가 바뀔 때는 돌지 않는다
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [r.final, r.status, r.updated_at]);
+
+  const run = (body: Record<string, unknown>) => { void onAct(key, body); };
+  const takeServer = () => {
+    setText(serverText(r));
+    setDirty(false);
+    setChangedByOther(false);
+  };
+
   return (
     <li className="rounded-lg border p-3 space-y-2">
       <div className="flex items-center gap-2 flex-wrap text-[11px] text-muted-foreground">
@@ -349,16 +424,22 @@ function ReviewCard({ r, busy, onAct }: { r: ReviewItem; busy: string | null; on
       </div>
       {r.content && <p className="text-sm whitespace-pre-wrap break-words">{r.content}</p>}
       {r.status === "failed" && r.error && <p className="text-[11px] whitespace-pre-wrap" style={{ color: "var(--sig-danger)" }}>실패 사유: {r.error}</p>}
+      {changedByOther && (
+        <div className="text-[11px] rounded px-2 py-1 flex items-center gap-2" style={{ background: "var(--sig-warn-surface)", color: "var(--sig-warn)" }}>
+          <span className="flex-1">다른 사람이 바꿈: 지금 칸은 내가 고친 글입니다.</span>
+          <button onClick={takeServer} className="underline shrink-0">서버 값으로</button>
+        </div>
+      )}
       {editable ? (
         <>
-          <textarea value={text} onChange={(e) => setText(e.target.value.slice(0, 2000))} rows={4}
+          <textarea value={text} onChange={(e) => { setText(e.target.value.slice(0, FINAL_MAX)); setDirty(true); }} rows={4}
             placeholder="답글 초안이 없습니다. 직접 쓰세요"
             className="w-full rounded-md border bg-background px-3 py-2 text-sm" />
           <div className="flex items-center gap-1.5">
-            <span className="text-[11px] text-muted-foreground">{text.length} / 2000</span>
+            <span className="text-[11px] text-muted-foreground">{text.length} / {FINAL_MAX}</span>
             <span className="ml-auto flex gap-1.5">
-              <button disabled={!!busy} onClick={() => onAct(key, { type: "review", id: r.id, action: "skip" })} className={btn}>건너뛰기</button>
-              <button disabled={!!busy || !text.trim()} onClick={() => onAct(key, { type: "review", id: r.id, action: "approve", final: text })} className={btnPrimary}>
+              <button disabled={!!busy} onClick={() => run({ type: "review", id: r.id, action: "skip" })} className={btn}>건너뛰기</button>
+              <button disabled={!!busy || !text.trim()} onClick={() => run({ type: "review", id: r.id, action: "approve", final: text })} className={btnPrimary}>
                 {busy === key ? "저장 중..." : "승인"}
               </button>
             </span>
@@ -366,13 +447,20 @@ function ReviewCard({ r, busy, onAct }: { r: ReviewItem; busy: string | null; on
         </>
       ) : (
         <>
-          {(r.final || r.draft) && r.status !== "view_only" && (
-            <p className="rounded bg-muted px-3 py-2 text-sm whitespace-pre-wrap break-words">{r.final ?? r.draft}</p>
+          {r.final && r.status !== "view_only" && (
+            <p className="rounded bg-muted px-3 py-2 text-sm whitespace-pre-wrap break-words">{r.final}</p>
           )}
           {r.approved_by && <p className="text-[11px] text-muted-foreground">승인: {r.approved_by}</p>}
+          {r.status === "approved" && (
+            <div className="flex">
+              <button disabled={!!busy} onClick={() => run({ type: "review", id: r.id, action: "unapprove" })} className={cn(btn, "ml-auto")}>
+                {busy === key ? "저장 중..." : "승인 취소"}
+              </button>
+            </div>
+          )}
           {r.status === "view_only" && (
             <div className="flex">
-              <button disabled={!!busy} onClick={() => onAct(key, { type: "review", id: r.id, action: "skip" })} className={cn(btn, "ml-auto")}>확인함</button>
+              <button disabled={!!busy} onClick={() => run({ type: "review", id: r.id, action: "skip" })} className={cn(btn, "ml-auto")}>확인함</button>
             </div>
           )}
         </>

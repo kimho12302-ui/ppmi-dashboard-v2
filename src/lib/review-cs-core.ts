@@ -11,18 +11,23 @@
 //   우리가 쓰는 글(추천 답·근거·초안·최종 답글·물어보기 답)은 고객센터 번호가 들어갈 수 있어 가리지 않는다.
 //   오류 응답에는 줄 번호·칸 이름만 넣고 값은 넣지 않는다.
 //
-// 상태 전이(PC 일꾼과의 약속, 바꾸면 볼트 PC 일꾼 쪽도 같이 고친다)
+// 상태 전이(PC 일꾼과의 약속, 바꾸면 볼트 PC 일꾼 쪽도 같이 고친다). 2026-12-01 검수 반영판
 //   cs_inbox.status      new → done | skip (화면 「처리함」·「건너뛰기」)
-//   review_inbox.status  PC 가 넣는 값: auto_ready(4·5점 자동) · pending(사람 확인) · view_only(쿠팡) · manual · posted
-//                        화면 「승인」: pending·auto_ready·failed → approved
-//                        화면 「건너뛰기」: pending·auto_ready·failed·view_only → manual (설계 상태 목록에 skip 이 없어 manual 로 둔다)
-//                        PC 결과: approved·auto_ready → posting → posted | failed
-//                        posting 으로 30분 넘게 머문 줄(PC 가 도중에 죽음)은 GET work 에 status:'posting' 으로 다시 나온다.
-//                        PC 는 판매처에 답글이 달렸는지 다시 보고 posted 또는 failed 로 보고한다
-//   cs_asks.status       queued → answered | failed (PC 결과)
+//   review_inbox.status
+//     PC 가 ingest 로 넣는 값: auto_ready(4·5점 자동 게시 대기) · pending(사람 확인) · view_only(쿠팡) · manual(이미 답글 있음)
+//                             · posted(PC 가 4·5점 자동 답글을 실제로 단 기록. smartstore·4점 이상·final 필수, source='auto')
+//     화면 「승인」      pending·failed → approved (source='human'). auto_ready 는 사람이 손대지 않는다(자동 게시와 겹치지 않게)
+//     화면 「승인 취소」 approved → pending (PC 가 맡기 전만)
+//     화면 「건너뛰기」  pending·failed·view_only → manual (설계 상태 목록에 skip 이 없어 manual 로 둔다)
+//     PC 맡기(GET work)  approved → posting(posting_at=지금). 서버가 조건부로 바꾼 줄만 내준다. 같은 리뷰를 두 번 맡지 않는다
+//     PC 결과(POST work) posted: posting·failed(늦게 온 성공)에서 / failed: posting 에서 / already: posting 에서 → manual
+//                       (already = 달기 직전 판매처에 답글이 이미 있었음. 사람이 직접 단 경우)
+//     posting 으로 30분 넘게 머문 줄은 GET work 의 recheck 로만 나온다(다시 달지 말고 판매처 확인 후 posted·failed·already 보고)
+//   cs_asks.status       queued → answered | failed(error 에 사유)
 //   ingest 가 덮지 않는 상태(보호): cs_inbox done·skip, review_inbox approved·posting·posted·manual·failed.
-//     보호 줄은 상품명·본문 같은 설명 칸만 갱신하고 status·draft·final·승인자·게시 시각·오류는 그대로 둔다.
-//     failed 를 보호하는 이유: PC 가 다음 회차에 auto_ready 로 되돌리면 실패한 게시를 매 회차 다시 시도한다. 사람이 「승인」으로 다시 보낸다.
+//     보호 줄은 상품명·본문 같은 설명 칸만 갱신한다. status·draft·final·승인자·게시 시각·오류·updated_at·status_at·posting_at 은 그대로.
+//   시각 칸: status_at = 상태가 바뀐 시각(보관 기한 기준), posting_at = 맡은 시각(멈춤 판정), updated_at = 사람·PC 가 상태·답을 바꾼 시각
+//     (화면이 「다른 사람이 바꿈」을 알아보는 데 쓴다. ingest 의 설명 칸 갱신은 건드리지 않는다)
 
 export const CS_TABLE = "cs_inbox";
 export const REVIEW_TABLE = "review_inbox";
@@ -32,6 +37,7 @@ export type InboxTable = typeof CS_TABLE | typeof REVIEW_TABLE;
 
 export const SETUP_MESSAGE = "표 없음, SQL 실행 필요 (docs/sql/2026-12-01-review-cs.sql)";
 export const KEY_MISSING_MESSAGE = "관리자 키 없음 (Vercel 환경변수 SUPABASE_SERVICE_ROLE_KEY)";
+export const HUMAN_ONLY_MESSAGE = "화면 동작은 팀 로그인으로만 합니다(접근 키 단독 불가)";
 
 export const CS_KINDS = ["유통기한", "배송", "교환반품", "성분급여", "기타"] as const;
 export const CS_STATUSES = ["new", "done", "skip"] as const;
@@ -44,25 +50,35 @@ export const REVIEW_STATUSES = ["auto_ready", "pending", "approved", "posting", 
 export const REVIEW_INGEST_STATUSES = ["auto_ready", "pending", "view_only", "manual", "posted"] as const;
 export const REVIEW_PROTECTED = ["approved", "posting", "posted", "manual", "failed"] as const;
 /** 화면 「승인」이 되는 상태 */
-export const REVIEW_APPROVABLE = ["pending", "auto_ready", "failed"] as const;
+export const REVIEW_APPROVABLE = ["pending", "failed"] as const;
 /** 화면 「건너뛰기」가 되는 상태 */
-export const REVIEW_SKIPPABLE = ["pending", "auto_ready", "failed", "view_only"] as const;
-/** PC 결과로 바꿀 수 있는 출발 상태 */
-export const REVIEW_WORK_FROM = {
-  posting: ["approved", "auto_ready"],
-  posted: ["approved", "posting", "auto_ready"],
-  failed: ["approved", "posting", "auto_ready"],
+export const REVIEW_SKIPPABLE = ["pending", "failed", "view_only"] as const;
+/** 화면 「승인 취소」가 되는 상태(PC 가 맡기 전) */
+export const REVIEW_UNAPPROVABLE = ["approved"] as const;
+/** PC 결과 status → 출발 상태와 최종 상태 */
+export const REVIEW_WORK_RULES = {
+  posted: { from: ["posting", "failed"], to: "posted" },
+  failed: { from: ["posting"], to: "failed" },
+  already: { from: ["posting"], to: "manual" },
 } as const;
+export type ReviewWorkStatus = keyof typeof REVIEW_WORK_RULES;
+/** 자동 답글 기록(ingest posted)의 조건 */
+export const AUTO_POST_CHANNEL = "smartstore";
+export const AUTO_POST_MIN_RATING = 4;
 
 export const ASK_STATUSES = ["queued", "answered", "failed"] as const;
 
 /** 보관 기한(일). 문의·물어보기 14일, 리뷰(게시 기록) 90일 */
 export const RETENTION_DAYS = { [CS_TABLE]: 14, [ASK_TABLE]: 14, [REVIEW_TABLE]: 90 } as const;
-/** 「posting」(PC 가 다는 중)으로 이만큼 머문 리뷰는 PC 가 도중에 죽은 것으로 보고 GET work 에 다시 내준다 */
+/** 보관 기한을 재는 칸. 문의·리뷰는 상태가 바뀐 시각, 물어보기는 물은 시각 */
+export const RETENTION_COLUMN = { [CS_TABLE]: "status_at", [ASK_TABLE]: "asked_at", [REVIEW_TABLE]: "status_at" } as const;
+/** 「posting」(PC 가 다는 중)으로 이만큼 머문 리뷰는 PC 가 도중에 죽은 것으로 보고 GET work 의 recheck 로 내준다 */
 export const POSTING_STALE_MS = 30 * 60 * 1000;
 export const postingStaleBefore = (nowMs: number) => new Date(nowMs - POSTING_STALE_MS).toISOString();
 /** 보관 정리를 인스턴스당 이 간격보다 자주 돌리지 않는다(화면이 20초마다 조회할 수 있다) */
 export const RETENTION_EVERY_MS = 10 * 60 * 1000;
+/** GET work 한 번에 맡기는 최대 리뷰 수 */
+export const CLAIM_LIMIT = 30;
 
 export const ASK_MIN = 1;
 export const ASK_MAX = 1000;
@@ -242,6 +258,7 @@ export interface CsRow {
   seller_url: string | null;
   status: string;
   batch_at: string;
+  status_at: string;
   updated_at: string;
 }
 
@@ -255,7 +272,12 @@ export interface ReviewRow {
   content: string | null;
   draft: string | null;
   status: string;
+  status_at: string;
   updated_at: string;
+  /** posted(자동 답글 기록)일 때만 있다 */
+  final?: string;
+  posted_at?: string;
+  source?: "auto";
 }
 
 export interface KnowledgeRow { key: string; json: unknown; updated_at: string }
@@ -295,6 +317,7 @@ function csRow(src: Row, index: number, nowIso: string, errors: FieldError[]): C
     seller_url,
     status: f.oneOf("status", CS_INGEST_STATUSES, "new") ?? "new",
     batch_at: f.time("batch_at") ?? nowIso,
+    status_at: nowIso,
     updated_at: nowIso,
   };
   errors.push(...f.errors);
@@ -315,6 +338,15 @@ function reviewRow(src: Row, index: number, nowIso: string, errors: FieldError[]
   if (channel === "coupang" && (status === "auto_ready" || status === "pending")) f.fail("status", "쿠팡은 view_only");
   if (status === "auto_ready" && ratingOk && (rating as number) <= 3) f.fail("status", "3점 이하는 auto_ready 불가(pending)");
   if (status === "auto_ready" && !draft) f.fail("draft", "auto_ready 는 초안 필수");
+  // posted = PC 가 4·5점 자동 답글을 실제로 단 기록. 그 밖의 「이미 답글 있음」은 manual 로 보낸다
+  let final: string | null = null;
+  let postedAt: string | null = null;
+  if (status === "posted") {
+    if (channel !== AUTO_POST_CHANNEL) f.fail("status", `posted 는 ${AUTO_POST_CHANNEL} 자동 답글 기록만(이미 답글 있음은 manual)`);
+    if (ratingOk && (rating as number) < AUTO_POST_MIN_RATING) f.fail("status", `posted 는 ${AUTO_POST_MIN_RATING}점 이상 자동 답글만`);
+    final = f.text("final", FINAL_MAX, { required: true, trim: true });
+    postedAt = f.time("posted_at");
+  }
   const row: ReviewRow = {
     id: `${channel}:${reviewId}`,
     channel: channel ?? "",
@@ -325,8 +357,10 @@ function reviewRow(src: Row, index: number, nowIso: string, errors: FieldError[]
     content: f.text("content", TEXT_MAX, { mask: true }),
     draft,
     status: status ?? "pending",
+    status_at: nowIso,
     updated_at: nowIso,
   };
+  if (status === "posted" && final) Object.assign(row, { final, posted_at: postedAt ?? nowIso, source: "auto" as const });
   errors.push(...f.errors);
   return f.errors.length ? null : row;
 }
@@ -335,13 +369,14 @@ function knowledgeRow(src: Row, index: number, nowIso: string, errors: FieldErro
   const f = new Fields("knowledge", index, src);
   const key = f.text("key", SHORT_MAX, { required: true, trim: true });
   if (key !== null && CONTROL_RE.test(key)) f.fail("key", "제어 문자 불가");
+  // jsonb not null 이라 null 은 DB 가 500 으로 거절한다. 여기서 400 으로 먼저 막는다
+  if (src.json === undefined || src.json === null) f.fail("json", "필수(null 불가)");
   let size = 0;
   try {
     size = JSON.stringify(src.json ?? null).length;
   } catch {
     f.fail("json", "JSON 으로 바꿀 수 없음");
   }
-  if (src.json === undefined) f.fail("json", "필수");
   if (size > MAX_KNOWLEDGE_JSON) f.fail("json", `${MAX_KNOWLEDGE_JSON}자 이하`);
   errors.push(...f.errors);
   return f.errors.length ? null : { key: key as string, json: src.json, updated_at: nowIso };
@@ -404,12 +439,19 @@ export interface ReviewCsDb {
   statusesById(table: InboxTable, ids: string[]): Promise<{ data: { id: string; status: string }[] | null; error: DbError }>;
   /** 새 줄만 넣는다(이미 있으면 그대로 둔다: on conflict do nothing) */
   insertIgnore(table: InboxTable, rows: Row[]): Promise<{ error: DbError }>;
-  /** id 하나를 고친다. statusIn 이 있으면 그 상태일 때만. 고친 줄 id 를 돌려준다(0개면 조건이 안 맞음) */
-  updateIf(table: string, id: string, patch: Row, statusIn: readonly string[] | null): Promise<{ data: { id: string }[] | null; error: DbError }>;
+  /**
+   * id 하나를 고친다. statusIn 이 있으면 그 상태일 때만. 고친 줄을 돌려준다(0개면 조건이 안 맞음).
+   * returning 이 있으면 그 칸들을, 없으면 id 만
+   */
+  updateIf(table: string, id: string, patch: Row, statusIn: readonly string[] | null, returning?: string): Promise<{ data: Row[] | null; error: DbError }>;
   upsertKnowledge(rows: KnowledgeRow[]): Promise<{ error: DbError }>;
   /** asked_by 가 sinceIso 이후 넣은 물어보기 수 */
   countAsksSince(askedBy: string, sinceIso: string): Promise<{ data: number | null; error: DbError }>;
   insertAsk(row: Row): Promise<{ data: { id: string } | null; error: DbError }>;
+  /** 맡길 후보: approved 리뷰 id(쿠팡 제외), 승인 시각이 오래된 것부터 */
+  approvedReviewIds(limit: number): Promise<{ data: string[] | null; error: DbError }>;
+  /** posting_at 이 beforeIso 보다 이른 posting 리뷰(PC 가 도중에 죽음) */
+  stalePostingReviews(beforeIso: string, limit: number): Promise<{ data: Row[] | null; error: DbError }>;
 }
 
 export interface Outcome { status: number; body: Row }
@@ -421,9 +463,9 @@ const fail = (step: string, error: DbError): Outcome => {
     : { status: 500, body: { ok: false, step, code: error?.code ?? null, error: `${step} 실패` } }; // DB 원문(message)은 내보내지 않는다
 };
 
-/** 보호 줄에서 바꿔도 되는 칸(설명 칸). 상태·초안·최종 답·승인자·게시 기록은 뺀다 */
-const CS_DESCRIPTIVE = ["created_at", "product_name", "product_no", "question", "last_message", "kind", "seller_url", "batch_at", "updated_at"] as const;
-const REVIEW_DESCRIPTIVE = ["created_at", "product_name", "rating", "content", "updated_at"] as const;
+/** 보호 줄에서 바꿔도 되는 칸(설명 칸). 상태·초안·최종 답·승인자·게시 기록·시각 칸(updated_at·status_at·posting_at)은 뺀다 */
+const CS_DESCRIPTIVE = ["created_at", "product_name", "product_no", "question", "last_message", "kind", "seller_url", "batch_at"] as const;
+const REVIEW_DESCRIPTIVE = ["created_at", "product_name", "rating", "content"] as const;
 
 function pick(row: Row, keys: readonly string[]): Row {
   const out: Row = {};
@@ -460,8 +502,11 @@ async function mergeTable(
     const id = r.id as string;
     const cur = existing.get(id) as string;
     if (!protectedStatuses.includes(cur)) {
+      // 상태가 그대로면 status_at 은 두고(보관 기한이 매 회차 밀리지 않게), 바뀔 때만 지금으로
+      const patch: Row = { ...r };
+      if (r.status === cur) delete patch.status_at;
       // 조건부: 읽은 뒤 사람이 승인했으면 0줄이 되고, 그때는 설명 칸만 고친다
-      const { data, error } = await db.updateIf(table, id, r, unprotected);
+      const { data, error } = await db.updateIf(table, id, patch, unprotected);
       if (error) return { error };
       if (data && data.length) return { kind: "updated" };
     }
@@ -498,11 +543,19 @@ export async function runIngest(db: ReviewCsDb, v: IngestValue): Promise<Outcome
 
 export type Action =
   | { type: "review"; id: string; action: "approve"; final: string }
-  | { type: "review"; id: string; action: "skip" }
+  | { type: "review"; id: string; action: "skip" | "unapprove" }
   | { type: "cs"; id: string; action: "done" | "skip" }
   | { type: "ask"; question: string; product_hint: string | null };
 
 const idOf = (v: unknown): string | null => (typeof v === "string" && v.length >= 3 && v.length <= 800 && !CONTROL_RE.test(v) ? v : null);
+
+/**
+ * 화면 동작은 사람만: 팀 로그인 쿠키가 유효해야 한다. 접근 키(x-ppmi-key)만 있는 호출은 403.
+ * 미들웨어는 키로도 통과시키므로 라우트가 이 판정을 다시 한다(승인자가 사람이라는 보장)
+ */
+export function requireHuman(teamCookieValid: boolean): Outcome | null {
+  return teamCookieValid ? null : { status: 403, body: { ok: false, error: HUMAN_ONLY_MESSAGE } };
+}
 
 /** POST /api/review-cs/action 본문 검사 */
 export function validateAction(body: unknown): Validated<Action> {
@@ -511,8 +564,8 @@ export function validateAction(body: unknown): Validated<Action> {
   if (t === "review") {
     const id = idOf(body.id);
     if (!id) return invalid("id 가 없습니다", []);
-    if (body.action === "skip") return { ok: true, value: { type: "review", id, action: "skip" } };
-    if (body.action !== "approve") return invalid("action 은 approve 또는 skip", []);
+    if (body.action === "skip" || body.action === "unapprove") return { ok: true, value: { type: "review", id, action: body.action } };
+    if (body.action !== "approve") return invalid("action 은 approve·unapprove·skip", []);
     const final = typeof body.final === "string" ? body.final.trim() : "";
     if (!final) return invalid("답글이 비었습니다", []);
     if (final.length > FINAL_MAX) return invalid(`답글은 ${FINAL_MAX}자 이하`, []);
@@ -538,24 +591,44 @@ export function validateAction(body: unknown): Validated<Action> {
 
 const conflict = (what: string): Outcome => ({ status: 409, body: { ok: false, error: `${what}: 이미 처리됐거나 없는 줄입니다. 새로 고침해 보세요` } });
 
+/**
+ * 조건부 갱신이 0줄일 때: 이미 목표 상태면(같은 버튼을 빠르게 두 번 누름) 성공으로, 아니면 409.
+ * done = 그 동작의 목표 상태(승인=approved, 취소=pending, 건너뛰기=manual, 처리=done|skip)
+ */
+async function conflictOrDone(db: ReviewCsDb, table: InboxTable, id: string, done: readonly string[], what: string): Promise<Outcome> {
+  const { data, error } = await db.statusesById(table, [id]);
+  if (error) return fail(`${table} 조회`, error);
+  const cur = data?.[0]?.status;
+  if (cur && done.includes(cur)) return { status: 200, body: { ok: true, id, status: cur, already: true } };
+  return conflict(what);
+}
+
+const REVIEW_ACTION = {
+  approve: { from: REVIEW_APPROVABLE, done: ["approved"], label: "승인" }, // posted 는 넣지 않는다(자동 답글 기록을 「승인 성공」으로 보이게 하지 않게)
+  unapprove: { from: REVIEW_UNAPPROVABLE, done: ["pending"], label: "승인 취소" },
+  skip: { from: REVIEW_SKIPPABLE, done: ["manual"], label: "건너뛰기" },
+} as const;
+
 /** 화면 동작 실행. who = 로그인 이름(ppmi_user 쿠키) */
 export async function runAction(db: ReviewCsDb, a: Action, who: string, nowMs: number): Promise<Outcome> {
   const nowIso = new Date(nowMs).toISOString();
   if (a.type === "review") {
-    const approve = a.action === "approve";
-    const patch: Row = approve
-      ? { status: "approved", final: a.final, approved_by: who, error: null, updated_at: nowIso }
-      : { status: "manual", approved_by: who, updated_at: nowIso };
-    const { data, error } = await db.updateIf(REVIEW_TABLE, a.id, patch, approve ? REVIEW_APPROVABLE : REVIEW_SKIPPABLE);
+    const rule = REVIEW_ACTION[a.action];
+    const stamp = { status_at: nowIso, updated_at: nowIso };
+    const patch: Row =
+      a.action === "approve" ? { status: "approved", final: a.final, approved_by: who, source: "human", error: null, ...stamp }
+      : a.action === "unapprove" ? { status: "pending", approved_by: null, ...stamp }
+      : { status: "manual", approved_by: who, ...stamp };
+    const { data, error } = await db.updateIf(REVIEW_TABLE, a.id, patch, rule.from);
     if (error) return fail(`${REVIEW_TABLE} 갱신`, error);
-    if (!data || !data.length) return conflict(approve ? "승인" : "건너뛰기");
+    if (!data || !data.length) return conflictOrDone(db, REVIEW_TABLE, a.id, rule.done, rule.label);
     return { status: 200, body: { ok: true, id: a.id, status: patch.status } };
   }
   if (a.type === "cs") {
-    const patch: Row = { status: a.action, handled_by: who, handled_at: nowIso, updated_at: nowIso };
+    const patch: Row = { status: a.action, handled_by: who, handled_at: nowIso, status_at: nowIso, updated_at: nowIso };
     const { data, error } = await db.updateIf(CS_TABLE, a.id, patch, ["new"]);
     if (error) return fail(`${CS_TABLE} 갱신`, error);
-    if (!data || !data.length) return conflict("처리");
+    if (!data || !data.length) return conflictOrDone(db, CS_TABLE, a.id, [a.action], "처리");
     return { status: 200, body: { ok: true, id: a.id, status: a.action } };
   }
   const since = new Date(nowMs - ASK_RATE_WINDOW_MS).toISOString();
@@ -569,13 +642,41 @@ export async function runAction(db: ReviewCsDb, a: Action, who: string, nowMs: n
   return { status: 200, body: { ok: true, id: ins.data?.id ?? null, status: "queued" } };
 }
 
+// ── PC 일꾼: 맡기 ──
+
+/** 맡긴 리뷰에 돌려주는 칸 */
+export const CLAIM_COLS = "id,channel,review_id,product_name,rating,final,approved_by,posting_at";
+
+/**
+ * GET /api/review-cs/work 의 리뷰 부분. approved 리뷰를 조건부로 posting 으로 바꾸고(posting_at=지금) 바뀐 줄만 reviews 로 준다.
+ * 다른 일꾼이 먼저 맡았거나 사람이 승인을 취소했으면 그 줄은 안 나온다(같은 리뷰에 답글 두 번 방지).
+ * 30분 넘게 posting 인 줄은 recheck 로 따로 준다: 다시 달지 말고 판매처에서 답글 유무를 보고 posted·failed·already 로 보고한다
+ */
+export async function runClaim(db: ReviewCsDb, nowMs: number): Promise<{ ok: true; reviews: Row[]; recheck: Row[] } | { ok: false; outcome: Outcome }> {
+  const nowIso = new Date(nowMs).toISOString();
+  const ids = await db.approvedReviewIds(CLAIM_LIMIT);
+  if (ids.error) return { ok: false, outcome: fail(`${REVIEW_TABLE} 조회`, ids.error) };
+  const reviews: Row[] = [];
+  for (const id of ids.data ?? []) {
+    const { data, error } = await db.updateIf(REVIEW_TABLE, id, { status: "posting", posting_at: nowIso, status_at: nowIso, updated_at: nowIso }, ["approved"], CLAIM_COLS);
+    if (error) return { ok: false, outcome: fail(`${REVIEW_TABLE} 맡기`, error) };
+    if (data && data.length) reviews.push(data[0]);
+  }
+  const stale = await db.stalePostingReviews(postingStaleBefore(nowMs), CLAIM_LIMIT);
+  if (stale.error) return { ok: false, outcome: fail(`${REVIEW_TABLE} 조회`, stale.error) };
+  return { ok: true, reviews, recheck: stale.data ?? [] };
+}
+
 // ── PC 일꾼 결과 ──
 
 export type WorkResult =
-  | { type: "review"; id: string; status: "posting" | "posted" | "failed"; error: string | null }
-  | { type: "ask"; id: string; status: "answered" | "failed"; answer: string | null };
+  | { type: "review"; id: string; status: ReviewWorkStatus; error: string | null }
+  | { type: "ask"; id: string; status: "answered" | "failed"; answer: string | null; error: string | null };
 
-/** POST /api/review-cs/work 본문 검사. 모양: { results: [{type:'review', id, status, error?}, {type:'ask', id, status, answer?}] } */
+/**
+ * POST /api/review-cs/work 본문 검사.
+ * 모양: { results: [{type:'review', id, status:'posted'|'failed'|'already', error?}, {type:'ask', id, status:'answered'|'failed', answer?, error?}] }
+ */
 export function validateWork(body: unknown): Validated<WorkResult[]> {
   if (!isObj(body) || !Array.isArray(body.results)) return invalid("results 배열이 필요합니다", []);
   if (!body.results.length) return invalid("results 가 비었습니다", []);
@@ -587,9 +688,9 @@ export function validateWork(body: unknown): Validated<WorkResult[]> {
     if (!isObj(r)) return e("", "객체여야 합니다");
     const id = idOf(r.id);
     if (!id) return e("id", "필수");
+    const err = typeof r.error === "string" && r.error.trim() ? r.error.trim().slice(0, 500) : null;
     if (r.type === "review") {
-      if (r.status !== "posting" && r.status !== "posted" && r.status !== "failed") return e("status", "posting·posted·failed");
-      const err = typeof r.error === "string" ? r.error.slice(0, 500) : null;
+      if (r.status !== "posted" && r.status !== "failed" && r.status !== "already") return e("status", "posted·failed·already");
       if (r.status === "failed" && !err) return e("error", "failed 는 사유 필수");
       out.push({ type: "review", id, status: r.status, error: r.status === "failed" ? err : null });
       return;
@@ -598,8 +699,9 @@ export function validateWork(body: unknown): Validated<WorkResult[]> {
       if (r.status !== "answered" && r.status !== "failed") return e("status", "answered·failed");
       const ans = typeof r.answer === "string" ? r.answer.trim() : "";
       if (r.status === "answered" && !ans) return e("answer", "answered 는 답 필수");
+      if (r.status === "failed" && !err) return e("error", "failed 는 사유 필수");
       if (ans.length > ANSWER_MAX) return e("answer", `${ANSWER_MAX}자 이하`);
-      out.push({ type: "ask", id, status: r.status, answer: ans || null });
+      out.push({ type: "ask", id, status: r.status, answer: r.status === "answered" ? ans : null, error: r.status === "failed" ? err : null });
       return;
     }
     e("type", "review 또는 ask");
@@ -611,23 +713,24 @@ export function validateWork(body: unknown): Validated<WorkResult[]> {
 /** 결과 반영. 줄마다 조건부로 고치고, 조건이 안 맞은 줄은 applied:false 로 돌려준다(전체는 200) */
 export async function runWork(db: ReviewCsDb, results: WorkResult[], nowMs: number): Promise<Outcome> {
   const nowIso = new Date(nowMs).toISOString();
-  const items: { type: string; id: string; applied: boolean; reason?: string }[] = [];
+  const items: { type: string; id: string; applied: boolean; status?: string; reason?: string }[] = [];
   for (const r of results) {
     if (r.type === "review") {
-      const patch: Row = { status: r.status, updated_at: nowIso };
+      const rule = REVIEW_WORK_RULES[r.status];
+      const patch: Row = { status: rule.to, status_at: nowIso, updated_at: nowIso };
       if (r.status === "posted") Object.assign(patch, { posted_at: nowIso, error: null });
       if (r.status === "failed") patch.error = r.error;
-      const { data, error } = await db.updateIf(REVIEW_TABLE, r.id, patch, REVIEW_WORK_FROM[r.status]);
+      if (r.status === "already") patch.error = null;
+      const { data, error } = await db.updateIf(REVIEW_TABLE, r.id, patch, rule.from);
       if (error) return fail(`${REVIEW_TABLE} 갱신`, error);
       const applied = !!data && data.length > 0;
-      items.push(applied ? { type: r.type, id: r.id, applied } : { type: r.type, id: r.id, applied, reason: "상태가 맞지 않거나 없는 줄" });
+      items.push(applied ? { type: r.type, id: r.id, applied, status: rule.to } : { type: r.type, id: r.id, applied, reason: "상태가 맞지 않거나 없는 줄" });
     } else {
-      const answer = r.status === "failed" ? `답을 못 만들었습니다${r.answer ? `: ${r.answer.slice(0, 500)}` : ""}` : r.answer;
-      const patch: Row = { status: r.status, answer, answered_at: nowIso };
+      const patch: Row = { status: r.status, answer: r.answer, error: r.error, answered_at: nowIso };
       const { data, error } = await db.updateIf(ASK_TABLE, r.id, patch, ["queued"]);
       if (error) return fail(`${ASK_TABLE} 갱신`, error);
       const applied = !!data && data.length > 0;
-      items.push(applied ? { type: r.type, id: r.id, applied } : { type: r.type, id: r.id, applied, reason: "이미 답했거나 없는 질문" });
+      items.push(applied ? { type: r.type, id: r.id, applied, status: r.status } : { type: r.type, id: r.id, applied, reason: "이미 답했거나 없는 질문" });
     }
   }
   return { status: 200, body: { ok: true, applied: items.filter((i) => i.applied).length, items } };

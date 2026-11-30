@@ -13,12 +13,12 @@
 --    service_role 은 RLS 를 우회한다. 이 표들에 함수(RPC)를 만들지 말 것(함수는 기본으로 public 실행 권한이 붙는다).
 --  ★ 고객 개인정보: 주문번호·연락처·주소는 올리지 않는다. 가림은 PC(cs_archive.py)가 끝내서 보내고,
 --    API 가 받을 때 정해진 칸만 받고 전화번호·이메일 꼴을 한 번 더 가린다(src/lib/review-cs-core.ts).
---  보관: 문의(cs_inbox)·물어보기(cs_asks) 14일, 리뷰(review_inbox) 90일. 화면 조회(GET /api/review-cs)가 지난 줄을 지운다.
+--  보관: 문의(cs_inbox) 14일·리뷰(review_inbox) 90일은 status_at 기준, 물어보기(cs_asks) 14일은 asked_at 기준. 화면 조회와 ingest 가 지난 줄을 지운다(인스턴스당 10분에 한 번).
 --
 --  실행: Supabase > SQL Editor 에 이 파일 전체를 붙여넣고 실행. 여러 번 실행해도 안전하다(create if not exists).
 --  순서: Vercel 에 SUPABASE_SERVICE_ROLE_KEY 넣기 → 이 SQL → 배포 → 화면 「리뷰/CS」 탭이 「설정 필요」 대신 빈 목록을 보이면 정상.
 --    SQL·키 전에 배포돼도 화면·API 는 죽지 않는다(GET 200 {setupNeeded:true}, POST 503).
---  쓰는 쪽: PC 일꾼 → POST /api/review-cs/ingest, GET·POST /api/review-cs/work (x-ppmi-key)
+--  쓰는 쪽: PC 일꾼 → POST /api/review-cs/ingest, GET(맡기: approved → posting)·POST /api/review-cs/work (x-ppmi-key)
 --           화면 → POST /api/review-cs/action (로그인)
 --  읽는 쪽: GET /api/review-cs (화면), 규칙 src/lib/review-cs-core.ts, DB 연결 src/lib/review-cs.ts
 -- ============================================================
@@ -43,14 +43,17 @@ create table if not exists cs_inbox (
   handled_by    text,                            -- 화면에서 「처리함」을 누른 사람
   handled_at    timestamptz,
   batch_at      timestamptz not null default now(), -- PC 가 이 줄을 올린 회차 시각(화면은 오늘·어제 회차만 보인다)
+  status_at     timestamptz not null default now(), -- 상태가 바뀐 시각(보관 기한 14일 기준. 상태가 그대로인 재수집은 안 건드린다)
   updated_at    timestamptz not null default now()
 );
-create index if not exists cs_inbox_batch_at_idx   on cs_inbox (batch_at desc);
-create index if not exists cs_inbox_updated_at_idx on cs_inbox (updated_at);
+create index if not exists cs_inbox_batch_at_idx  on cs_inbox (batch_at desc);
+create index if not exists cs_inbox_status_at_idx on cs_inbox (status_at);
 
 -- ── 2. 리뷰 (id = <channel>:<review_id>) ───────────────────
 -- status: auto_ready(4·5점 자동 게시 대기) · pending(사람 확인) · approved(화면 승인, PC 가 다음 회차에 단다)
---         · posting · posted · failed · view_only(쿠팡, 판매자 답글 없음) · manual(화면 「건너뛰기」 또는 사람이 직접 처리)
+--         · posting(PC 가 맡음, GET /api/review-cs/work 가 조건부로 바꾼다) · posted · failed
+--         · view_only(쿠팡, 판매자 답글 없음) · manual(화면 「건너뛰기」, 이미 답글 있음, PC already 보고)
+-- 상태 전이 규칙 정본: src/lib/review-cs-core.ts 머리 주석
 create table if not exists review_inbox (
   id            text        primary key,
   channel       text        not null check (channel in ('smartstore', 'cafe24', 'coupang')),
@@ -63,14 +66,18 @@ create table if not exists review_inbox (
   final         text,                            -- 화면에서 승인한 최종 답글
   status        text        not null default 'pending'
                 check (status in ('auto_ready', 'pending', 'approved', 'posting', 'posted', 'failed', 'view_only', 'manual')),
+  source        text        check (source is null or source in ('auto', 'human')), -- 답글을 누가 정했나(auto = PC 4·5점 자동, human = 화면 승인)
   posted_at     timestamptz,
+  posting_at    timestamptz,                     -- PC 가 맡은 시각(30분 넘으면 recheck 로만 나온다)
   approved_by   text,
   error         text,                            -- 게시 실패 사유
-  updated_at    timestamptz not null default now()
+  status_at     timestamptz not null default now(), -- 상태가 바뀐 시각(보관 기한 90일 기준)
+  updated_at    timestamptz not null default now()  -- 사람·PC 가 상태·답을 바꾼 시각(ingest 의 설명 칸 갱신은 안 건드린다)
 );
 create index if not exists review_inbox_status_idx     on review_inbox (status, rating);
 create index if not exists review_inbox_posted_at_idx  on review_inbox (posted_at desc);
-create index if not exists review_inbox_updated_at_idx on review_inbox (updated_at);
+create index if not exists review_inbox_posting_at_idx on review_inbox (posting_at) where status = 'posting';
+create index if not exists review_inbox_status_at_idx  on review_inbox (status_at);
 
 -- ── 3. 바로 물어보기 대기열 ───────────────────────────────
 create table if not exists cs_asks (
@@ -80,7 +87,8 @@ create table if not exists cs_asks (
   asked_by      text        not null,            -- 로그인 이름(ppmi_user 쿠키)
   asked_at      timestamptz not null default now(),
   status        text        not null default 'queued' check (status in ('queued', 'answered', 'failed')),
-  answer        text,                            -- PC 일꾼이 쓴 답(실패면 사유)
+  answer        text,                            -- PC 일꾼이 쓴 답
+  error         text,                            -- 답을 못 쓴 사유(status failed)
   answered_at   timestamptz
 );
 create index if not exists cs_asks_asked_idx  on cs_asks (asked_by, asked_at desc);

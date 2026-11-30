@@ -1,13 +1,13 @@
-// 「리뷰/CS」 탭 DB 연결 (2026-12-01). 규칙(검사·상태 전이·보관 기한)은 src/lib/review-cs-core.ts.
+// 「리뷰/CS」 탭 DB 연결 (2026-12-01). 규칙(검사·상태 전이·맡기·보관 기한)은 src/lib/review-cs-core.ts.
 // 여기는 관리자 키 클라이언트(src/lib/supabase-admin.ts)를 이어 주고, 화면·PC 일꾼이 읽는 조회를 모은다.
 // 표: docs/sql/2026-12-01-review-cs.sql. ★ 이 표 넷은 익명 키(src/lib/supabase.ts)로 만지지 않는다.
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getSupabaseAdmin } from "@/lib/supabase-admin";
 import {
-  ASK_TABLE, CS_TABLE, KEY_MISSING_MESSAGE, KNOWLEDGE_TABLE, REVIEW_TABLE,
-  isMissingTable, kstDayStartIso, postingStaleBefore, retentionCutoffs, setupReason, shouldRunRetention, sortReviewQueue,
-  type DbError, type ReviewCsDb,
+  ASK_TABLE, CS_TABLE, KEY_MISSING_MESSAGE, KNOWLEDGE_TABLE, RETENTION_COLUMN, REVIEW_TABLE,
+  isMissingTable, kstDayStartIso, retentionCutoffs, runClaim, setupReason, shouldRunRetention, sortReviewQueue,
+  type DbError, type Outcome, type ReviewCsDb, type Row,
 } from "@/lib/review-cs-core";
 
 export type Ready =
@@ -27,11 +27,11 @@ export function reviewCsDb(): Ready {
       const { error } = await client.from(table).upsert(rows, { onConflict: "id", ignoreDuplicates: true });
       return { error };
     },
-    updateIf: async (table, id, patch, statusIn) => {
+    updateIf: async (table, id, patch, statusIn, returning) => {
       let q = client.from(table).update(patch).eq("id", id);
       if (statusIn) q = q.in("status", [...statusIn]);
-      const { data, error } = await q.select("id");
-      return { data: (data ?? null) as { id: string }[] | null, error };
+      const { data, error } = await q.select(returning ?? "id");
+      return { data: (data ?? null) as unknown as Row[] | null, error };
     },
     upsertKnowledge: async (rows) => {
       const { error } = await client.from(KNOWLEDGE_TABLE).upsert(rows, { onConflict: "key" });
@@ -45,6 +45,16 @@ export function reviewCsDb(): Ready {
     insertAsk: async (row) => {
       const { data, error } = await client.from(ASK_TABLE).insert(row).select("id").single();
       return { data: (data ?? null) as { id: string } | null, error };
+    },
+    approvedReviewIds: async (limit) => {
+      const { data, error } = await client.from(REVIEW_TABLE).select("id").eq("status", "approved").neq("channel", "coupang")
+        .order("status_at").limit(limit);
+      return { data: data ? (data as { id: string }[]).map((d) => d.id) : null, error };
+    },
+    stalePostingReviews: async (beforeIso, limit) => {
+      const { data, error } = await client.from(REVIEW_TABLE).select("id,channel,review_id,product_name,rating,final,approved_by,posting_at")
+        .eq("status", "posting").lt("posting_at", beforeIso).order("posting_at").limit(limit);
+      return { data: (data ?? null) as Row[] | null, error };
     },
   };
   return { ok: true, db, client };
@@ -61,22 +71,17 @@ const setupOr = <T>(error: DbError): Loaded<T> => {
   return why ? { kind: "setup", why } : { kind: "error", error };
 };
 
-// ── 보관 정리 (인스턴스당 10분에 한 번) ──
+// ── 보관 정리 (인스턴스당 10분에 한 번. 화면 조회와 ingest 둘 다 부른다) ──
 
 let lastRetentionMs: number | null = null;
 
-/** 보관 기한 지난 줄을 지운다. 실패해도 화면 조회는 계속한다(기록만 남김) */
-async function cleanupExpired(client: SupabaseClient, nowMs: number): Promise<void> {
+/** 보관 기한 지난 줄을 지운다(문의·리뷰는 status_at, 물어보기는 asked_at 기준). 실패해도 호출한 쪽은 계속한다(기록만 남김) */
+export async function cleanupExpired(client: SupabaseClient, nowMs: number): Promise<void> {
   if (!shouldRunRetention(lastRetentionMs, nowMs)) return;
   lastRetentionMs = nowMs;
   const cut = retentionCutoffs(nowMs);
-  const jobs: [string, string, string][] = [
-    [CS_TABLE, "updated_at", cut[CS_TABLE]],
-    [ASK_TABLE, "asked_at", cut[ASK_TABLE]],
-    [REVIEW_TABLE, "updated_at", cut[REVIEW_TABLE]],
-  ];
-  for (const [table, col, before] of jobs) {
-    const { error } = await client.from(table).delete().lt(col, before);
+  for (const table of [CS_TABLE, ASK_TABLE, REVIEW_TABLE] as const) {
+    const { error } = await client.from(table).delete().lt(RETENTION_COLUMN[table], cut[table]);
     if (error && !isMissingTable(error)) console.error(`[review-cs] ${table} 보관 정리 실패: ${error.code ?? ""}`);
   }
 }
@@ -84,63 +89,88 @@ async function cleanupExpired(client: SupabaseClient, nowMs: number): Promise<vo
 // ── 화면 조회 ──
 
 const CS_COLS = "id,channel,ext_id,created_at,product_name,product_no,question,last_message,recommended,basis,kind,seller_url,status,handled_by,handled_at,batch_at";
-const REVIEW_COLS = "id,channel,review_id,created_at,product_name,rating,content,draft,final,status,posted_at,approved_by,error,updated_at";
-const ASK_COLS = "id,question,product_hint,asked_by,asked_at,status,answer,answered_at";
+const REVIEW_COLS = "id,channel,review_id,created_at,product_name,rating,content,draft,final,status,source,posted_at,posting_at,approved_by,error,status_at,updated_at";
+const ASK_COLS = "id,question,product_hint,asked_by,asked_at,status,answer,error,answered_at";
+
+/** 목록 상한. 총수(counts)가 이보다 크면 화면이 「상위 N건만」을 띄운다 */
+export const LIST_LIMITS = { csOpen: 200, csHandled: 100, reviewNeeds: 200, reviewWaiting: 100, viewOnly: 50, autoPosted: 30, asks: 20 } as const;
 
 export interface ScreenData {
   now: string;
   since: string;
-  cs: Record<string, unknown>[];
-  reviewQueue: Record<string, unknown>[];
-  autoPosted: Record<string, unknown>[];
-  autoReadyCount: number;
-  asks: Record<string, unknown>[];
+  csOpen: Row[];
+  csHandled: Row[];
+  reviewQueue: Row[];
+  autoPosted: Row[];
+  asks: Row[];
   /** 상품 참고 목록(본문 없이 이름·올린 시각만. 본문은 고를 때 ?part=knowledge&key= 로 따로 읽는다) */
   knowledge: { key: string; updated_at: string }[];
+  /** 잘린 목록 길이가 아닌 따로 센 총수 */
+  counts: { csOpen: number; csHandled: number; reviewNeeds: number; reviewWaiting: number; viewOnly: number; autoPosted: number; autoReady: number };
+  limits: typeof LIST_LIMITS;
 }
 
-/** 화면 한 번 조회: 오늘·어제 받은 문의, 승인 대기 리뷰, 최근 자동 게시, 물어보기 최근 20, 상품 참고 */
+const countOf = (q: { count: number | null }) => q.count ?? 0;
+
+/** 화면 한 번 조회: 오늘·어제 회차 문의, 승인 대기 리뷰, 최근 자동 답글, 물어보기 최근 20, 상품 참고 목록, 각 총수 */
 export async function loadScreen(client: SupabaseClient, nowMs: number): Promise<Loaded<ScreenData>> {
   await cleanupExpired(client, nowMs);
   const since = kstDayStartIso(nowMs, -1);
   const viewSince = new Date(nowMs - 14 * 24 * 3600 * 1000).toISOString();
-  const [cs, queue, viewOnly, auto, autoReady, asks, know] = await Promise.all([
-    client.from(CS_TABLE).select(CS_COLS).gte("batch_at", since).order("batch_at", { ascending: false }).limit(300),
-    client.from(REVIEW_TABLE).select(REVIEW_COLS).in("status", ["pending", "failed", "approved", "posting"]).order("rating").limit(300),
+  const L = LIST_LIMITS;
+  const head = { count: "exact" as const, head: true };
+  const csBase = (sel: string, opts?: typeof head) => client.from(CS_TABLE).select(sel, opts).gte("batch_at", since);
+  const rv = (sel: string, opts?: typeof head) => client.from(REVIEW_TABLE).select(sel, opts);
+  const [csOpen, csHandled, needs, waiting, viewOnly, auto, asks, know,
+    cCsOpen, cCsHandled, cNeeds, cWaiting, cView, cAuto, cReady] = await Promise.all([
+    csBase(CS_COLS).eq("status", "new").order("batch_at", { ascending: false }).limit(L.csOpen),
+    csBase(CS_COLS).neq("status", "new").order("handled_at", { ascending: false, nullsFirst: false }).limit(L.csHandled),
+    rv(REVIEW_COLS).in("status", ["pending", "failed"]).order("rating").order("created_at").limit(L.reviewNeeds),
+    rv(REVIEW_COLS).in("status", ["approved", "posting"]).order("status_at").limit(L.reviewWaiting),
     // 쿠팡(답글 불가) 낮은 별점은 보기만. 최근 14일
-    client.from(REVIEW_TABLE).select(REVIEW_COLS).eq("status", "view_only").lte("rating", 3).gte("updated_at", viewSince).order("rating").limit(100),
-    // posted_at 이 빈 줄(PC 가 「이미 답글 있음」으로 넣은 것)은 우리가 단 게 아니라 뺀다(빼지 않으면 내림차순에서 null 이 먼저 와 30개를 차지한다)
-    client.from(REVIEW_TABLE).select(REVIEW_COLS).eq("status", "posted").gte("rating", 4).not("posted_at", "is", null)
-      .order("posted_at", { ascending: false }).limit(30),
-    client.from(REVIEW_TABLE).select("id", { count: "exact", head: true }).eq("status", "auto_ready"),
-    client.from(ASK_TABLE).select(ASK_COLS).order("asked_at", { ascending: false }).limit(20),
+    rv(REVIEW_COLS).eq("status", "view_only").lte("rating", 3).gte("status_at", viewSince).order("rating").limit(L.viewOnly),
+    // 자동 답글 기록 = PC 가 ingest 로 넣은 posted + source auto
+    rv(REVIEW_COLS).eq("status", "posted").eq("source", "auto").order("posted_at", { ascending: false, nullsFirst: false }).limit(L.autoPosted),
+    client.from(ASK_TABLE).select(ASK_COLS).order("asked_at", { ascending: false }).limit(L.asks),
     client.from(KNOWLEDGE_TABLE).select("key,updated_at").order("key").limit(500),
+    csBase("id", head).eq("status", "new"),
+    csBase("id", head).neq("status", "new"),
+    rv("id", head).in("status", ["pending", "failed"]),
+    rv("id", head).in("status", ["approved", "posting"]),
+    rv("id", head).eq("status", "view_only").lte("rating", 3).gte("status_at", viewSince),
+    rv("id", head).eq("status", "posted").eq("source", "auto"),
+    rv("id", head).eq("status", "auto_ready"),
   ]);
-  for (const r of [cs, queue, viewOnly, auto, autoReady, asks, know]) {
+  for (const r of [csOpen, csHandled, needs, waiting, viewOnly, auto, asks, know, cCsOpen, cCsHandled, cNeeds, cWaiting, cView, cAuto, cReady]) {
     if (r.error) return setupOr(r.error);
   }
   type R = { status: string; rating: number; created_at: string | null };
-  const reviewQueue = sortReviewQueue([...(queue.data ?? []), ...(viewOnly.data ?? [])] as unknown as R[]) as unknown as Record<string, unknown>[];
+  const queueRows = [...(needs.data ?? []), ...(waiting.data ?? []), ...(viewOnly.data ?? [])] as unknown as R[];
   return {
     kind: "ok",
     data: {
       now: new Date(nowMs).toISOString(),
       since,
-      cs: (cs.data ?? []) as Record<string, unknown>[],
-      reviewQueue,
-      autoPosted: (auto.data ?? []) as Record<string, unknown>[],
-      autoReadyCount: autoReady.count ?? 0,
-      asks: (asks.data ?? []) as Record<string, unknown>[],
+      csOpen: (csOpen.data ?? []) as unknown as Row[],
+      csHandled: (csHandled.data ?? []) as unknown as Row[],
+      reviewQueue: sortReviewQueue(queueRows) as unknown as Row[],
+      autoPosted: (auto.data ?? []) as unknown as Row[],
+      asks: (asks.data ?? []) as unknown as Row[],
       knowledge: (know.data ?? []) as { key: string; updated_at: string }[],
+      counts: {
+        csOpen: countOf(cCsOpen), csHandled: countOf(cCsHandled), reviewNeeds: countOf(cNeeds), reviewWaiting: countOf(cWaiting),
+        viewOnly: countOf(cView), autoPosted: countOf(cAuto), autoReady: countOf(cReady),
+      },
+      limits: LIST_LIMITS,
     },
   };
 }
 
 /** 물어보기 몇 개만 다시 읽기(화면 20초 조회용, 가벼운 길) */
-export async function loadAsks(client: SupabaseClient): Promise<Loaded<Record<string, unknown>[]>> {
-  const { data, error } = await client.from(ASK_TABLE).select(ASK_COLS).order("asked_at", { ascending: false }).limit(20);
+export async function loadAsks(client: SupabaseClient): Promise<Loaded<Row[]>> {
+  const { data, error } = await client.from(ASK_TABLE).select(ASK_COLS).order("asked_at", { ascending: false }).limit(LIST_LIMITS.asks);
   if (error) return setupOr(error);
-  return { kind: "ok", data: (data ?? []) as Record<string, unknown>[] };
+  return { kind: "ok", data: (data ?? []) as unknown as Row[] };
 }
 
 /** 상품 참고 한 건(화면에서 상품을 고를 때만) */
@@ -153,23 +183,19 @@ export async function loadKnowledge(client: SupabaseClient, key: string): Promis
 // ── PC 일꾼 할 일 ──
 
 export interface WorkData {
-  reviews: Record<string, unknown>[];
-  asks: Record<string, unknown>[];
+  /** 이번 요청에서 맡은(approved → posting) 리뷰. 이 줄만 단다 */
+  reviews: Row[];
+  /** 30분 넘게 posting 인 리뷰. 다시 달지 말고 판매처 확인 뒤 posted·failed·already 로 보고 */
+  recheck: Row[];
+  asks: Row[];
 }
 
-/**
- * 승인된 리뷰(쿠팡 제외)와 대기 중인 물어보기. 오래된 것부터.
- * posting 으로 30분 넘게 머문 리뷰(PC 가 도중에 죽음)도 status 와 함께 다시 내준다. PC 는 판매처에서 답글 유무를 보고 posted·failed 로 보고한다
- */
-export async function loadWork(client: SupabaseClient, nowMs: number): Promise<Loaded<WorkData>> {
-  const stale = postingStaleBefore(nowMs);
-  const [rv, ak] = await Promise.all([
-    client.from(REVIEW_TABLE).select("id,channel,review_id,product_name,rating,final,status,approved_by,updated_at")
-      .or(`status.eq.approved,and(status.eq.posting,updated_at.lt.${stale})`)
-      .neq("channel", "coupang").order("updated_at").limit(100),
-    client.from(ASK_TABLE).select("id,question,product_hint,asked_by,asked_at").eq("status", "queued").order("asked_at").limit(20),
-  ]);
-  if (rv.error) return setupOr(rv.error);
+/** GET /api/review-cs/work: 리뷰 맡기(core runClaim) + 대기 중인 물어보기 */
+export async function loadWork(ready: { db: ReviewCsDb; client: SupabaseClient }, nowMs: number): Promise<Loaded<WorkData> | { kind: "outcome"; outcome: Outcome }> {
+  // 물어보기를 먼저 읽는다. 맡기(리뷰 상태 바꿈) 뒤에 실패하면 맡은 리뷰가 응답에 안 실려 30분 recheck 로 밀린다
+  const ak = await ready.client.from(ASK_TABLE).select("id,question,product_hint,asked_by,asked_at").eq("status", "queued").order("asked_at").limit(20);
   if (ak.error) return setupOr(ak.error);
-  return { kind: "ok", data: { reviews: (rv.data ?? []) as Record<string, unknown>[], asks: (ak.data ?? []) as Record<string, unknown>[] } };
+  const claim = await runClaim(ready.db, nowMs);
+  if (!claim.ok) return { kind: "outcome", outcome: claim.outcome };
+  return { kind: "ok", data: { reviews: claim.reviews, recheck: claim.recheck, asks: (ak.data ?? []) as unknown as Row[] } };
 }

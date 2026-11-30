@@ -1,7 +1,9 @@
 // PC 일꾼의 할 일과 결과 (2026-12-01). 규칙은 src/lib/review-cs-core.ts(validateWork·runWork).
-//   GET  /api/review-cs/work   → { reviews: 승인된 리뷰(쿠팡 제외) + 30분 넘게 posting 인 리뷰, asks: 대기 중인 물어보기 }  오래된 것부터
-//   POST /api/review-cs/work   ← { results: [{type:'review', id, status:'posting'|'posted'|'failed', error?},
-//                                            {type:'ask', id, status:'answered'|'failed', answer?}] }
+//   GET  /api/review-cs/work   → { reviews: 이번에 맡은 리뷰(approved → posting, 서버가 조건부로 바꾼 줄만),
+//                                   recheck: 30분 넘게 posting 인 리뷰(다시 달지 말고 판매처 확인용), asks: 대기 중인 물어보기 }
+//                                 ★ GET 이 상태를 바꾼다(맡기). 같은 리뷰는 한 번만 나온다
+//   POST /api/review-cs/work   ← { results: [{type:'review', id, status:'posted'|'failed'|'already', error?},
+//                                            {type:'ask', id, status:'answered'|'failed', answer?, error?}] }
 //   둘 다 헤더 x-ppmi-key 필수(라우트 안에서 다시 본다). 관리자 키가 없거나 표가 없으면 GET 200 {setupNeeded}, POST 503.
 //   조건이 안 맞는 결과(이미 처리됨·없는 id)는 items[].applied=false 로 알려 주고 전체는 200.
 import { NextRequest, NextResponse } from "next/server";
@@ -21,7 +23,13 @@ export async function GET(req: NextRequest) {
   const ready = reviewCsDb();
   if (!ready.ok) return NextResponse.json({ setupNeeded: true, why: ready.why }, { headers: NO_STORE });
   try {
-    const res = await loadWork(ready.client, Date.now());
+    const res = await loadWork(ready, Date.now());
+    if (res.kind === "outcome") {
+      const b = res.outcome.body;
+      if (b.setupNeeded) return NextResponse.json({ setupNeeded: true, why: b.error }, { headers: NO_STORE });
+      console.error("[review-cs work GET]", b.step ?? "", b.code ?? "");
+      return NextResponse.json({ error: WORK_FAIL }, { status: 500, headers: NO_STORE });
+    }
     if (res.kind === "setup") return NextResponse.json({ setupNeeded: true, why: res.why }, { headers: NO_STORE });
     if (res.kind === "error") {
       console.error("[review-cs work GET]", res.error?.code ?? "", res.error?.message ?? "");

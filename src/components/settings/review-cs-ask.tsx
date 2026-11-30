@@ -16,6 +16,8 @@ export interface Ask {
   asked_at: string;
   status: "queued" | "answered" | "failed";
   answer: string | null;
+  /** status failed 일 때 PC 가 남긴 사유 */
+  error?: string | null;
   answered_at: string | null;
 }
 /** 상품 참고 목록(이름·올린 시각). 본문은 고를 때 GET /api/review-cs?part=knowledge&key= 로 따로 읽는다 */
@@ -164,6 +166,11 @@ export function ReviewCsAsk({ initialAsks, knowledge }: { initialAsks: Ask[]; kn
                 {a.product_hint && <span>· {a.product_hint}</span>}
               </div>
               <p className="text-sm whitespace-pre-wrap break-words">{a.question}</p>
+              {a.status === "failed" && (
+                <p className="rounded px-3 py-2 text-sm whitespace-pre-wrap break-words" style={{ background: "var(--sig-danger-surface)", color: "var(--sig-danger)" }}>
+                  답 못 씀: {a.error || "사유 없음"}
+                </p>
+              )}
               {a.answer && (
                 <div className="rounded bg-muted px-3 py-2 text-sm whitespace-pre-wrap break-words">
                   {a.answer}
