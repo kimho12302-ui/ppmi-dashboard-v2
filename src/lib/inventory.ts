@@ -182,7 +182,11 @@ export interface RgInventoryRow {
   sales_30d?: number | null;
 }
 /** 쿠팡 입고 건 한 줄(WING inProgressInbounds). 수량은 옵션 묶음 단위 */
-export interface RgInboundRow { shipmentId?: number | string | null; status?: string | null; expected?: string | null; inProgress?: number | null }
+export interface RgInboundRow {
+  shipmentId?: number | string | null; status?: string | null; expected?: string | null; inProgress?: number | null;
+  /** 요청·진열 수량. inProgress 0 이고 stowed ≥ requested 이면 그 입고는 끝(재고에 들어감). 상세 그래프 입고 표시에 쓴다 */
+  requested?: number | null; stowed?: number | null; received?: number | null;
+}
 /**
  * 쿠팡에 입고 요청만 하고 위킵에서 아직 안 나간 건의 상태. 이 수량은 아직 위킵 가용 재고에 있어(2026-11-10 바삭 210 = 위킵 대조 일치)
  * 쿠팡 입고 중으로 세면 같은 물건을 두 번 센다. 그래서 입고 중에서 빼고 「입고 요청만」으로 따로 보인다(2026-11-10 김호 결정)
@@ -243,7 +247,7 @@ export interface RgPendingInbound {
   qty: number;
   /** false = 쿠팡에 입고 요청만 하고 위킵에서 아직 안 나감(INIT_COMPLETED). 위킵 가용에 들어 있다 */
   shipped: boolean;
-  /** 입고 예정일이 오늘보다 앞인데 아직 진행 중 */
+  /** 입고 예정일이 오늘보다 앞인데 아직 진행 중(화면 「지연」) */
   late: boolean;
 }
 /** 입고 건 중 진행 중(inProgress > 0)인 것만 예정일 순으로. 예정일이 지났으면 late */
@@ -350,7 +354,8 @@ function rgOptionBase(r: RgInventoryRow, today: string): Omit<RgOption, "qty" | 
   const orderable = Number(r.orderable) || 0;
   const { shipped: inbound, requested } = splitRgInbound(r);
   const s30 = r.sales_30d ?? null;
-  const runway = rgOptionRunway(orderable, s30);
+  // 판매중지면 쿠팡이 주문 가능을 0 으로 준다(2026-11-30 껌 2박스: 09:42 판매중지 0, 09:58 풀린 뒤 55). 이 0 을 재고로 보고 「0일」로 세지 않는다
+  const runway = r.sale_suspended && orderable === 0 ? null : rgOptionRunway(orderable, s30);
   const dc = r.days_of_cover;
   const health = r.health_group ?? null;
   return {
@@ -365,12 +370,23 @@ function rgOptionBase(r: RgInventoryRow, today: string): Omit<RgOption, "qty" | 
 }
 
 /**
- * 「쿠팡 옵션별」 표 순서: 품절(30일 판매 있던 것) → 품절임박 → 정상 → 30일 판매 없는 품절(경고 개수에서 뺀 죽은 등록) → 판매중지,
- * 같은 상태는 남은 날 짧은 순(계산 불가는 뒤). 죽은 품절이 품절임박 위에 오면 볼 줄이 밀려서 정상 아래로 내린다(2026-11-27)
+ * 판매중지인데 최근 30일 판매가 있던 옵션(잠깐 막힌 살아 있는 옵션). 오래 안 판 판매중지 등록((X) 등)과 달리 표 맨 위 묶음에 올리고 숨기지 않는다(2026-11-30 김호)
+ */
+export function isLiveSuspended(o: Pick<RgOption, "status" | "no_sales_30d">): boolean {
+  return o.status === "suspended" && !o.no_sales_30d;
+}
+/** 지금 볼 옵션: 품절(30일 판매 있던 것) · 살아 있는 판매중지 · 품절임박(남은 날 ≤ RG_OPTION_SOON_DAYS 포함). 표 맨 위 묶음 */
+export function isRgWatch(o: Pick<RgOption, "status" | "no_sales_30d">): boolean {
+  return (o.status === "soldout" && !o.no_sales_30d) || o.status === "soon" || isLiveSuspended(o);
+}
+/**
+ * 「쿠팡 옵션별」 표 순서: 품절(30일 판매 있던 것) → 품절임박·살아 있는 판매중지(남은 날 짧은 순) → 정상 → 30일 판매 없는 품절(죽은 등록) → 죽은 판매중지,
+ * 같은 묶음은 남은 날 짧은 순(계산 불가는 뒤). 판매중지는 남은 날이 없어(쿠팡이 0 을 줌) 품절임박 뒤에 선다(2026-11-30)
  */
 const RG_STATUS_ORDER: Record<RgOptionStatus, number> = { soldout: 0, soon: 1, ok: 2, suspended: 4 };
 const RG_DEAD_SOLDOUT_ORDER = 3;
-const rgSortRank = (o: Pick<RgOption, "status" | "no_sales_30d">) => (o.status === "soldout" && o.no_sales_30d ? RG_DEAD_SOLDOUT_ORDER : RG_STATUS_ORDER[o.status]);
+const rgSortRank = (o: Pick<RgOption, "status" | "no_sales_30d">) =>
+  o.status === "soldout" && o.no_sales_30d ? RG_DEAD_SOLDOUT_ORDER : isLiveSuspended(o) ? RG_STATUS_ORDER.soon : RG_STATUS_ORDER[o.status];
 export function compareRgOptions(a: Pick<RgOption, "status" | "runway" | "no_sales_30d" | "sales_30d" | "name">, b: Pick<RgOption, "status" | "runway" | "no_sales_30d" | "sales_30d" | "name">): number {
   return rgSortRank(a) - rgSortRank(b)
     || Number(a.no_sales_30d) - Number(b.no_sales_30d)

@@ -60,7 +60,8 @@ export function RunwayAxis() {
 /** 쿠팡 옵션별 표의 남은 날 막대. 제품별 막대와 같은 축(0 ~ 120일), 주황 점선 = 품절임박선(RG_OPTION_SOON_DAYS) */
 const OPTION_BAR_COLOR: Record<RgOptionStatus, string> = { soldout: BAR_COLOR.soldout, soon: BAR_COLOR.order, ok: BAR_COLOR.ok, suspended: BAR_COLOR.excluded };
 export function OptionRunwayBar({ days, status }: { days: number | null; status: RgOptionStatus }) {
-  const label = status === "soldout" ? "0일" : days === null ? "판매 없음" : `${fmt1(days)}일`;
+  // 판매중지는 쿠팡이 판매 가능을 0 으로 줘서 남은 날을 셀 수 없다(0일 품절로 읽히지 않게)
+  const label = status === "soldout" ? "0일" : status === "suspended" && days === null ? "판매중지" : days === null ? "판매 없음" : `${fmt1(days)}일`;
   return (
     <div className="flex items-center gap-2 min-w-0" aria-label={`남은 날 ${label}`}>
       <div className="relative h-3 flex-1 min-w-[96px] rounded-sm bg-muted/60">

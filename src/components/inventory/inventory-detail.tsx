@@ -250,7 +250,7 @@ function CoupangOptions({ row }: { row: InventoryRow }) {
                 <td className="px-2 py-1 text-right">×{o.qty}</td>
                 <td className="px-2 py-1 text-right">{u(o.orderable, o.qty)}</td>
                 <td className="px-2 py-1 text-right whitespace-nowrap">
-                  {o.status === "soldout" ? "0일" : o.runway === null || o.runway === undefined ? <span className="text-muted-foreground">판매 없음</span> : `${fmt1(o.runway)}일`}
+                  {o.status === "soldout" ? "0일" : o.runway === null || o.runway === undefined ? <span className="text-muted-foreground">{o.status === "suspended" ? "판매중지" : "판매 없음"}</span> : `${fmt1(o.runway)}일`}
                   {o.status === "soldout" && o.no_sales_30d
                     ? <span className="block text-[10px] whitespace-nowrap">30일 판매 없음</span>
                     : o.status && o.status !== "ok" && o.status !== "suspended" && <span className="block"><RgStatusBadge status={o.status} /></span>}

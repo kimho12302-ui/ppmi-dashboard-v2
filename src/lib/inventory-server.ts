@@ -111,14 +111,14 @@ interface RawRg { date: string; vendorItemId: number; productName?: string | nul
   hiddenByVendor?: boolean; orderable: number; inbound: number; inbounds?: RgInboundRow[] | null; daysOfCover?: number | null; healthGroup?: string | null;
   sales7d?: number | null; sales30d?: number | null }
 interface RawRgMap { items: { vendorItemId: number; needs_review?: boolean; note?: string; components: { wekeep_sku_no: string; component?: string; qty: number }[] }[] }
-function devCoupangRg(dir: string): { rows: RgInventoryRow[]; map: RgMapRow[] } | null {
+function devCoupangRg(dir: string, allDates = false): { rows: RgInventoryRow[]; map: RgMapRow[] } | null {
   const p = join(dir, "coupang-rg-inventory.json");
   const mp = join(dir, "coupang-rg", "coupang-rg-sku-map.draft.json");
   if (!existsSync(p) || !existsSync(mp)) return null;
   const items = Object.values(readJson<{ items: Record<string, RawRg> }>(p).items || {});
   const last = items.reduce((m, v) => (v.date > m ? v.date : m), "");
   return {
-    rows: items.filter((v) => v.date === last).map((v) => ({
+    rows: items.filter((v) => allDates || v.date === last).map((v) => ({
       date: v.date, vendor_item_id: v.vendorItemId, product_name: v.productName ?? null, option_name: v.optionName ?? null,
       sale_suspended: !!v.saleSuspended, hidden_by_vendor: !!v.hiddenByVendor, orderable: v.orderable, inbound: v.inbound, inbounds: v.inbounds ?? null,
       days_of_cover: v.daysOfCover ?? null, health_group: v.healthGroup ?? null, sales_7d: v.sales7d ?? null, sales_30d: v.sales30d ?? null,
@@ -238,6 +238,56 @@ async function coupangRgDb(): Promise<{ rows: RgInventoryRow[]; map: RgMapRow[] 
     throw new Error(`coupang_rg_sku_map: ${map.error.message}`);
   }
   return { rows: (rows.data as RgInventoryRow[]) || [], map: (map.data as RgMapRow[]) || [] };
+}
+
+/**
+ * 쿠팡 옵션 상세 그래프 원천(2026-11-30): 그 옵션과 같은 품목 옵션들의 RG 기록 전 날짜 + 짝짓기 + 너티·쿠팡 판매 원장(from ~ to).
+ * 계산은 src/lib/coupang-rg-history.ts. 표가 없으면(SQL 실행 전) null
+ */
+export async function loadRgOptionHistory(from: string, to: string): Promise<RgOptionHistoryResult | null> {
+  const dev = devRawDir();
+  let rows: RgInventoryRow[];
+  let map: RgMapRow[];
+  if (dev) {
+    const d = devCoupangRg(dev, true);
+    if (!d) return null;
+    ({ rows, map } = d);
+  } else {
+    const mapRes = await supabase.from("coupang_rg_sku_map").select("vendor_item_id,sku_no,qty,component,needs_review,note");
+    if (mapRes.error) {
+      if (isMissingTable(mapRes.error)) return null;
+      throw new Error(`coupang_rg_sku_map: ${mapRes.error.message}`);
+    }
+    map = (mapRes.data as RgMapRow[]) || [];
+    try {
+      rows = await fetchAll<RgInventoryRow>(supabase.from("raw_coupang_rg_inventory")
+        .select("date,vendor_item_id,product_name,option_name,sale_suspended,orderable,inbound,inbounds,sales_7d,sales_30d")
+        .order("date"), "vendor_item_id");
+    } catch (e) {
+      if (isMissingTable(e as { code?: string })) return null;
+      throw new Error(`raw_coupang_rg_inventory: ${(e as { message?: string })?.message ?? String(e)}`);
+    }
+  }
+  const index = await loadComponentIndex();
+  const head = await supabase.from("product_sales").select("date").eq("brand", "nutty").eq("channel", "coupang")
+    .lte("date", to).order("date", { ascending: false }).limit(1);
+  if (head.error) throw new Error(`product_sales 쿠팡 마지막 날: ${head.error.message}`);
+  const sales = await fetchAll<{ date: string; product: string; quantity: number; revenue: number }>(
+    supabase.from("product_sales").select("id,date,product,quantity,revenue").eq("brand", "nutty").eq("channel", "coupang")
+      .gte("date", from).lte("date", to));
+  return {
+    rows, map, sales,
+    sales_through: (head.data?.[0]?.date as string | undefined) ?? null,
+    partsOf: (product: string) => index.get("nutty", product),
+  };
+}
+export interface RgOptionHistoryResult {
+  rows: RgInventoryRow[];
+  map: RgMapRow[];
+  sales: { date: string; product: string; quantity: number; revenue: number }[];
+  /** 판매 원장(너티·쿠팡) 마지막 날. 이 뒤의 판매는 모름 */
+  sales_through: string | null;
+  partsOf: (product: string) => readonly { component: string; qty: number }[] | undefined;
 }
 
 /** 판매 규모 등급을 매기는 판매 원장 브랜드(사입 전체 · 너티 각각 풀) */
