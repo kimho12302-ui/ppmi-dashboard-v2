@@ -226,7 +226,7 @@ export function ReviewCsTab() {
             <div>
               <h3 className="font-semibold">새 문의 {c.csOpen}건</h3>
               <p className="text-xs text-muted-foreground">
-                회사 PC 가 아침·16:30 에 올린 오늘·어제 회차 문의입니다. 답은 「판매처에서 열기」로 판매처 화면에서 직접 다세요(주문 정보 때문). 다 했으면 「처리함」.
+                회사 PC 가 아침·16:30 에 올린 문의 중 아직 처리 안 한 것입니다(14일 지나면 지워짐). 답은 「판매처에서 열기」로 판매처 화면에서 직접 다세요(주문 정보 때문). 다 했으면 「처리함」.
               </p>
             </div>
             <button disabled={!!busy} onClick={async () => { setBanner(null); await refresh(); }} className={cn(btn, "shrink-0")}>새로고침</button>
@@ -241,7 +241,7 @@ export function ReviewCsTab() {
           <Truncated shown={d.csOpen.length} total={c.csOpen} />
           {c.csHandled > 0 && (
             <details>
-              <summary className="text-xs cursor-pointer text-muted-foreground">처리한 문의 {c.csHandled}건</summary>
+              <summary className="text-xs cursor-pointer text-muted-foreground">처리한 문의 {c.csHandled}건 (오늘·어제 회차)</summary>
               <ul className="mt-2 space-y-1">
                 {d.csHandled.map((item) => (
                   <li key={item.id} className="text-xs text-muted-foreground">

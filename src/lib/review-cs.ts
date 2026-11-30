@@ -119,12 +119,15 @@ export async function loadScreen(client: SupabaseClient, nowMs: number): Promise
   const viewSince = new Date(nowMs - 14 * 24 * 3600 * 1000).toISOString();
   const L = LIST_LIMITS;
   const head = { count: "exact" as const, head: true };
-  const csBase = (sel: string, opts?: typeof head) => client.from(CS_TABLE).select(sel, opts).gte("batch_at", since);
+  // 미해결(new) 문의는 회차와 상관없이 다 보인다(금요일 문의가 월요일에 사라지지 않게. 상한은 보관 기한 14일).
+  // 처리한 문의만 오늘·어제 회차로 좁힌다
+  const csNew = (sel: string, opts?: typeof head) => client.from(CS_TABLE).select(sel, opts).eq("status", "new");
+  const csDone = (sel: string, opts?: typeof head) => client.from(CS_TABLE).select(sel, opts).gte("batch_at", since).neq("status", "new");
   const rv = (sel: string, opts?: typeof head) => client.from(REVIEW_TABLE).select(sel, opts);
   const [csOpen, csHandled, needs, waiting, viewOnly, auto, asks, know,
     cCsOpen, cCsHandled, cNeeds, cWaiting, cView, cAuto, cReady] = await Promise.all([
-    csBase(CS_COLS).eq("status", "new").order("batch_at", { ascending: false }).limit(L.csOpen),
-    csBase(CS_COLS).neq("status", "new").order("handled_at", { ascending: false, nullsFirst: false }).limit(L.csHandled),
+    csNew(CS_COLS).order("batch_at", { ascending: false }).limit(L.csOpen),
+    csDone(CS_COLS).order("handled_at", { ascending: false, nullsFirst: false }).limit(L.csHandled),
     rv(REVIEW_COLS).in("status", ["pending", "failed"]).order("rating").order("created_at").limit(L.reviewNeeds),
     rv(REVIEW_COLS).in("status", ["approved", "posting"]).order("status_at").limit(L.reviewWaiting),
     // 쿠팡(답글 불가) 낮은 별점은 보기만. 최근 14일
@@ -133,8 +136,8 @@ export async function loadScreen(client: SupabaseClient, nowMs: number): Promise
     rv(REVIEW_COLS).eq("status", "posted").eq("source", "auto").order("posted_at", { ascending: false, nullsFirst: false }).limit(L.autoPosted),
     client.from(ASK_TABLE).select(ASK_COLS).order("asked_at", { ascending: false }).limit(L.asks),
     client.from(KNOWLEDGE_TABLE).select("key,updated_at").order("key").limit(500),
-    csBase("id", head).eq("status", "new"),
-    csBase("id", head).neq("status", "new"),
+    csNew("id", head),
+    csDone("id", head),
     rv("id", head).in("status", ["pending", "failed"]),
     rv("id", head).in("status", ["approved", "posting"]),
     rv("id", head).eq("status", "view_only").lte("rating", 3).gte("status_at", viewSince),
@@ -190,11 +193,15 @@ export interface WorkData {
   asks: Row[];
 }
 
-/** GET /api/review-cs/work: 리뷰 맡기(core runClaim) + 대기 중인 물어보기 */
-export async function loadWork(ready: { db: ReviewCsDb; client: SupabaseClient }, nowMs: number): Promise<Loaded<WorkData> | { kind: "outcome"; outcome: Outcome }> {
+/**
+ * GET /api/review-cs/work: 리뷰 맡기(core runClaim) + 대기 중인 물어보기.
+ * onlyAsks = true(?only=asks)면 맡기를 하지 않는다. 5분마다 도는 물어보기 일꾼은 이 길만 쓴다(리뷰를 맡고 안 다는 일이 없게)
+ */
+export async function loadWork(ready: { db: ReviewCsDb; client: SupabaseClient }, nowMs: number, onlyAsks = false): Promise<Loaded<WorkData> | { kind: "outcome"; outcome: Outcome }> {
   // 물어보기를 먼저 읽는다. 맡기(리뷰 상태 바꿈) 뒤에 실패하면 맡은 리뷰가 응답에 안 실려 30분 recheck 로 밀린다
   const ak = await ready.client.from(ASK_TABLE).select("id,question,product_hint,asked_by,asked_at").eq("status", "queued").order("asked_at").limit(20);
   if (ak.error) return setupOr(ak.error);
+  if (onlyAsks) return { kind: "ok", data: { reviews: [], recheck: [], asks: (ak.data ?? []) as unknown as Row[] } };
   const claim = await runClaim(ready.db, nowMs);
   if (!claim.ok) return { kind: "outcome", outcome: claim.outcome };
   return { kind: "ok", data: { reviews: claim.reviews, recheck: claim.recheck, asks: (ak.data ?? []) as unknown as Row[] } };
