@@ -5,8 +5,8 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getSupabaseAdmin } from "@/lib/supabase-admin";
 import {
-  ASK_TABLE, CS_TABLE, KEY_MISSING_MESSAGE, KNOWLEDGE_TABLE, REVIEW_TABLE, SETUP_MESSAGE,
-  isMissingTable, kstDayStartIso, retentionCutoffs, shouldRunRetention, sortReviewQueue,
+  ASK_TABLE, CS_TABLE, KEY_MISSING_MESSAGE, KNOWLEDGE_TABLE, REVIEW_TABLE,
+  isMissingTable, kstDayStartIso, postingStaleBefore, retentionCutoffs, setupReason, shouldRunRetention, sortReviewQueue,
   type DbError, type ReviewCsDb,
 } from "@/lib/review-cs-core";
 
@@ -55,7 +55,11 @@ export type Loaded<T> =
   | { kind: "error"; error: DbError }
   | { kind: "ok"; data: T };
 
-const setupOr = <T>(error: DbError): Loaded<T> => (isMissingTable(error) ? { kind: "setup", why: SETUP_MESSAGE } : { kind: "error", error });
+/** 표 없음·키 잘못(anon 키를 넣음)은 「설정 필요」, 그 밖은 오류 */
+const setupOr = <T>(error: DbError): Loaded<T> => {
+  const why = setupReason(error);
+  return why ? { kind: "setup", why } : { kind: "error", error };
+};
 
 // ── 보관 정리 (인스턴스당 10분에 한 번) ──
 
@@ -91,7 +95,8 @@ export interface ScreenData {
   autoPosted: Record<string, unknown>[];
   autoReadyCount: number;
   asks: Record<string, unknown>[];
-  knowledge: { key: string; json: unknown; updated_at: string }[];
+  /** 상품 참고 목록(본문 없이 이름·올린 시각만. 본문은 고를 때 ?part=knowledge&key= 로 따로 읽는다) */
+  knowledge: { key: string; updated_at: string }[];
 }
 
 /** 화면 한 번 조회: 오늘·어제 받은 문의, 승인 대기 리뷰, 최근 자동 게시, 물어보기 최근 20, 상품 참고 */
@@ -104,10 +109,12 @@ export async function loadScreen(client: SupabaseClient, nowMs: number): Promise
     client.from(REVIEW_TABLE).select(REVIEW_COLS).in("status", ["pending", "failed", "approved", "posting"]).order("rating").limit(300),
     // 쿠팡(답글 불가) 낮은 별점은 보기만. 최근 14일
     client.from(REVIEW_TABLE).select(REVIEW_COLS).eq("status", "view_only").lte("rating", 3).gte("updated_at", viewSince).order("rating").limit(100),
-    client.from(REVIEW_TABLE).select(REVIEW_COLS).eq("status", "posted").gte("rating", 4).order("posted_at", { ascending: false }).limit(30),
+    // posted_at 이 빈 줄(PC 가 「이미 답글 있음」으로 넣은 것)은 우리가 단 게 아니라 뺀다(빼지 않으면 내림차순에서 null 이 먼저 와 30개를 차지한다)
+    client.from(REVIEW_TABLE).select(REVIEW_COLS).eq("status", "posted").gte("rating", 4).not("posted_at", "is", null)
+      .order("posted_at", { ascending: false }).limit(30),
     client.from(REVIEW_TABLE).select("id", { count: "exact", head: true }).eq("status", "auto_ready"),
     client.from(ASK_TABLE).select(ASK_COLS).order("asked_at", { ascending: false }).limit(20),
-    client.from(KNOWLEDGE_TABLE).select("key,json,updated_at").order("key").limit(500),
+    client.from(KNOWLEDGE_TABLE).select("key,updated_at").order("key").limit(500),
   ]);
   for (const r of [cs, queue, viewOnly, auto, autoReady, asks, know]) {
     if (r.error) return setupOr(r.error);
@@ -124,7 +131,7 @@ export async function loadScreen(client: SupabaseClient, nowMs: number): Promise
       autoPosted: (auto.data ?? []) as Record<string, unknown>[],
       autoReadyCount: autoReady.count ?? 0,
       asks: (asks.data ?? []) as Record<string, unknown>[],
-      knowledge: (know.data ?? []) as { key: string; json: unknown; updated_at: string }[],
+      knowledge: (know.data ?? []) as { key: string; updated_at: string }[],
     },
   };
 }
@@ -136,6 +143,13 @@ export async function loadAsks(client: SupabaseClient): Promise<Loaded<Record<st
   return { kind: "ok", data: (data ?? []) as Record<string, unknown>[] };
 }
 
+/** 상품 참고 한 건(화면에서 상품을 고를 때만) */
+export async function loadKnowledge(client: SupabaseClient, key: string): Promise<Loaded<{ key: string; json: unknown; updated_at: string } | null>> {
+  const { data, error } = await client.from(KNOWLEDGE_TABLE).select("key,json,updated_at").eq("key", key).maybeSingle();
+  if (error) return setupOr(error);
+  return { kind: "ok", data: (data ?? null) as { key: string; json: unknown; updated_at: string } | null };
+}
+
 // ── PC 일꾼 할 일 ──
 
 export interface WorkData {
@@ -143,11 +157,16 @@ export interface WorkData {
   asks: Record<string, unknown>[];
 }
 
-/** 승인된 리뷰(쿠팡 제외)와 대기 중인 물어보기. 오래된 것부터 */
-export async function loadWork(client: SupabaseClient): Promise<Loaded<WorkData>> {
+/**
+ * 승인된 리뷰(쿠팡 제외)와 대기 중인 물어보기. 오래된 것부터.
+ * posting 으로 30분 넘게 머문 리뷰(PC 가 도중에 죽음)도 status 와 함께 다시 내준다. PC 는 판매처에서 답글 유무를 보고 posted·failed 로 보고한다
+ */
+export async function loadWork(client: SupabaseClient, nowMs: number): Promise<Loaded<WorkData>> {
+  const stale = postingStaleBefore(nowMs);
   const [rv, ak] = await Promise.all([
-    client.from(REVIEW_TABLE).select("id,channel,review_id,product_name,rating,final,approved_by,updated_at")
-      .eq("status", "approved").neq("channel", "coupang").order("updated_at").limit(100),
+    client.from(REVIEW_TABLE).select("id,channel,review_id,product_name,rating,final,status,approved_by,updated_at")
+      .or(`status.eq.approved,and(status.eq.posting,updated_at.lt.${stale})`)
+      .neq("channel", "coupang").order("updated_at").limit(100),
     client.from(ASK_TABLE).select("id,question,product_hint,asked_by,asked_at").eq("status", "queued").order("asked_at").limit(20),
   ]);
   if (rv.error) return setupOr(rv.error);

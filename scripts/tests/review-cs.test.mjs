@@ -6,7 +6,7 @@ import {
   CS_TABLE, REVIEW_TABLE, ASK_TABLE, ASK_RATE_LIMIT, RETENTION_EVERY_MS,
   validateIngest, runIngest, validateAction, runAction, validateWork, runWork,
   retentionCutoffs, shouldRunRetention, kstDayStartIso, maskContact, isSafeSellerUrl, displayName,
-  sortReviewQueue, isMissingTable,
+  sortReviewQueue, isMissingTable, setupReason, postingStaleBefore, POSTING_STALE_MS, WRONG_KEY_MESSAGE, SETUP_MESSAGE,
 } from "../../src/lib/review-cs-core.ts";
 
 const NOW_ISO = "2026-12-01T00:15:00.000Z"; // KST 09:15
@@ -311,4 +311,62 @@ test("승인 대기 정렬: 사람이 볼 것 먼저, 별점 낮은 순", () => 
     { id: "e", status: "pending", rating: 1, created_at: "2026-11-01" },
   ]);
   assert.deepEqual(out.map((r) => r.id), ["e", "c", "b", "a", "d"]);
+});
+
+test("설정 필요 사유: 표 없음, anon 키를 관리자 키 자리에 넣음(42501), 그 밖은 null", async () => {
+  assert.equal(setupReason({ code: "PGRST205" }), SETUP_MESSAGE);
+  assert.equal(setupReason({ code: "42501" }), WRONG_KEY_MESSAGE);
+  assert.equal(setupReason({ code: "23505" }), null);
+  const { db } = fakeDb();
+  const denied = { ...db, updateIf: async () => ({ data: null, error: { code: "42501", message: "permission denied" } }) };
+  const r = await runAction(denied, validateAction({ type: "cs", id: "ss_qna:1", action: "done" }).value, "김", NOW);
+  assert.equal(r.status, 503);
+  assert.equal(r.body.error, WRONG_KEY_MESSAGE);
+  const other = { ...db, updateIf: async () => ({ data: null, error: { code: "XX000", message: "secret db text" } }) };
+  const r2 = await runAction(other, validateAction({ type: "cs", id: "ss_qna:1", action: "done" }).value, "김", NOW);
+  assert.equal(r2.status, 500);
+  assert.equal(JSON.stringify(r2.body).includes("secret db text"), false); // DB 원문은 응답에 안 나간다
+});
+
+test("posting 에 멈춘 리뷰: 30분 기준 시각, PC 가 posted·failed 로 마무리할 수 있다", async () => {
+  assert.equal(POSTING_STALE_MS, 30 * 60 * 1000);
+  assert.equal(postingStaleBefore(NOW), "2026-11-30T23:45:00.000Z");
+  const { db, t } = fakeDb({ [REVIEW_TABLE]: [{ id: "smartstore:s", status: "posting" }, { id: "smartstore:s2", status: "posting" }] });
+  const v = validateWork({ results: [
+    { type: "review", id: "smartstore:s", status: "posted" },
+    { type: "review", id: "smartstore:s2", status: "failed", error: "다시 확인: 답글 없음" },
+  ] });
+  const res = await runWork(db, v.value, NOW);
+  assert.equal(res.body.applied, 2);
+  assert.equal(t[REVIEW_TABLE].get("smartstore:s").status, "posted");
+  assert.equal(t[REVIEW_TABLE].get("smartstore:s2").status, "failed");
+});
+
+test("물어보기: 가린 뒤 1000자를 넘으면 거절(DB 검사 1000자와 맞춤)", () => {
+  const q = "가".repeat(989) + "01012345678"; // 1000자, 가리면 1002자
+  assert.equal(q.length, 1000);
+  const v = validateAction({ type: "ask", question: q });
+  assert.equal(v.ok, false);
+});
+
+test("ingest: 기존 줄 갱신은 묶어서 동시에 보내고 결과 수는 같다", async () => {
+  const seed = Array.from({ length: 25 }, (_, i) => ({ id: `ss_qna:${i}`, status: i % 5 === 0 ? "done" : "new" }));
+  const { db, t } = fakeDb({ [CS_TABLE]: seed });
+  let inFlight = 0, peak = 0;
+  const slow = {
+    ...db,
+    updateIf: async (...a) => {
+      inFlight++; peak = Math.max(peak, inFlight);
+      await new Promise((r) => setTimeout(r, 5));
+      inFlight--;
+      return db.updateIf(...a);
+    },
+  };
+  const v = validateIngest({ cs: Array.from({ length: 25 }, (_, i) => cs({ ext_id: String(i), question: "갱신" })) }, NOW_ISO);
+  const res = await runIngest(slow, v.value);
+  assert.equal(res.status, 200);
+  assert.deepEqual(res.body.cs, { inserted: 0, updated: 20, kept: 5 });
+  assert.ok(peak > 1 && peak <= 10, `동시 ${peak}`);
+  assert.equal(t[CS_TABLE].get("ss_qna:0").status, "done");
+  assert.equal(t[CS_TABLE].get("ss_qna:1").question, "갱신");
 });

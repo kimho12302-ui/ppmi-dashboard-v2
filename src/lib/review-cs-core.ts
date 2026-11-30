@@ -17,6 +17,8 @@
 //                        화면 「승인」: pending·auto_ready·failed → approved
 //                        화면 「건너뛰기」: pending·auto_ready·failed·view_only → manual (설계 상태 목록에 skip 이 없어 manual 로 둔다)
 //                        PC 결과: approved·auto_ready → posting → posted | failed
+//                        posting 으로 30분 넘게 머문 줄(PC 가 도중에 죽음)은 GET work 에 status:'posting' 으로 다시 나온다.
+//                        PC 는 판매처에 답글이 달렸는지 다시 보고 posted 또는 failed 로 보고한다
 //   cs_asks.status       queued → answered | failed (PC 결과)
 //   ingest 가 덮지 않는 상태(보호): cs_inbox done·skip, review_inbox approved·posting·posted·manual·failed.
 //     보호 줄은 상품명·본문 같은 설명 칸만 갱신하고 status·draft·final·승인자·게시 시각·오류는 그대로 둔다.
@@ -56,6 +58,9 @@ export const ASK_STATUSES = ["queued", "answered", "failed"] as const;
 
 /** 보관 기한(일). 문의·물어보기 14일, 리뷰(게시 기록) 90일 */
 export const RETENTION_DAYS = { [CS_TABLE]: 14, [ASK_TABLE]: 14, [REVIEW_TABLE]: 90 } as const;
+/** 「posting」(PC 가 다는 중)으로 이만큼 머문 리뷰는 PC 가 도중에 죽은 것으로 보고 GET work 에 다시 내준다 */
+export const POSTING_STALE_MS = 30 * 60 * 1000;
+export const postingStaleBefore = (nowMs: number) => new Date(nowMs - POSTING_STALE_MS).toISOString();
 /** 보관 정리를 인스턴스당 이 간격보다 자주 돌리지 않는다(화면이 20초마다 조회할 수 있다) */
 export const RETENTION_EVERY_MS = 10 * 60 * 1000;
 
@@ -84,6 +89,19 @@ export type Row = Record<string, unknown>;
 
 export function isMissingTable(error: DbError | undefined): boolean {
   return !!error && (error.code === "PGRST205" || error.code === "42P01");
+}
+
+export const WRONG_KEY_MESSAGE = "관리자 키가 service_role 키가 아닙니다 (Supabase API 화면에서 anon 키를 잘못 복사했는지 확인)";
+/** 권한 없음(42501). 표는 있는데 anon 키를 관리자 키 자리에 넣었을 때 난다 */
+export function isPermissionDenied(error: DbError | undefined): boolean {
+  return !!error && error.code === "42501";
+}
+
+/** 「설정 필요」로 보일 오류면 그 사유, 아니면 null */
+export function setupReason(error: DbError | undefined): string | null {
+  if (isMissingTable(error)) return SETUP_MESSAGE;
+  if (isPermissionDenied(error)) return WRONG_KEY_MESSAGE;
+  return null;
 }
 
 /** KST 기준 offsetDays 날의 0시를 UTC ISO 로. offsetDays=-1 이면 어제 0시(KST) */
@@ -396,10 +414,12 @@ export interface ReviewCsDb {
 
 export interface Outcome { status: number; body: Row }
 
-const fail = (step: string, error: DbError): Outcome =>
-  isMissingTable(error)
-    ? { status: 503, body: { ok: false, setupNeeded: true, error: SETUP_MESSAGE } }
+const fail = (step: string, error: DbError): Outcome => {
+  const why = setupReason(error);
+  return why
+    ? { status: 503, body: { ok: false, setupNeeded: true, error: why } }
     : { status: 500, body: { ok: false, step, code: error?.code ?? null, error: `${step} 실패` } }; // DB 원문(message)은 내보내지 않는다
+};
 
 /** 보호 줄에서 바꿔도 되는 칸(설명 칸). 상태·초안·최종 답·승인자·게시 기록은 뺀다 */
 const CS_DESCRIPTIVE = ["created_at", "product_name", "product_no", "question", "last_message", "kind", "seller_url", "batch_at", "updated_at"] as const;
@@ -412,6 +432,7 @@ function pick(row: Row, keys: readonly string[]): Row {
 }
 
 const ID_CHUNK = 50; // talktalk ext_id 가 주소라 길다. 한 번에 넣는 id 수를 줄여 주소 길이를 넘지 않게
+const UPDATE_PARALLEL = 10;
 
 interface MergeCount { inserted: number; updated: number; kept: number }
 
@@ -434,22 +455,26 @@ async function mergeTable(
     if (error) return { outcome: fail(`${table} 저장`, error) };
     count.inserted = fresh.length;
   }
-  for (const r of rows) {
+  // 기존 줄은 줄마다 조건부 갱신이라 왕복이 많다. 줄끼리 의존이 없으니 UPDATE_PARALLEL 개씩 동시에 보낸다(60초 한도)
+  const updateOne = async (r: Row): Promise<{ kind: "updated" | "kept" } | { error: DbError }> => {
     const id = r.id as string;
-    const cur = existing.get(id);
-    if (cur === undefined) continue;
+    const cur = existing.get(id) as string;
     if (!protectedStatuses.includes(cur)) {
       // 조건부: 읽은 뒤 사람이 승인했으면 0줄이 되고, 그때는 설명 칸만 고친다
       const { data, error } = await db.updateIf(table, id, r, unprotected);
-      if (error) return { outcome: fail(`${table} 갱신`, error) };
-      if (data && data.length) {
-        count.updated++;
-        continue;
-      }
+      if (error) return { error };
+      if (data && data.length) return { kind: "updated" };
     }
     const { error } = await db.updateIf(table, id, pick(r, descriptive), null);
-    if (error) return { outcome: fail(`${table} 갱신`, error) };
-    count.kept++;
+    return error ? { error } : { kind: "kept" };
+  };
+  const olds = rows.filter((r) => existing.has(r.id as string));
+  for (let i = 0; i < olds.length; i += UPDATE_PARALLEL) {
+    const done = await Promise.all(olds.slice(i, i + UPDATE_PARALLEL).map(updateOne));
+    for (const d of done) {
+      if ("error" in d) return { outcome: fail(`${table} 갱신`, d.error) };
+      count[d.kind]++;
+    }
   }
   return { count };
 }
@@ -503,8 +528,10 @@ export function validateAction(body: unknown): Validated<Action> {
     const q = typeof body.question === "string" ? body.question.trim() : "";
     if (q.length < ASK_MIN) return invalid("질문이 비었습니다", []);
     if (q.length > ASK_MAX) return invalid(`질문은 ${ASK_MAX}자 이하`, []);
+    const masked = maskContact(q); // 가리면 글자가 조금 늘 수 있어(01012345678 → ***-****-****) 다시 잰다(DB 도 1000자 검사)
+    if (masked.length > ASK_MAX) return invalid(`질문은 ${ASK_MAX}자 이하(전화번호를 빼고 다시)`, []);
     const hint = typeof body.product_hint === "string" ? body.product_hint.trim().slice(0, SHORT_MAX) : "";
-    return { ok: true, value: { type: "ask", question: maskContact(q), product_hint: hint || null } };
+    return { ok: true, value: { type: "ask", question: masked, product_hint: hint || null } };
   }
   return invalid("type 은 review·cs·ask 중 하나", []);
 }

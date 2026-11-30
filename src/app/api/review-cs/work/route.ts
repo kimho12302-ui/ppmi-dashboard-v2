@@ -1,5 +1,5 @@
 // PC 일꾼의 할 일과 결과 (2026-12-01). 규칙은 src/lib/review-cs-core.ts(validateWork·runWork).
-//   GET  /api/review-cs/work   → { reviews: 승인된 리뷰(쿠팡 제외), asks: 대기 중인 물어보기 }  오래된 것부터
+//   GET  /api/review-cs/work   → { reviews: 승인된 리뷰(쿠팡 제외) + 30분 넘게 posting 인 리뷰, asks: 대기 중인 물어보기 }  오래된 것부터
 //   POST /api/review-cs/work   ← { results: [{type:'review', id, status:'posting'|'posted'|'failed', error?},
 //                                            {type:'ask', id, status:'answered'|'failed', answer?}] }
 //   둘 다 헤더 x-ppmi-key 필수(라우트 안에서 다시 본다). 관리자 키가 없거나 표가 없으면 GET 200 {setupNeeded}, POST 503.
@@ -21,7 +21,7 @@ export async function GET(req: NextRequest) {
   const ready = reviewCsDb();
   if (!ready.ok) return NextResponse.json({ setupNeeded: true, why: ready.why }, { headers: NO_STORE });
   try {
-    const res = await loadWork(ready.client);
+    const res = await loadWork(ready.client, Date.now());
     if (res.kind === "setup") return NextResponse.json({ setupNeeded: true, why: res.why }, { headers: NO_STORE });
     if (res.kind === "error") {
       console.error("[review-cs work GET]", res.error?.code ?? "", res.error?.message ?? "");

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
 
 // 「리뷰/CS」 탭 4구역 「바로 물어보기」 (2026-12-01). 공구 DM 「바로 고치기」와 같은 구조:
@@ -18,7 +18,9 @@ export interface Ask {
   answer: string | null;
   answered_at: string | null;
 }
-export interface Knowledge { key: string; json: unknown; updated_at: string }
+/** 상품 참고 목록(이름·올린 시각). 본문은 고를 때 GET /api/review-cs?part=knowledge&key= 로 따로 읽는다 */
+export interface Knowledge { key: string; updated_at: string }
+interface KnowledgeItem extends Knowledge { json: unknown }
 
 const POLL_MS = 20_000;
 const ASK_MAX = 1000;
@@ -73,7 +75,17 @@ export function ReviewCsAsk({ initialAsks, knowledge }: { initialAsks: Ask[]; kn
     };
   }, [hasQueued]);
 
-  const selected = useMemo(() => knowledge.find((k) => k.key === product) ?? null, [knowledge, product]);
+  const [selected, setSelected] = useState<KnowledgeItem | null>(null);
+  useEffect(() => {
+    setSelected(null);
+    if (!product) return;
+    let alive = true;
+    fetch(`/api/review-cs?part=knowledge&key=${encodeURIComponent(product)}`, { cache: "no-store" })
+      .then((r) => r.json())
+      .then((d) => { if (alive && d?.item) setSelected(d.item as KnowledgeItem); })
+      .catch(() => { /* 참고는 없어도 물어볼 수 있다 */ });
+    return () => { alive = false; };
+  }, [product]);
 
   const submit = async () => {
     const q = question.trim();
