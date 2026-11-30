@@ -1,8 +1,9 @@
 "use client";
 
-import { Fragment, useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { freshFetch } from "@/lib/fresh-fetch";
+import { SalesEntryReport } from "@/components/settings/sales-entry-report";
 import { MatchTablePanel, SaveOutcomeNote, UnmatchedFixList, useSalesMatch, type SaveOutcome } from "@/components/settings/sales-match-editor";
 
 // 「📤 엑셀 업로드」 탭의 「자동 판매입력」 칸 (2026-11-26).
@@ -15,6 +16,7 @@ import { MatchTablePanel, SaveOutcomeNote, UnmatchedFixList, useSalesMatch, type
 // 2026-11-26 원본 다시 만들기: 「코드 넣기」로 원본이 있는 날 줄을 고치면 그날 original_stale=true.
 //   회사 PC 아침 회차(볼트 sales_entry_daily.py plan)가 그날을 다시 만들어 올리고, 원본 POST 가 성공하면 false 로 돌아간다.
 //   그동안 「엑셀 받기」는 옛 원본 그대로 주고 그날 줄 아래에 「원본 다시 만드는 중」을 띄운다
+// 2026-11-30 「표 보기」: 날짜 하나를 펼치면 상품별 매출·수량 그래프와 판매현황 집계 표(sales-entry-report.tsx, ?date= 로 받음)
 
 interface Unmatched { 판매몰?: string; 매칭열쇠?: string; 줄수?: number }
 interface Item {
@@ -86,9 +88,24 @@ export function SalesEntryCard() {
   const [downloadError, setDownloadError] = useState<string | null>(null);
   const match = useSalesMatch();
   const [outcome, setOutcome] = useState<SaveOutcome | null>(null);
+  // 펼친 날짜(한 번에 하나). reload 가 바뀌면 펼친 표도 캐시 없이 다시 받는다
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const [reload, setReload] = useState({ n: 0, fresh: false });
+  // 좁은 화면은 날짜 표가 가로로 밀린다. 펼친 그래프·표는 보이는 폭에 맞춰 왼쪽에 붙인다(sticky)
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const [scrollW, setScrollW] = useState<number | null>(null);
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el || !expanded) return;
+    const ro = new ResizeObserver(() => setScrollW(el.clientWidth));
+    ro.observe(el);
+    return () => ro.disconnect();
+    // 목록을 다시 읽으면 스크롤 칸이 새로 생기므로 state.kind 도 본다
+  }, [expanded, state.kind]);
 
   const load = useCallback((fresh = false) => {
     setState({ kind: "loading" });
+    setReload((r) => ({ n: r.n + 1, fresh: r.fresh || fresh }));
     const url = `/api/sales-entry?days=${DAYS}`;
     (fresh ? freshFetch(url) : fetch(url))
       .then(async (r) => {
@@ -188,7 +205,7 @@ export function SalesEntryCard() {
           {items.length === 0 ? (
             <p className="text-xs text-muted-foreground">최근 {state.days}일 동안 보관된 판매입력이 없습니다. 회사 PC 수집이 아직 보내지 않았거나 멈춘 상태입니다.</p>
           ) : (
-            <div className="overflow-x-auto">
+            <div ref={scrollRef} className="overflow-x-auto">
               <table className="num text-xs border-collapse w-full min-w-[560px] whitespace-nowrap">
                 <thead>
                   <tr className="text-muted-foreground">
@@ -240,7 +257,12 @@ export function SalesEntryCard() {
                           )}
                         </td>
                         <td className="py-1.5 px-2 whitespace-nowrap text-muted-foreground">{sentAt(it)}</td>
-                        <td className="py-1.5 pl-2 text-right">
+                        <td className="py-1.5 pl-2 text-right whitespace-nowrap">
+                          <button type="button" onClick={() => setExpanded((e) => (e === it.date ? null : it.date))}
+                            aria-expanded={expanded === it.date}
+                            className="mr-1.5 px-2.5 py-1 rounded text-xs font-medium whitespace-nowrap font-sans border border-border hover:bg-muted">
+                            {expanded === it.date ? "접기" : "표 보기"}
+                          </button>
                           <button type="button" onClick={() => download(it.date)} disabled={downloading !== null}
                             className={cn("px-2.5 py-1 rounded text-xs font-medium whitespace-nowrap font-sans",
                               "bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed")}>
@@ -254,6 +276,15 @@ export function SalesEntryCard() {
                             {/* 좁은 화면은 표가 가로로 밀려 오른쪽 글이 잘린다: 왼쪽에 붙여 화면 폭 안에서 접는다 */}
                             <div className="sticky left-0 w-fit max-w-[calc(100vw-8rem)] sm:max-w-none sm:ml-auto sm:text-right">
                               {STALE_NOTE}. 지금 「엑셀 받기」는 고치기 전 원본입니다.
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                      {expanded === it.date && (
+                        <tr className="border-t border-border/40">
+                          <td colSpan={7} className="py-3 font-sans whitespace-normal">
+                            <div className="sticky left-0" style={scrollW ? { width: scrollW } : undefined}>
+                              <SalesEntryReport key={`${it.date}-${reload.n}`} date={it.date} fresh={reload.fresh} />
                             </div>
                           </td>
                         </tr>
