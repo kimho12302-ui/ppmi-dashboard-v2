@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import { ReviewCsAsk, kstShort, type Ask, type Knowledge } from "@/components/settings/review-cs-ask";
+import { HISTORY_SHEET_URL } from "@/lib/review-cs-core";
 
 // 「입력·설정 > 리뷰/CS」 탭 (2026-12-01). 설계 정본: 볼트 Work/PPMI/projects/CS-통합응대/대시보드-리뷰CS-설계.md
 //   1. 새 문의: 회사 PC 가 하루 두 번(아침·16:30) 올린 새 문의 + 추천 답. 답은 담당자가 판매처 화면에서 직접 단다
@@ -229,7 +230,14 @@ export function ReviewCsTab() {
                 회사 PC 가 아침·16:30 에 올린 문의 중 아직 처리 안 한 것입니다(14일 지나면 지워짐). 답은 「판매처에서 열기」로 판매처 화면에서 직접 다세요(주문 정보 때문). 다 했으면 「처리함」.
               </p>
             </div>
-            <button data-tour="reviewcs-refresh" disabled={!!busy} onClick={async () => { setBanner(null); await refresh(); }} className={cn(btn, "shrink-0")}>새로고침</button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {/* 전체 이력(문의·톡톡·리뷰와 우리 답)은 구글시트. 이 탭은 지금 할 일만 보여 준다 */}
+              <a data-tour="reviewcs-history-sheet" href={HISTORY_SHEET_URL} target="_blank" rel="noopener noreferrer"
+                className="px-2.5 py-1 rounded text-xs font-medium whitespace-nowrap border border-primary text-primary hover:bg-primary/10">
+                📄 문의·리뷰 이력 시트 열기
+              </a>
+              <button data-tour="reviewcs-refresh" disabled={!!busy} onClick={async () => { setBanner(null); await refresh(); }} className={btn}>새로고침</button>
+            </div>
           </div>
           {d.csOpen.length === 0 ? (
             <p className="text-xs text-muted-foreground">새 문의가 없습니다.</p>
