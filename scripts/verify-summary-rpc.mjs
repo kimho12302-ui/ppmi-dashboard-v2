@@ -17,6 +17,9 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+// KST 계산은 src/lib/date.ts 한 곳(2026-12-01 중복 정리). .ts 를 plain node 가 바로 읽는다(Node 22.18+ 타입 제거, 22.23·24 확인).
+// date.ts 는 import 가 없어야 한다. scripts/tests/date.test.mjs 가 plain node 로 읽히는지 지킨다.
+import { kstDate } from "../src/lib/date.ts";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const SQL_FILE = join(ROOT, "docs", "sql", "2026-10-14-summary-rpc.sql");
@@ -24,9 +27,7 @@ const TOL = 0.01; // 원 단위 합계의 부동소수 오차 허용(더하는 �
 const args = Object.fromEntries(process.argv.slice(2).map((a) => a.replace(/^-+/, "").split("=")));
 
 // ── 기간: 오늘(KST)에서 파싱으로 만든다. 연도를 코드에 적지 않는다 ──
-function kstToday() {
-  return new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10);
-}
+const kstToday = () => kstDate();
 function periods(today) {
   const [y, m] = today.split("-").map(Number);
   const pad = (n) => String(n).padStart(2, "0");

@@ -5,6 +5,9 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { google } from "googleapis";
+// KST 계산은 src/lib/date.ts 한 곳(2026-12-01 중복 정리). .ts 를 plain node 가 바로 읽는다(Node 22.18+ 타입 제거, 22.23·24 확인).
+// date.ts 는 import 가 없어야 한다. scripts/tests/date.test.mjs 가 plain node 로 읽히는지 지킨다.
+import { kstDate as kstDateOf, kstIso } from "../../src/lib/date.ts";
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 export const SCHEMA = JSON.parse(readFileSync(join(ROOT, "src/lib/influencer-schema.json"), "utf8"));
@@ -13,13 +16,13 @@ export const STATE_DIR = join(homedir(), ".ppmi-influencer-collector");
 mkdirSync(STATE_DIR, { recursive: true });
 const ASIDE = process.env.ASIDE_EXE || "C:/Users/harry/AppData/Local/Aside/CLI/current/aside.exe";
 
-export const kstDate = () => new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10);
-export const kstStamp = () => new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 16).replace("T", " ");
+export const kstDate = () => kstDateOf();
+export const kstStamp = () => kstIso(Date.now()).slice(0, 16).replace("T", " ");
 
 // 작업 스케줄러로 돌면 화면 출력이 남지 않아 파일에도 쓴다
 export function makeLog(file) {
   return (...a) => {
-    const line = [new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 19).replace("T", " "), ...a].join(" ");
+    const line = [kstIso(Date.now()).slice(0, 19).replace("T", " "), ...a].join(" ");
     console.log(line);
     try { appendFileSync(join(STATE_DIR, file), line + "\n"); } catch { /* 로그 실패로 멈추지 않는다 */ }
   };

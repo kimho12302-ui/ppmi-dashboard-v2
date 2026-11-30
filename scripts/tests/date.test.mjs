@@ -2,6 +2,7 @@
 // 예전 식은 그대로 옮겨 적은 것이다. 같은 입력·같은 「지금」에서 결과가 한 글자도 다르면 안 된다.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { KST_OFFSET_MS, kstDate, kstNow, kstIso, kstDayOf, kstDayStartIso, kstMonthDayTime } from "../../src/lib/date.ts";
 
 // KST 자정 앞뒤·UTC 자정 앞뒤·월말·연말·윤일을 고른다
@@ -95,4 +96,14 @@ test("kstMonthDayTime: review-cs-ask kstShort·sales-entry-card sentAt·sales-ma
   assert.equal(kstMonthDayTime("2026-12-01T00:15:00+00:00"), "12-01 09:15");
   assert.equal(kstMonthDayTime(null), "-");
   assert.equal(kstMonthDayTime(null, ""), "");
+});
+
+test("date.ts 는 resolve 보조 없이 plain node 로 읽힌다(크론 scripts/lib/ig-shared.mjs·integrity-test·verify-summary-rpc 가 직접 import)", () => {
+  // date.ts 에 확장자 없는 import 가 생기면 작업 스케줄러의 공구 수집기·DM 워커가 바로 죽는다. 여기서 먼저 걸린다.
+  const url = new URL("../../src/lib/date.ts", import.meta.url).href;
+  const env = { ...process.env };
+  delete env.NODE_OPTIONS;
+  const r = spawnSync(process.execPath, ["--input-type=module", "-e", `const m = await import(${JSON.stringify(url)}); console.log(m.kstDate());`], { encoding: "utf8", env });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout.trim(), /^\d{4}-\d{2}-\d{2}$/);
 });

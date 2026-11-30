@@ -5,6 +5,9 @@
 
 import { createClient } from "@supabase/supabase-js";
 import { readFileSync } from "node:fs";
+// KST 계산은 src/lib/date.ts 한 곳(2026-12-01 중복 정리). .ts 를 plain node 가 바로 읽는다(Node 22.18+ 타입 제거, 22.23·24 확인).
+// date.ts 는 import 가 없어야 한다. scripts/tests/date.test.mjs 가 plain node 로 읽히는지 지킨다.
+import { kstNow } from "../src/lib/date.ts";
 
 // 크리덴셜 하드코딩 제거 — .env.local 또는 프로세스 환경변수에서 로드.
 function loadEnv() {
@@ -28,7 +31,7 @@ if (!SUPABASE_URL || !SUPABASE_KEY) {
 
 const supabase = createClient(SUPABASE_URL, SUPABASE_KEY);
 
-const KST_NOW = new Date(Date.now() + 32400000);
+const KST_NOW = kstNow();
 const TODAY = KST_NOW.toISOString().slice(0, 10);
 const YESTERDAY = new Date(KST_NOW - 86400000).toISOString().slice(0, 10);
 const WEEK_AGO = new Date(KST_NOW - 7 * 86400000).toISOString().slice(0, 10);
