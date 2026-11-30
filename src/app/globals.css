@@ -3,7 +3,9 @@
 @tailwind utilities;
 
 @layer base {
-  :root {
+  /* .capture-light: 이미지로 저장할 때 다크 모드에서도 라이트 색으로 그리는 복사본(sales-entry-report.tsx) */
+  :root,
+  .capture-light {
     /* Layout */
     --background: #f8fafc;
     --foreground: #0f172a;
@@ -203,7 +205,8 @@
    ztd-charts 0.6.0(MIT) 의 모양만 옮겨 왔다. 라이브러리는 recharts 그대로.
    공용 props·컴포넌트는 src/components/charts/chart-style.tsx, 색·글꼴 변수는 여기.
    옛 .recharts-default-tooltip !important 덮어쓰기는 지웠다(모든 툴팁이 chart-style 의 카드 모양을 쓴다). */
-:root {
+:root,
+.capture-light {
   --chart-grid-soft: #edf0f4;   /* 가로 보조선(아주 옅게) */
   --chart-baseline: #d5dae0;    /* x축 바닥선 = 0 기준선 */
   --chart-dim: #b3b9c2;         /* 마우스 안내선·연결 점선 */
@@ -238,6 +241,8 @@
   --cal-rgb: 96 165 250;
 }
 .recharts-wrapper { font-family: var(--chart-font); }
+/* 이미지 저장용 복사본: 상속되는 글자색·바탕도 라이트로 고정 */
+.capture-light { color: var(--foreground); background: #ffffff; color-scheme: light; }
 .recharts-wrapper text { font-variant-numeric: tabular-nums; }
 /* 마우스 올린 칸만 진하게: 나머지 막대 투명도는 HoverCursor 가 칸 번호로 한 줄 넣는다 */
 .recharts-wrapper .hb { transition: opacity .18s ease; }
