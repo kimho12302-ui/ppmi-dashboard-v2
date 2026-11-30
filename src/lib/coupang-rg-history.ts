@@ -40,7 +40,7 @@ export interface RgOptionParts {
 /** 판매 원장 한 줄 */
 export interface RgSaleRow { date: string; product: string; quantity: number | string | null; revenue: number | string | null }
 
-/** 판매 상품 → 품목 조각(판매 구성표). ComponentIndex.get 을 그대로 넘긴다 */
+/** 판매 상품 → 품목 조각(판매 구성표). ComponentIndex.get 을 그대로 넘긴다(띄어쓰기만 다른 철자 줄의 겹침은 색인이 이미 한 벌로 줄임) */
 export type PartsOf = (product: string) => readonly { component: string; qty: number }[] | undefined;
 
 /** 그래프 한 칸(하루) */
@@ -90,15 +90,9 @@ export function resolveSaleParts(rows: readonly RgSaleRow[], partsOf: PartsOf): 
   const base = rows.map((r) => {
     const parts = partsOf(r.product);
     if (!parts || !parts.length) return null;
-    // 띄어쓰기만 다른 판매 상품 두 줄(「스트레스 제로 껌」·「스트레스제로껌」)이 판매 구성표 색인에서 한 이름으로 겹치면
-    // 같은 조각이 두 번 나온다. 같은 (품목, 수량) 조각은 한 번만 센다
-    const seen = new Set<string>();
-    return parts.flatMap((p) => {
-      const k = `${componentKey(p.component)}×${Number(p.qty)}`;
-      if (seen.has(k)) return [];
-      seen.add(k);
-      return [{ component: p.component, qty: Number(p.qty) }];
-    });
+    // 띄어쓰기만 다른 판매 상품 두 줄(「스트레스 제로 껌」·「스트레스제로껌」)의 겹침은 판매 구성표 색인
+    // (buildComponentIndex)이 한 벌로 줄여 준다. 여기서는 조각을 그대로 쓴다
+    return parts.map((p) => ({ component: p.component, qty: Number(p.qty) }));
   });
   // 같은 품목·단가에서 묶음 수별 판매 수량
   const votes = new Map<string, Map<number, number>>();

@@ -7,6 +7,7 @@ import {
   buildRgOptionChart, optionSeries, productSeries, rgArrivals, resolveSaleParts, splitRgSales, dateRange,
 } from "../../src/lib/coupang-rg-history.ts";
 import { summarizeCoupangRg, isRgWatch, isLiveSuspended } from "../../src/lib/inventory.ts";
+import { buildComponentIndex } from "../../src/lib/product-components.ts";
 
 const GUM2 = "96117368113";
 const done1 = { shipmentId: "1121627248294625280", status: "STOWING", stowed: 30, requested: 30, inProgress: 0, expected: "2026-11-12" };
@@ -65,7 +66,7 @@ test("판매 → 옵션: 판매 구성표 (품목, 묶음), 이름에 숫자 없
   const pc = {
     "냠 단호박": [{ component: "냠 단호박", qty: 1 }],
     "냠 단호박_낱개": [{ component: "냠 단호박", qty: 2 }],
-    "스트레스제로껌": [{ component: "스트레스제로껌", qty: 1 }, { component: "스트레스제로껌", qty: 1 }], // 띄어쓰기만 다른 두 줄이 겹친 색인
+    "스트레스제로껌": [{ component: "스트레스제로껌", qty: 1 }],
     "바삭! 닭가슴살 * 4개": [{ component: "바삭 닭가슴살", qty: 4 }],
     "바삭 닭가슴살 3개": [{ component: "바삭 닭가슴살", qty: 3 }],
   };
@@ -87,11 +88,24 @@ test("판매 → 옵션: 판매 구성표 (품목, 묶음), 이름에 숫자 없
   const s = splitRgSales([...rows, sale("모르는 상품", 9, 0)], (p) => pc[p], options);
   assert.equal(s.byOption.get("N1").get("2026-11-20"), 2);
   assert.equal(s.byOption.get("N2").get("2026-11-20"), 4);
-  assert.equal(s.byOption.get("G1").get("2026-11-20"), 2); // 겹친 조각을 두 번 세지 않음, 판매 있는 옵션에 붙임
+  assert.equal(s.byOption.get("G1").get("2026-11-20"), 2); // 판매 있는 옵션에 붙임
   assert.equal(s.byOption.get("G1old"), undefined);
   assert.equal(s.byComponent.get("냠단호박").get("2026-11-20"), 2 + 2 + 6);
   assert.deepEqual(s.unmatched.map((u) => [u.product, u.qty]), [["바삭 닭가슴살 3개", 5], ["모르는 상품", 9]]);
   assert.deepEqual(s.ambiguous, []);
+});
+
+test("판매 → 옵션: 판매 구성표에 띄어쓰기만 다른 두 철자 줄이 있어도 한 번만 센다(실제 색인 경로)", () => {
+  const index = buildComponentIndex([
+    { brand: "nutty", sale_product: "스트레스 제로 껌", component: "스트레스제로껌", qty: 1, price_share: 1 },
+    { brand: "nutty", sale_product: "스트레스제로껌", component: "스트레스제로껌", qty: 1, price_share: 1 },
+  ], { warn: () => {} });
+  const partsOf = (p) => index.get("nutty", p);
+  const rows = [{ date: "2026-11-20", product: "스트레스제로껌", quantity: 2, revenue: 19800 }, { date: "2026-11-20", product: "스트레스 제로 껌", quantity: 1, revenue: 9900 }];
+  assert.deepEqual(resolveSaleParts(rows, partsOf), [[{ component: "스트레스제로껌", qty: 1 }], [{ component: "스트레스제로껌", qty: 1 }]]);
+  const s = splitRgSales(rows, partsOf, [{ vendor_item_id: "G1", parts: [{ component: "스트레스제로껌", qty: 1 }], sales_30d: 74 }]);
+  assert.equal(s.byOption.get("G1").get("2026-11-20"), 3);
+  assert.equal(s.byComponent.get("스트레스제로껌").get("2026-11-20"), 3);
 });
 
 test("옵션 그래프 응답: 껌 2박스 11-27 입고 +30, 11-30 판매중지 추정, 제품 단위는 봉", () => {

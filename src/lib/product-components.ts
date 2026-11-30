@@ -48,6 +48,8 @@ export interface ComponentIndex {
   readonly size: number;
   /** 판매 상품 → 조각들. 표에 없으면 undefined */
   get(brand: string | null | undefined, product: string | null | undefined): ComponentPart[] | undefined;
+  /** 띄어쓰기만 다른 철자 줄들이 서로 다른 조각을 가져 한 키에 전부 쌓인 색인 키(「브랜드|정규화 이름」). 없으면 빈 배열 */
+  readonly conflicts?: readonly string[];
 }
 
 /** 띄어쓰기만 다른 이름을 같은 상품으로 본다(「스트레스 제로껌 2개」와 「스트레스제로껌 2개」). */
@@ -60,23 +62,54 @@ const indexKey = (brand: string | null | undefined, product: string | null | und
 
 export const EMPTY_COMPONENT_INDEX: ComponentIndex = { size: 0, get: () => undefined };
 
-/** 표 줄 → 조회용 색인. 잘못된 줄(수량 0 이하, 이름 빈칸)은 버린다. */
-export function buildComponentIndex(rows: readonly ComponentRow[] | null | undefined): ComponentIndex {
-  const groups = new Map<string, ComponentRow[]>();
+/**
+ * 표 줄 → 조회용 색인. 잘못된 줄(수량 0 이하, 이름 빈칸)은 버린다.
+ *
+ * 띄어쓰기만 다른 철자 줄(2026-11-30): 표에는 같은 판매 상품의 옛 철자와 새 철자가 따로 들어 있다
+ * (「스트레스 제로 껌」 manual · 「스트레스제로껌」 auto). 둘 다 정상 데이터라 표는 그대로 두고, 같은 정규화 키로
+ * 모이면 철자별 조각 세트((품목 정규화 이름, 수량) 묶음)를 통째로 비교한다.
+ *   - 세트가 전부 같으면 한 철자의 줄만 쓴다. 전부 쌓으면 판매 1개가 조각 두 개로 풀려 수량이 두 배가 된다.
+ *     고르는 철자는 원래 이름의 문자열 순서로 가장 앞선 것(입력 행 순서와 상관없이 DB·seed.json·화면이 같은 값).
+ *     품목 이름 띄어쓰기나 price_share 가 철자마다 다르면 그 철자의 값을 따른다.
+ *   - 하나라도 다르면 어느 쪽이 맞는지 여기서 정할 수 없다. 예전처럼 전부 쌓고(철자 순서로) conflicts 와 경고로 남긴다.
+ */
+export function buildComponentIndex(
+  rows: readonly ComponentRow[] | null | undefined,
+  options: { warn?: (message: string) => void } = {},
+): ComponentIndex {
+  const warn = options.warn ?? ((m: string) => console.warn(m));
+  const groups = new Map<string, Map<string, ComponentRow[]>>();
   for (const r of rows || []) {
     const qty = Number(r.qty);
     if (!r.sale_product || !r.component || !(qty > 0)) continue;
     const k = indexKey(r.brand, r.sale_product);
-    const g = groups.get(k) || [];
-    g.push({ ...r, qty });
-    groups.set(k, g);
+    const bySpelling = groups.get(k) ?? new Map<string, ComponentRow[]>();
+    bySpelling.set(r.sale_product, [...(bySpelling.get(r.sale_product) ?? []), { ...r, qty }]);
+    groups.set(k, bySpelling);
   }
   const parts = new Map<string, ComponentPart[]>();
-  groups.forEach((g, k) => parts.set(k, toParts(g)));
+  const conflicts: string[] = [];
+  groups.forEach((bySpelling, k) => {
+    const spellings = [...bySpelling.keys()].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+    const signatures = new Set(spellings.map((s) => partsSignature(bySpelling.get(s)!)));
+    if (signatures.size === 1) {
+      parts.set(k, toParts(bySpelling.get(spellings[0])!));
+      return;
+    }
+    conflicts.push(k);
+    warn(`[product_components] ${k}: 띄어쓰기만 다른 판매 상품 ${spellings.map((s) => `「${s}」`).join("·")}의 구성이 달라 전부 합쳐 씀`);
+    parts.set(k, toParts(spellings.flatMap((s) => bySpelling.get(s)!)));
+  });
   return {
     size: parts.size,
     get: (brand, product) => parts.get(indexKey(brand, product)),
+    conflicts,
   };
+}
+
+/** 한 철자 줄들의 조각 세트(품목 정규화 이름 × 수량, 순서 무관) */
+function partsSignature(rows: readonly ComponentRow[]): string {
+  return rows.map((r) => `${productKey(r.component)}×${r.qty}`).sort().join("+");
 }
 
 /** 한 판매 상품의 줄들 → 몫(합 1)과 대표 품목 */
