@@ -3,7 +3,7 @@ import { cachedGET } from "@/lib/api-cache";
 import { kstDate } from "@/lib/date";
 import { loadInventoryInputs, loadRgOptionHistory, loadSkuDaily } from "@/lib/inventory-server";
 import { buildRgOptionChart } from "@/lib/coupang-rg-history";
-import { addDays, computeInventory, fillDailySeries, DEFAULT_SPEED_WINDOW, SPEED_WINDOWS } from "@/lib/inventory";
+import { addDays, computeInventory, fillDailySeries, DEFAULT_SPEED_WINDOW, SPEED_WINDOWS, STATUS_LABEL, RG_OPTION_STATUS_LABEL } from "@/lib/inventory";
 
 // 재고 화면(/inventory) 읽기 (2026-11-10). 계산은 src/lib/inventory.ts, 원천 읽기는 src/lib/inventory-server.ts.
 //   GET /api/inventory?window=28          → 카드·표 (SKU 마다 판정)
@@ -49,7 +49,9 @@ async function getImpl(req: NextRequest) {
       return NextResponse.json({ setupNeeded: true, mode: loaded.mode, missing: loaded.missing });
     }
     const result = computeInventory(loaded.input);
-    return NextResponse.json({ ...result, mode: loaded.mode, missing: loaded.missing, scale_error: loaded.scaleError, coupang_rg_error: loaded.coupangRgError, today: kstDate() });
+    // labels: 상태값의 한글 이름. 화면 밖(PC 의 CS 추천 답 재료)에서 같은 이름표를 다시 만들지 않게 같이 보낸다(2026-11-30)
+    return NextResponse.json({ ...result, mode: loaded.mode, missing: loaded.missing, scale_error: loaded.scaleError, coupang_rg_error: loaded.coupangRgError, today: kstDate(),
+      labels: { status: STATUS_LABEL, rg_option_status: RG_OPTION_STATUS_LABEL } });
   } catch (error) {
     console.error("inventory API error:", error);
     // 못 읽은 것을 빈 재고로 내보내지 않는다
