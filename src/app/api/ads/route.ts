@@ -5,7 +5,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prevPeriod } from "@/lib/date";
 import { supabase } from "@/lib/supabase";
 import { fetchAll } from "@/lib/db";
-import { cachedGET, revalidateAfter } from "@/lib/api-cache";
+import { cachedGET } from "@/lib/api-cache";
 
 async function getImpl(req: NextRequest) {
   const sp = req.nextUrl.searchParams;
@@ -82,42 +82,5 @@ async function getImpl(req: NextRequest) {
   }
 }
 
-async function postImpl(req: NextRequest) {
-  try {
-    const body = await req.json();
-    const { date, brand, channel, spend, impressions, clicks, conversions, conversion_value } = body;
-
-    if (!date || !brand || !channel) {
-      return NextResponse.json({ error: "date, brand, channel 필수" }, { status: 400 });
-    }
-
-    // UPSERT: date+brand+channel이 같으면 덮어쓰기
-    const { data, error } = await supabase
-      .from("daily_ad_spend")
-      .upsert({
-        date,
-        brand,
-        channel,
-        spend: Number(spend) || 0,
-        impressions: Number(impressions) || 0,
-        clicks: Number(clicks) || 0,
-        conversions: Number(conversions) || 0,
-        conversion_value: Number(conversion_value) || 0,
-        roas: spend > 0 ? (conversion_value || 0) / spend : 0,
-        ctr: impressions > 0 ? (clicks / impressions) * 100 : 0,
-        cpc: clicks > 0 ? spend / clicks : 0,
-      }, { onConflict: "date,brand,channel" })
-      .select();
-
-    if (error) throw error;
-
-    return NextResponse.json({ success: true, data });
-  } catch (error) {
-    console.error("Ads POST error:", error);
-    return NextResponse.json({ error: "저장 실패" }, { status: 500 });
-  }
-}
-
-// 5분 캐시·쓰기 후 무효화 (src/lib/api-cache.ts)
+// 5분 캐시 (src/lib/api-cache.ts). 수기 광고비 입력은 /api/settings 한 곳(2026-12-01 POST 제거: 호출처 0, 같은 표 입력 경로 중복)
 export const GET = cachedGET(getImpl, ["daily_ad_spend"], ["brand", "from", "shape", "to"]);
-export const POST = revalidateAfter(postImpl, ["daily_ad_spend"]);

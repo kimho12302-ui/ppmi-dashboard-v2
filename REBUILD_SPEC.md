@@ -104,7 +104,7 @@
 - /api/product-sales - Sales page data
 - /api/funnel - Funnel data
 - /api/settings - Product costs CRUD
-- /api/upload - CSV/XLSX upload for ad spend
+- (/api/upload 는 2026-12-01 제거: 호출처 0, 매출·원가 입력 경로 중복. 매출은 /api/upload-sales, 원가는 /api/settings)
 
 ## CRITICAL RULES
 1. Theme toggle MUST work - test both dark and light modes
