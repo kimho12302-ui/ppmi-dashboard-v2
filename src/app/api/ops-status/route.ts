@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabase } from "@/lib/supabase";
 import { cachedGET, revalidateAfter } from "@/lib/api-cache";
+import { readJsonBody } from "@/lib/api-body";
 
 // 팀용 운영 상태(수집·콘텐츠·보고). 2026-09-18 신설. SQL: docs/sql/ops-status.sql
 //
@@ -64,12 +65,9 @@ async function getImpl(req: NextRequest) {
 }
 
 async function postImpl(req: NextRequest) {
-  let body: { section?: string; items?: unknown[] };
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ error: "JSON 파싱 실패" }, { status: 400 });
-  }
+  const parsed = await readJsonBody<{ section?: string; items?: unknown[] }>(req, false);
+  if (!parsed.ok) return parsed.response;
+  const body = parsed.body;
   const section = body.section as Section | undefined;
   if (!section || !SECTIONS.includes(section)) {
     return NextResponse.json({ error: `모르는 section: ${String(body.section)}`, allowed: SECTIONS }, { status: 400 });

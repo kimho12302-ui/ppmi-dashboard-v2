@@ -3,8 +3,8 @@ import { supabase } from "@/lib/supabase";
 import { revalidateAfter } from "@/lib/api-cache";
 import { ingestWekeep, isCollectorSource, COLLECTOR_SOURCES } from "@/lib/wekeep-ingest";
 import { kstDate } from "@/lib/date";
-import { API_KEY_HEADER, isApiKeyValid } from "@/lib/team-auth";
 import { refreshDateBatches } from "@/lib/coupang-keyword-range";
+import { collectorKeyDenied, readJsonBody } from "@/lib/api-body";
 
 // 원천(raw) 수집 값을 받는 자리. 2026-09-17 신설.
 //
@@ -76,19 +76,15 @@ async function refreshCoupangDaily(rows: unknown[]): Promise<{ ok: boolean; date
 }
 
 async function postImpl(req: NextRequest) {
-  let body: { source?: string; rows?: unknown[] };
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ error: "JSON 파싱 실패" }, { status: 400 });
-  }
+  const parsed = await readJsonBody<{ source?: string; rows?: unknown[] }>(req, false);
+  if (!parsed.ok) return parsed.response;
+  const body = parsed.body;
 
   // 2026-11-10 위킵 재고(wekeep-snapshot · wekeep-daily)는 검증·심박이 따로 있어 전용 함수로 넘긴다(/api/wekeep-ingest 와 같음)
   // 쿠팡 RG 재고(coupang-rg-inventory · coupang-rg-sku-map, 같은 날 추가)도 같은 규칙·심박(coupang-rg-inventory)으로 받는다
   if (isCollectorSource(body.source)) {
-    if (!isApiKeyValid(req.headers.get(API_KEY_HEADER))) {
-      return NextResponse.json({ error: "수집기 접근 키(x-ppmi-key)가 필요합니다" }, { status: 401 });
-    }
+    const denied = collectorKeyDenied(req, false);
+    if (denied) return denied;
     const res = await ingestWekeep(body.source, body.rows, kstDate());
     return NextResponse.json(res.body, { status: res.status });
   }

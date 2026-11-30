@@ -5,6 +5,7 @@ import {
   MATCH_SETUP_MESSAGE, SOURCE_SEED, canDelete, normKey, saveMatch, sortMatches, toApiMatch,
 } from "@/lib/sales-match-core";
 import { deleteMatchRow, getMatchRow, saveDeps } from "./deps";
+import { readJsonBody } from "@/lib/api-body";
 
 // 판매입력 매칭표 (2026-11-26). 규칙 src/lib/sales-match-core.ts, DB src/lib/sales-match.ts,
 // 표 docs/sql/2026-11-26-sales-match.sql.
@@ -46,12 +47,9 @@ export async function GET() {
 }
 
 async function postImpl(req: NextRequest) {
-  let body: unknown;
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ ok: false, error: "JSON 파싱 실패" }, { status: 400 });
-  }
+  const parsed = await readJsonBody(req, true);
+  if (!parsed.ok) return parsed.response;
+  const body = parsed.body;
   try {
     const res = await saveMatch(saveDeps, body);
     return NextResponse.json(res.body, { status: res.status });

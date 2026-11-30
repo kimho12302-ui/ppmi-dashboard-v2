@@ -6,25 +6,21 @@
 //   저장 뒤 보관 기한 정리도 돈다(화면을 안 열어도 지워지게, 인스턴스당 10분에 한 번)
 // 관리자 키가 없거나 표가 없으면 503.
 import { NextRequest, NextResponse } from "next/server";
-import { API_KEY_HEADER, isApiKeyValid } from "@/lib/team-auth";
 import { cleanupExpired, reviewCsDb } from "@/lib/review-cs";
 import { runIngest, validateIngest } from "@/lib/review-cs-core";
+import { collectorKeyDenied, readJsonBody } from "@/lib/api-body";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 export async function POST(req: NextRequest) {
-  if (!isApiKeyValid(req.headers.get(API_KEY_HEADER))) {
-    return NextResponse.json({ ok: false, error: "수집기 접근 키(x-ppmi-key)가 필요합니다" }, { status: 401 });
-  }
+  const denied = collectorKeyDenied(req, true);
+  if (denied) return denied;
   const ready = reviewCsDb();
   if (!ready.ok) return NextResponse.json({ ok: false, setupNeeded: true, error: ready.why }, { status: 503 });
-  let body: unknown;
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ ok: false, error: "JSON 파싱 실패" }, { status: 400 });
-  }
+  const parsed = await readJsonBody(req, true);
+  if (!parsed.ok) return parsed.response;
+  const body = parsed.body;
   const v = validateIngest(body, new Date().toISOString());
   if (!v.ok) return NextResponse.json({ ok: false, error: v.error, details: v.details }, { status: 400 });
   try {

@@ -8,6 +8,8 @@ export async function resolve(specifier, context, nextResolve) {
     const relative = specifier.startsWith("./") || specifier.startsWith("../");
     const hasExt = /\.[cm]?[jt]sx?$|\.json$/.test(specifier);
     if (e?.code === "ERR_MODULE_NOT_FOUND" && relative && !hasExt) return nextResolve(`${specifier}.ts`, context);
+    // 2026-12-01: 「next/server」 처럼 패키지 하위 경로를 확장자 없이 쓰면 node 가 못 찾는다(웹팩은 찾는다). .js 를 붙여 다시 본다
+    if (e?.code === "ERR_MODULE_NOT_FOUND" && specifier.startsWith("next/") && !hasExt) return nextResolve(`${specifier}.js`, context);
     throw e;
   }
 }

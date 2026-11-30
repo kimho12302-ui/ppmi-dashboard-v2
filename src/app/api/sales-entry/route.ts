@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { cachedGET, NO_CACHE_HEADER, revalidateAfter } from "@/lib/api-cache";
-import { API_KEY_HEADER, isApiKeyValid } from "@/lib/team-auth";
 import { kstDate } from "@/lib/date";
 import { SETUP_MESSAGE, isRealDate, validateSalesEntry } from "@/lib/sales-entry-core";
 import { listSalesEntries, loadSalesEntry, saveSalesEntry } from "@/lib/sales-entry";
+import { collectorKeyDenied, readJsonBody } from "@/lib/api-body";
 
 // 자동 판매입력 보관 (2026-11-26). 규칙은 src/lib/sales-entry-core.ts, DB 연결은 src/lib/sales-entry.ts.
 //   POST /api/sales-entry              ← 볼트 sales_entry_push.py. 날짜 단위 통째 교체. x-ppmi-key 필수
@@ -42,15 +42,11 @@ async function getImpl(req: NextRequest) {
 }
 
 async function postImpl(req: NextRequest) {
-  if (!isApiKeyValid(req.headers.get(API_KEY_HEADER))) {
-    return NextResponse.json({ ok: false, error: "수집기 접근 키(x-ppmi-key)가 필요합니다" }, { status: 401 });
-  }
-  let body: unknown;
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ ok: false, error: "JSON 파싱 실패" }, { status: 400 });
-  }
+  const denied = collectorKeyDenied(req, true);
+  if (denied) return denied;
+  const parsed = await readJsonBody(req, true);
+  if (!parsed.ok) return parsed.response;
+  const body = parsed.body;
   const v = validateSalesEntry(body, kstDate());
   if (!v.ok) return NextResponse.json({ ok: false, error: v.error, details: v.details }, { status: 400 });
   try {

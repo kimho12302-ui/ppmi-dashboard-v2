@@ -8,19 +8,19 @@
 //   둘 다 헤더 x-ppmi-key 필수(라우트 안에서 다시 본다). 관리자 키가 없거나 표가 없으면 GET 200 {setupNeeded}, POST 503.
 //   조건이 안 맞는 결과(이미 처리됨·없는 id)는 items[].applied=false 로 알려 주고 전체는 200.
 import { NextRequest, NextResponse } from "next/server";
-import { API_KEY_HEADER, isApiKeyValid } from "@/lib/team-auth";
 import { loadWork, reviewCsDb } from "@/lib/review-cs";
 import { runWork, validateWork } from "@/lib/review-cs-core";
+import { collectorKeyDenied, readJsonBody } from "@/lib/api-body";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
 const NO_STORE = { "Cache-Control": "private, no-store" };
 const WORK_FAIL = "할 일을 불러오지 못했습니다";
-const unauthorized = () => NextResponse.json({ ok: false, error: "수집기 접근 키(x-ppmi-key)가 필요합니다" }, { status: 401 });
 
 export async function GET(req: NextRequest) {
-  if (!isApiKeyValid(req.headers.get(API_KEY_HEADER))) return unauthorized();
+  const denied = collectorKeyDenied(req, true);
+  if (denied) return denied;
   const ready = reviewCsDb();
   if (!ready.ok) return NextResponse.json({ setupNeeded: true, why: ready.why }, { headers: NO_STORE });
   try {
@@ -44,15 +44,13 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  if (!isApiKeyValid(req.headers.get(API_KEY_HEADER))) return unauthorized();
+  const denied = collectorKeyDenied(req, true);
+  if (denied) return denied;
   const ready = reviewCsDb();
   if (!ready.ok) return NextResponse.json({ ok: false, setupNeeded: true, error: ready.why }, { status: 503 });
-  let body: unknown;
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ ok: false, error: "JSON 파싱 실패" }, { status: 400 });
-  }
+  const parsed = await readJsonBody(req, true);
+  if (!parsed.ok) return parsed.response;
+  const body = parsed.body;
   const v = validateWork(body);
   if (!v.ok) return NextResponse.json({ ok: false, error: v.error, details: v.details }, { status: 400 });
   try {

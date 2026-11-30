@@ -13,6 +13,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { TEAM_COOKIE, USER_COOKIE, isTeamCookieValid } from "@/lib/team-auth";
 import { reviewCsDb } from "@/lib/review-cs";
 import { displayName, requireHuman, runAction, validateAction } from "@/lib/review-cs-core";
+import { readJsonBody } from "@/lib/api-body";
 
 export const dynamic = "force-dynamic";
 
@@ -21,12 +22,9 @@ export async function POST(req: NextRequest) {
   if (denied) return NextResponse.json(denied.body, { status: denied.status });
   const ready = reviewCsDb();
   if (!ready.ok) return NextResponse.json({ ok: false, setupNeeded: true, error: ready.why }, { status: 503 });
-  let body: unknown;
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ ok: false, error: "JSON 파싱 실패" }, { status: 400 });
-  }
+  const parsed = await readJsonBody(req, true);
+  if (!parsed.ok) return parsed.response;
+  const body = parsed.body;
   const v = validateAction(body);
   if (!v.ok) return NextResponse.json({ ok: false, error: v.error }, { status: 400 });
   const who = displayName(req.cookies.get(USER_COOKIE)?.value);

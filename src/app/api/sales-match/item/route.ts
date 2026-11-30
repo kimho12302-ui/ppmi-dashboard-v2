@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { revalidateAfter } from "@/lib/api-cache";
 import { saveItemWarehouse } from "@/lib/sales-match-core";
 import { itemDeps } from "../deps";
+import { readJsonBody } from "@/lib/api-body";
 
 // 품목코드별 출하창고 바꾸기 (2026-11-26). 「자동 판매입력」 카드 「매칭표 보기」 안 「품목코드별 출하창고」가 부른다.
 //   POST /api/sales-match/item  {code, warehouse}
@@ -13,12 +14,9 @@ import { itemDeps } from "../deps";
 export const dynamic = "force-dynamic";
 
 async function postImpl(req: NextRequest) {
-  let body: unknown;
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ ok: false, error: "JSON 파싱 실패" }, { status: 400 });
-  }
+  const parsed = await readJsonBody(req, true);
+  if (!parsed.ok) return parsed.response;
+  const body = parsed.body;
   try {
     const res = await saveItemWarehouse(itemDeps, body);
     return NextResponse.json(res.body, { status: res.status });

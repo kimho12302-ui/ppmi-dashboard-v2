@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabase } from "@/lib/supabase";
 import { cachedGET, revalidateAfter } from "@/lib/api-cache";
+import { readJsonBody } from "@/lib/api-body";
 
 // 콘텐츠 후보(쓰레드 주간 후보 등). 2026-09-18 신설. SQL: docs/sql/content-candidates.sql
 //
@@ -117,12 +118,9 @@ async function getImpl(req: NextRequest) {
 }
 
 async function postImpl(req: NextRequest) {
-  let body: { items?: unknown[] };
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ error: "JSON 파싱 실패" }, { status: 400 });
-  }
+  const parsed = await readJsonBody<{ items?: unknown[] }>(req, false);
+  if (!parsed.ok) return parsed.response;
+  const body = parsed.body;
   if (!Array.isArray(body.items)) return NextResponse.json({ error: "items 배열 없음" }, { status: 400 });
   const { rows, error: invalid } = validate(body.items);
   if (invalid || !rows) return NextResponse.json({ error: invalid }, { status: 400 });
@@ -167,12 +165,9 @@ async function postImpl(req: NextRequest) {
 const SLUG_RE = /^\d{4}-\d{2}-\d{2}-[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 async function patchImpl(req: NextRequest) {
-  let body: { id?: string; action?: string; notion_url?: string; slug?: string };
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ error: "JSON 파싱 실패" }, { status: 400 });
-  }
+  const parsed = await readJsonBody<{ id?: string; action?: string; notion_url?: string; slug?: string }>(req, false);
+  if (!parsed.ok) return parsed.response;
+  const body = parsed.body;
   const id = String(body.id || "");
   const { data: row, error: gErr } = await supabase.from("content_candidates").select("*").eq("id", id).maybeSingle();
   if (gErr) return NextResponse.json({ error: gErr.message }, { status: 500 });
