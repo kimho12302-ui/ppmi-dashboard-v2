@@ -125,3 +125,29 @@ test("isRealDate: sales-entry-core·sales-entry-file-core 의 예전 사본과 �
   assert.equal(invIsRealDate("0050-01-01"), true);
   for (const c of cases.filter((x) => typeof x !== "string" || !/^00\d\d-/.test(x))) assert.equal(isRealDate(c), invIsRealDate(c), String(c));
 });
+
+test("prevPeriod: /api/ads·dashboard·insights·channel-groups 의 예전 직전 기간 계산과 같다", async () => {
+  const { prevPeriod } = await import("../../src/lib/date.ts");
+  // 예전 식 두 가지(dashboard·insights·channel-groups 형, ads 형)
+  const oldA = (from, to) => {
+    const f = new Date(from), t = new Date(to);
+    const diff = t.getTime() - f.getTime();
+    return { prevFrom: new Date(f.getTime() - diff - 86400000).toISOString().slice(0, 10), prevTo: new Date(f.getTime() - 86400000).toISOString().slice(0, 10) };
+  };
+  const oldAds = (from, to) => {
+    const f = new Date(from), t = new Date(to);
+    const diffMs = t.getTime() - f.getTime();
+    const prevTo = new Date(f.getTime() - 86400000);
+    const prevFrom = new Date(prevTo.getTime() - diffMs);
+    return { prevFrom: prevFrom.toISOString().slice(0, 10), prevTo: prevTo.toISOString().slice(0, 10) };
+  };
+  const pairs = [["2026-11-01", "2026-11-30"], ["2026-12-01", "2026-12-01"], ["2026-03-01", "2026-03-31"], ["2028-03-01", "2028-03-07"],
+    ["2026-01-01", "2026-12-31"], ["2026-11-30", "2026-11-01"]];
+  for (const [f, t] of pairs) {
+    assert.deepEqual(prevPeriod(f, t), oldA(f, t), `${f}~${t}`);
+    assert.deepEqual(prevPeriod(f, t), oldAds(f, t), `${f}~${t}`);
+  }
+  assert.deepEqual(prevPeriod("2026-11-01", "2026-11-30"), { prevFrom: "2026-10-02", prevTo: "2026-10-31" });
+  assert.throws(() => prevPeriod("", "2026-11-30"), RangeError);
+  assert.throws(() => oldA("", "2026-11-30"), RangeError);
+});

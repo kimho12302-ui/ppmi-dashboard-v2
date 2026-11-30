@@ -2,6 +2,7 @@ export const dynamic = "force-dynamic";
 
 import { expandBrands } from "@/lib/brand-groups";
 import { NextRequest, NextResponse } from "next/server";
+import { prevPeriod } from "@/lib/date";
 import { supabase } from "@/lib/supabase";
 import { fetchAll } from "@/lib/db";
 import { isGonggu, isGongguAggregate, formAByDateChannel, subtractFormAGonggu } from "@/lib/gonggu";
@@ -40,11 +41,7 @@ async function getImpl(request: NextRequest) {
 
   try {
     // 이전 기간 (원인 분석용) 날짜 계산
-    const fromDate = new Date(from);
-    const toDate = new Date(to);
-    const diff = toDate.getTime() - fromDate.getTime();
-    const prevFrom = new Date(fromDate.getTime() - diff - 86400000).toISOString().slice(0, 10);
-    const prevTo = new Date(fromDate.getTime() - 86400000).toISOString().slice(0, 10);
+    const { prevFrom, prevTo } = prevPeriod(from, to);
 
     // 쿼리 빌드 (모두 독립적 → 한 번에 병렬 실행)
     // 자체매출만: 공구 채널 제외 (공구 별도 표시)

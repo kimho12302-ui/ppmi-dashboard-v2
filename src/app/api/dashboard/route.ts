@@ -2,6 +2,7 @@ export const dynamic = "force-dynamic";
 
 import { expandBrands, PET_BRANDS, GROUP_LABELS, BL_TEST_LINES, classifyBlProduct, saipBrandKey, matchesBrand } from "@/lib/brand-groups";
 import { NextRequest, NextResponse } from "next/server";
+import { prevPeriod } from "@/lib/date";
 import { supabase } from "@/lib/supabase";
 import { fetchAll } from "@/lib/db";
 import { masterByProduct } from "@/lib/product-master";
@@ -39,9 +40,7 @@ async function getImpl(req: NextRequest) {
     if (!from || !to || isNaN(fromDate.getTime()) || isNaN(toDate.getTime())) {
       return NextResponse.json({ error: "유효한 from/to 날짜가 필요합니다 (YYYY-MM-DD)" }, { status: 400 });
     }
-    const diff = toDate.getTime() - fromDate.getTime();
-    const prevFrom = new Date(fromDate.getTime() - diff - 86400000).toISOString().slice(0, 10);
-    const prevTo = new Date(fromDate.getTime() - 86400000).toISOString().slice(0, 10);
+    const { prevFrom, prevTo } = prevPeriod(from, to);
 
     // ── 쿼리 빌드 (모두 독립적 → 아래에서 한 번에 병렬 실행) ──
     // channel="total"은 Total 탭 집계값 — 채널별 합과 중복이므로 제외

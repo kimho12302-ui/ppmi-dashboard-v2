@@ -2,6 +2,7 @@ export const dynamic = "force-dynamic";
 
 import { expandBrands } from "@/lib/brand-groups";
 import { NextRequest, NextResponse } from "next/server";
+import { prevPeriod } from "@/lib/date";
 import { supabase } from "@/lib/supabase";
 import { fetchAll } from "@/lib/db";
 import { formAByDateChannel, subtractFormAGonggu } from "@/lib/gonggu";
@@ -132,10 +133,7 @@ async function getImpl(req: NextRequest) {
     if (!from || !to || isNaN(new Date(from).getTime()) || isNaN(new Date(to).getTime())) {
       return NextResponse.json({ error: "유효한 from/to 날짜가 필요합니다" }, { status: 400 });
     }
-    const fromD = new Date(from), toD = new Date(to);
-    const diff = toD.getTime() - fromD.getTime();
-    const prevTo = new Date(fromD.getTime() - 86400000).toISOString().slice(0, 10);
-    const prevFrom = new Date(fromD.getTime() - diff - 86400000).toISOString().slice(0, 10);
+    const { prevFrom, prevTo } = prevPeriod(from, to);
 
     const [cur, prev, salesThrough] = await Promise.all([
       periodData(from, to, brand), periodData(prevFrom, prevTo, brand),

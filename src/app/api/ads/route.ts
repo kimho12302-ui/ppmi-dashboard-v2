@@ -2,6 +2,7 @@ export const dynamic = "force-dynamic";
 
 import { expandBrands } from "@/lib/brand-groups";
 import { NextRequest, NextResponse } from "next/server";
+import { prevPeriod } from "@/lib/date";
 import { supabase } from "@/lib/supabase";
 import { fetchAll } from "@/lib/db";
 import { cachedGET, revalidateAfter } from "@/lib/api-cache";
@@ -14,13 +15,7 @@ async function getImpl(req: NextRequest) {
 
   try {
     // 이전 기간 계산
-    const fromDate = new Date(from);
-    const toDate = new Date(to);
-    const diffMs = toDate.getTime() - fromDate.getTime();
-    const prevTo = new Date(fromDate.getTime() - 86400000);
-    const prevFrom = new Date(prevTo.getTime() - diffMs);
-    const prevFromStr = prevFrom.toISOString().slice(0, 10);
-    const prevToStr = prevTo.toISOString().slice(0, 10);
+    const { prevFrom: prevFromStr, prevTo: prevToStr } = prevPeriod(from, to);
 
     // ga4_* 채널은 GA4 가 본 구글 광고 비용(sync_all.py 6번, 너티)이라 google_ads 와 겹친다. 광고비 집계에서 제외(2026-04-06).
     //   이 행은 구글 광고를 멈춘 2026-05-14 에 끝났다. 「GA4 UTM」 탭은 이 행이 아니라 /api/utm(utm_analytics)을 쓴다.

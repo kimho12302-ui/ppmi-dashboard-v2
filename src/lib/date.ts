@@ -69,3 +69,17 @@ export function isRealDate(s: unknown): s is string {
   const t = new Date(Date.UTC(y, m - 1, d));
   return t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === d;
 }
+
+/**
+ * 직전 같은 길이 기간. from~to 가 n 일이면 그 바로 앞 n 일(prevTo = from 하루 전). 날짜는 UTC 자정으로 읽는다.
+ * 잘못된 날짜면 RangeError(예전 직접 계산과 같다. 호출하는 쪽이 먼저 검사하거나 try 로 받는다).
+ * (2026-12-01 중복 정리: /api/ads·dashboard·insights·channel-groups 네 곳의 같은 계산을 이것으로)
+ */
+export function prevPeriod(from: string, to: string): { prevFrom: string; prevTo: string } {
+  const fromMs = new Date(from).getTime();
+  const diff = new Date(to).getTime() - fromMs;
+  return {
+    prevFrom: new Date(fromMs - diff - DAY_MS).toISOString().slice(0, 10),
+    prevTo: new Date(fromMs - DAY_MS).toISOString().slice(0, 10),
+  };
+}
