@@ -1,5 +1,5 @@
 import type { ScreenGuide } from "../types";
-import { HISTORY_SHEET_NAME, HISTORY_SHEET_URL } from "../../review-cs-core";
+import { HISTORY_SHEET_NAME, HISTORY_SHEET_URL } from "../../review-cs-links";
 
 // 「💬 리뷰/CS」 탭 가이드·매뉴얼 (2026-12-01). 설정(/settings?tab=reviewcs)·일일 입력(/daily?tab=reviewcs) 어느 쪽에서 열어도 이 파일이 뜬다
 // (src/lib/guides/index.ts resolveScreenGuide 의 tab 인자).

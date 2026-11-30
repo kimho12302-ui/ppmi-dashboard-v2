@@ -42,8 +42,7 @@ export const KEY_MISSING_MESSAGE = "관리자 키 없음 (Vercel 환경변수 SU
 export const HUMAN_ONLY_MESSAGE = "화면 동작은 팀 로그인으로만 합니다(접근 키 단독 불가)";
 /** 원자료 보관 구글시트 「CS 문의·리뷰 이력」. 문의·톡톡·리뷰와 우리 답(답글)을 아침 회차가 매일 쌓는다.
  *  주소는 여기 한 곳(탭의 「📄 문의·리뷰 이력 시트 열기」 링크와 가이드 src/lib/guides/screens/reviewcs.ts 가 같이 쓴다) */
-export const HISTORY_SHEET_URL = "https://docs.google.com/spreadsheets/d/1HwmC2nBBgeCVgelOnKLC39743Y5y805wzyzkRa22spA";
-export const HISTORY_SHEET_NAME = "CS 문의·리뷰 이력";
+export { HISTORY_SHEET_URL, HISTORY_SHEET_NAME } from "./review-cs-links";
 
 export const CS_KINDS = ["유통기한", "배송", "교환반품", "성분급여", "기타"] as const;
 export const CS_STATUSES = ["new", "done", "skip"] as const;
@@ -147,14 +146,16 @@ const has = (list: readonly string[], v: unknown): boolean => typeof v === "stri
 // 연락처 꼴. 볼트 settings/collectors/bin/cs_archive.py 의 _SEP·PHONE_RE·EMAIL_RE 와 같은 패턴이다(2026-12-01).
 // 시험 표는 둘이 같이 읽는 scripts/tests/fixtures/mask-cases.json. 바꾸면 양쪽을 같이 고친다.
 //   구분자: 공백·하이픈·유니코드 하이픈(U+2010~2015)·빼기(U+2212)·전각 하이픈(U+FF0D)·점·괄호가 여러 개 이어져도 된다
-//   앞자리: +82/82 국가번호, 010 등 휴대폰, 02·031 등 지역, 070·050x, 15xx·16xx·18xx 대표번호
+//   앞자리: 0 으로 시작하는 국내 번호(010 등 휴대폰, 02·031 등 지역, 070·080·050x) 또는 +82/82 국가번호 뒤 0 생략형.
+//   0 없는 숫자(송장·상품번호·사이즈 「16 300 4000」)와 15xx·16xx·18xx 로 시작하는 긴 숫자는 잡지 않는다(2026-12-01 검수: 과대 가림)
 //   앞뒤에 숫자가 붙어 있으면 잡지 않는다(16자리 주문번호가 안 걸리게)
 const PHONE_SEP = String.raw`[\s\-\u2010-\u2015\u2212\uFF0D.()]*`;
+const PHONE_HEAD = String.raw`(?:1[016789]|[2-6][0-9]?|[78]0|50\d?)`;
 const PHONE_RE = new RegExp(
-  String.raw`(?<!\d)(?:\+?82${PHONE_SEP})?(?:0?1[016789]|0[2-6][0-9]?|070|050\d?|15\d\d|16\d\d|18\d\d)${PHONE_SEP}\d{3,4}${PHONE_SEP}\d{4}(?!\d)`,
+  String.raw`(?<!\d)(?:\+?82${PHONE_SEP}0?|0)${PHONE_HEAD}${PHONE_SEP}\d{3,4}${PHONE_SEP}\d{4}(?!\d)`,
   "g",
 );
-const EMAIL_RE = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g;
+const EMAIL_RE = /[\w.+%-]+@[\w-]+(?:\.[\w-]+)+/g;
 export const PHONE_MASK = "[전화번호]";
 export const EMAIL_MASK = "[이메일]";
 
@@ -595,8 +596,7 @@ export function validateAction(body: unknown): Validated<Action> {
     const q = typeof body.question === "string" ? body.question.trim() : "";
     if (q.length < ASK_MIN) return invalid("질문이 비었습니다", []);
     if (q.length > ASK_MAX) return invalid(`질문은 ${ASK_MAX}자 이하`, []);
-    const masked = maskContact(q); // 가리면 글자가 조금 늘 수 있어(01012345678 → ***-****-****) 다시 잰다(DB 도 1000자 검사)
-    if (masked.length > ASK_MAX) return invalid(`질문은 ${ASK_MAX}자 이하(전화번호를 빼고 다시)`, []);
+    const masked = maskContact(q); // 자리표시([전화번호])는 원문보다 길지 않아 다시 잴 필요 없다(DB 도 1000자 검사)
     const hint = typeof body.product_hint === "string" ? body.product_hint.trim().slice(0, SHORT_MAX) : "";
     return { ok: true, value: { type: "ask", question: masked, product_hint: hint || null } };
   }

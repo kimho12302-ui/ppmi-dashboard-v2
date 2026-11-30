@@ -4,7 +4,7 @@
 //   - 메디넥스 쇼핑 자연 순위(sa_shopping_rank) : 최신·직전 회차 비교
 //   - 키워드 분석 탭 수집 멈춤(keyword_performance 플랫폼×브랜드 마지막 날짜)
 //
-// ★ 이 파일은 다른 모듈을 import 하지 않는다. scripts/tests/*.test.mjs 가 node --test 로 바로 불러 시험한다
+// ★ import 는 상대 경로(./date)만 쓴다. scripts/tests/*.test.mjs 가 node --test(ts-resolve 로더)로 바로 불러 시험한다
 //   (경로 별칭 @/ 를 쓰면 node 가 못 푼다). 형만 쓰는 문법(enum·매개변수 속성 금지)으로 쓴다.
 import { kstDayOf } from "./date";
 

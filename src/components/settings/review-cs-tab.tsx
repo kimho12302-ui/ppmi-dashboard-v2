@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import { ReviewCsAsk, kstShort, type Ask, type Knowledge } from "@/components/settings/review-cs-ask";
-import { HISTORY_SHEET_URL } from "@/lib/review-cs-core";
+import { HISTORY_SHEET_URL } from "@/lib/review-cs-links";
 
 // 「입력·설정 > 리뷰/CS」 탭 (2026-12-01). 설계 정본: 볼트 Work/PPMI/projects/CS-통합응대/대시보드-리뷰CS-설계.md
 //   1. 새 문의: 회사 PC 가 하루 두 번(아침·16:30) 올린 새 문의 + 추천 답. 답은 담당자가 판매처 화면에서 직접 단다
