@@ -25,6 +25,7 @@ import daily from "./screens/daily";
 import settings from "./screens/settings";
 import status from "./screens/status";
 import inventory from "./screens/inventory";
+import reviewcs from "./screens/reviewcs";
 
 export type { ScreenGuide, TourStep, ManualSection, Block } from "./types";
 export const COMMON = common;
@@ -57,9 +58,13 @@ function normalize(pathname: string): string {
   return p.length > 1 ? p.replace(/\/+$/, "") : p;
 }
 
-/** 지금 화면의 가이드. 없으면 null(그때는 기본 사용법만). view 는 /monthly 의 ?view= 값. */
-export function resolveScreenGuide(pathname: string, view?: string | null): ScreenGuide | null {
+/**
+ * 지금 화면의 가이드. 없으면 null(그때는 기본 사용법만). view 는 /monthly 의 ?view= 값.
+ * tab 은 /settings·/daily 의 ?tab= 값. 「💬 리뷰/CS」 탭(reviewcs)을 연 상태면 그 탭 전용 가이드(2026-12-01)
+ */
+export function resolveScreenGuide(pathname: string, view?: string | null, tab?: string | null): ScreenGuide | null {
   const p = normalize(pathname);
+  if ((p === "/settings" || p === "/daily") && tab === "reviewcs") return reviewcs;
   if (p === "/monthly") return view === "pnl" ? monthly_pnl : monthly_summary;
   const brand = p.match(/^\/brand\/([^/]+)$/)?.[1];
   if (brand) return BRANDS[brand] ?? null;

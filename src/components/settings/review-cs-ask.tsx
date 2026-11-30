@@ -122,11 +122,11 @@ export function ReviewCsAsk({ initialAsks, knowledge }: { initialAsks: Ask[]; kn
         PC 가 몇 분 안에 답을 채웁니다(평일 09~19시, 5분마다 확인). <b>고객 개인정보(이름·전화·주소·주문번호)는 넣지 마세요.</b>
       </p>
       <div className="space-y-2">
-        <textarea value={question} onChange={(e) => setQuestion(e.target.value.slice(0, ASK_MAX))} rows={3}
+        <textarea data-tour="reviewcs-ask-input" value={question} onChange={(e) => setQuestion(e.target.value.slice(0, ASK_MAX))} rows={3}
           placeholder="예: 파미나 N&D 캣 펌킨 유통기한 최근 확인값 알려줘"
           className="w-full rounded-md border bg-background px-3 py-2 text-sm" />
         <div className="flex items-center gap-2 flex-wrap">
-          <select value={product} onChange={(e) => setProduct(e.target.value)}
+          <select data-tour="reviewcs-ask-product" value={product} onChange={(e) => setProduct(e.target.value)}
             className="rounded-md border bg-background px-2 py-1.5 text-sm max-w-full">
             <option value="">상품 고르기 (선택)</option>
             {knowledge.map((k) => <option key={k.key} value={k.key}>{k.key}</option>)}
@@ -154,7 +154,7 @@ export function ReviewCsAsk({ initialAsks, knowledge }: { initialAsks: Ask[]; kn
       {asks.length === 0 ? (
         <p className="text-xs text-muted-foreground">아직 물어본 것이 없습니다.</p>
       ) : (
-        <ul className="space-y-2">
+        <ul data-tour="reviewcs-ask-list" className="space-y-2">
           {asks.map((a) => (
             <li key={a.id} className="rounded-lg border p-3 space-y-1.5">
               <div className="flex items-center gap-2 flex-wrap text-[11px] text-muted-foreground">

@@ -22,6 +22,8 @@ export function GuideButtons() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const view = searchParams.get("view");
+  // 설정·일일 입력 화면의 탭. 「💬 리뷰/CS」 탭이면 그 탭 전용 가이드를 연다(src/lib/guides/index.ts)
+  const tab = searchParams.get("tab");
   const [mode, setMode] = useState<"tour" | "manual" | null>(null);
   // 고른 결과가 아니라 모듈을 담는다. 그래야 ?view= 가 바뀌어도 렌더할 때 지금 보기로 다시 고른다(Fable 검수 L4).
   const [mod, setMod] = useState<typeof import("@/lib/guides") | null>(null);
@@ -54,7 +56,7 @@ export function GuideButtons() {
     }
   }, []);
 
-  const screen = mod ? mod.resolveScreenGuide(pathname, view) : null;
+  const screen = mod ? mod.resolveScreenGuide(pathname, view, tab) : null;
   const common = mod?.COMMON;
   const tour = screen && screen.tour.length > 0 ? screen.tour : common?.tour ?? [];
   const tourTitle = screen && screen.tour.length > 0 ? screen.title : common?.title ?? "";

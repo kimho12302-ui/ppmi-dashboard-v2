@@ -229,7 +229,7 @@ export function ReviewCsTab() {
                 회사 PC 가 아침·16:30 에 올린 문의 중 아직 처리 안 한 것입니다(14일 지나면 지워짐). 답은 「판매처에서 열기」로 판매처 화면에서 직접 다세요(주문 정보 때문). 다 했으면 「처리함」.
               </p>
             </div>
-            <button disabled={!!busy} onClick={async () => { setBanner(null); await refresh(); }} className={cn(btn, "shrink-0")}>새로고침</button>
+            <button data-tour="reviewcs-refresh" disabled={!!busy} onClick={async () => { setBanner(null); await refresh(); }} className={cn(btn, "shrink-0")}>새로고침</button>
           </div>
           {d.csOpen.length === 0 ? (
             <p className="text-xs text-muted-foreground">새 문의가 없습니다.</p>
@@ -240,7 +240,7 @@ export function ReviewCsTab() {
           )}
           <Truncated shown={d.csOpen.length} total={c.csOpen} />
           {c.csHandled > 0 && (
-            <details>
+            <details data-tour="reviewcs-cs-handled">
               <summary className="text-xs cursor-pointer text-muted-foreground">처리한 문의 {c.csHandled}건 (오늘·어제 회차)</summary>
               <ul className="mt-2 space-y-1">
                 {d.csHandled.map((item) => (
@@ -327,7 +327,7 @@ function CsCard({ c, busy, onAct }: { c: CsItem; busy: string | null; onAct: OnA
     if (ok) setTimeout(() => setCopied(false), 2000);
   };
   return (
-    <li className="rounded-lg border p-3 space-y-2">
+    <li data-tour="reviewcs-cs-card" className="rounded-lg border p-3 space-y-2">
       <div className="flex items-center gap-2 flex-wrap text-[11px] text-muted-foreground">
         <span className="font-medium text-foreground">{channelLabel(c.channel)}</span>
         <span className="rounded px-1.5 py-px border border-border">{c.kind}</span>
@@ -341,7 +341,7 @@ function CsCard({ c, busy, onAct }: { c: CsItem; busy: string | null; onAct: OnA
         </p>
       )}
       {c.recommended && (
-        <div className="rounded bg-muted px-3 py-2 space-y-1">
+        <div data-tour="reviewcs-cs-recommend" className="rounded bg-muted px-3 py-2 space-y-1">
           <div className="flex items-center gap-2 flex-wrap text-[11px] text-muted-foreground">
             <span className="font-medium">추천 답</span>
             {isTalk && (
@@ -355,11 +355,11 @@ function CsCard({ c, busy, onAct }: { c: CsItem; busy: string | null; onAct: OnA
       <div className="flex items-center gap-1.5 flex-wrap">
         {c.recommended && <button onClick={copy} className={btn}>{copied ? "복사함" : "추천 답 복사"}</button>}
         {href ? (
-          <a href={href} target="_blank" rel="noopener noreferrer" className={btn}>판매처에서 열기</a>
+          <a data-tour="reviewcs-cs-open" href={href} target="_blank" rel="noopener noreferrer" className={btn}>판매처에서 열기</a>
         ) : (
           <span className="text-[11px] text-muted-foreground">판매처 주소 없음</span>
         )}
-        <span className="ml-auto flex gap-1.5">
+        <span data-tour="reviewcs-cs-done" className="ml-auto flex gap-1.5">
           <button disabled={!!busy} onClick={() => onAct(`cs:${c.id}`, { type: "cs", id: c.id, action: "skip" })} className={btn}>건너뛰기</button>
           <button disabled={!!busy} onClick={() => onAct(`cs:${c.id}`, { type: "cs", id: c.id, action: "done" })} className={btnPrimary}>
             {busy === `cs:${c.id}` ? "저장 중..." : "처리함"}
@@ -409,7 +409,7 @@ function ReviewCard({ r, busy, onAct }: { r: ReviewItem; busy: string | null; on
   };
 
   return (
-    <li className="rounded-lg border p-3 space-y-2">
+    <li data-tour="reviewcs-review-card" className="rounded-lg border p-3 space-y-2">
       <div className="flex items-center gap-2 flex-wrap text-[11px] text-muted-foreground">
         <span style={{ color: r.rating <= 2 ? "var(--sig-danger)" : "var(--sig-warn)" }} className="text-sm">{stars(r.rating)}</span>
         <span className="font-medium text-foreground">{channelLabel(r.channel)}</span>
@@ -432,12 +432,12 @@ function ReviewCard({ r, busy, onAct }: { r: ReviewItem; busy: string | null; on
       )}
       {editable ? (
         <>
-          <textarea value={text} onChange={(e) => { setText(e.target.value.slice(0, FINAL_MAX)); setDirty(true); }} rows={4}
+          <textarea data-tour="reviewcs-review-edit" value={text} onChange={(e) => { setText(e.target.value.slice(0, FINAL_MAX)); setDirty(true); }} rows={4}
             placeholder="답글 초안이 없습니다. 직접 쓰세요"
             className="w-full rounded-md border bg-background px-3 py-2 text-sm" />
           <div className="flex items-center gap-1.5">
             <span className="text-[11px] text-muted-foreground">{text.length} / {FINAL_MAX}</span>
-            <span className="ml-auto flex gap-1.5">
+            <span data-tour="reviewcs-review-buttons" className="ml-auto flex gap-1.5">
               <button disabled={!!busy} onClick={() => run({ type: "review", id: r.id, action: "skip" })} className={btn}>건너뛰기</button>
               <button disabled={!!busy || !text.trim()} onClick={() => run({ type: "review", id: r.id, action: "approve", final: text })} className={btnPrimary}>
                 {busy === key ? "저장 중..." : "승인"}
@@ -453,7 +453,7 @@ function ReviewCard({ r, busy, onAct }: { r: ReviewItem; busy: string | null; on
           {r.approved_by && <p className="text-[11px] text-muted-foreground">승인: {r.approved_by}</p>}
           {r.status === "approved" && (
             <div className="flex">
-              <button disabled={!!busy} onClick={() => run({ type: "review", id: r.id, action: "unapprove" })} className={cn(btn, "ml-auto")}>
+              <button data-tour="reviewcs-review-unapprove" disabled={!!busy} onClick={() => run({ type: "review", id: r.id, action: "unapprove" })} className={cn(btn, "ml-auto")}>
                 {busy === key ? "저장 중..." : "승인 취소"}
               </button>
             </div>
