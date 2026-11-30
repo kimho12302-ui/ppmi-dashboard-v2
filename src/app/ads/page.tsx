@@ -4,6 +4,7 @@ import Image from "next/image";
 import { PageShell } from "@/components/page-shell";
 import { KpiCard } from "@/components/ui/kpi-card";
 import { Card, CardContent } from "@/components/ui/card";
+import { KpiSkeletonGrid } from "@/components/ui/loading";
 import { useFilterParams, useFetch, usePrefetch } from "@/hooks/use-dashboard-data";
 import { salesThroughLabel } from "@/lib/sales-through-label";
 import { AD_ALERTS_URL, dashboardUrl } from "@/lib/api-urls";
@@ -217,16 +218,7 @@ function AdsPageInner() {
   if (loading) {
     return (
       <PageShell title="광고 분석" description="매체별 광고 효율 및 ROAS">
-        <div className="grid grid-cols-2 lg:grid-cols-3 gap-4">
-          {[1, 2, 3, 4, 5, 6].map((i) => (
-            <Card key={i} className="p-5 animate-pulse">
-              <CardContent className="p-0">
-                <div className="h-4 w-20 bg-muted rounded mb-2" />
-                <div className="h-8 w-28 bg-muted rounded" />
-              </CardContent>
-            </Card>
-          ))}
-        </div>
+        <KpiSkeletonGrid count={6} gridClassName="grid grid-cols-2 lg:grid-cols-3 gap-4" />
       </PageShell>
     );
   }

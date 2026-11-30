@@ -5,6 +5,7 @@ import { matchesBrand } from "@/lib/brand-groups";
 import { PageShell } from "@/components/page-shell";
 import { KpiCard } from "@/components/ui/kpi-card";
 import { Card, CardContent } from "@/components/ui/card";
+import { KpiSkeletonGrid } from "@/components/ui/loading";
 import { useFilterParams, useFetch } from "@/hooks/use-dashboard-data";
 import { formatNumber, formatCurrency, cn } from "@/lib/utils";
 import { DeferredResponsiveContainer } from "@/components/deferred-chart";
@@ -131,11 +132,7 @@ function FunnelInner() {
   if (loading) {
     return (
       <PageShell title="퍼널" description="전환 퍼널 분석">
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-          {[1, 2, 3, 4].map((i) => (
-            <Card key={i} className="p-5 animate-pulse"><CardContent className="p-0"><div className="h-4 w-20 bg-muted rounded mb-2" /><div className="h-8 w-28 bg-muted rounded" /></CardContent></Card>
-          ))}
-        </div>
+        <KpiSkeletonGrid count={4} gridClassName="grid grid-cols-2 lg:grid-cols-4 gap-4" />
       </PageShell>
     );
   }

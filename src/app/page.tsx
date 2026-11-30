@@ -6,6 +6,7 @@ import { KpiCard, type KpiConfidence } from "@/components/ui/kpi-card";
 import { SectionHeading } from "@/components/ui/section";
 import { AttributionGap } from "@/components/attribution-gap";
 import { Card, CardContent } from "@/components/ui/card";
+import { KpiSkeletonGrid } from "@/components/ui/loading";
 import { useFilterParams, useFetch, usePrefetch } from "@/hooks/use-dashboard-data";
 import { salesThroughLabel } from "@/lib/sales-through-label";
 import { dashboardUrl, brandDetailUrl } from "@/lib/api-urls";
@@ -350,11 +351,7 @@ function OverviewInner() {
   if (loading) {
     return (
       <PageShell title="Overview" description="PPMI 마케팅 대시보드 전체 현황">
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-          {[1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
-            <Card key={i} className="p-5 animate-pulse"><CardContent className="p-0"><div className="h-4 w-20 bg-muted rounded mb-2" /><div className="h-8 w-28 bg-muted rounded" /></CardContent></Card>
-          ))}
-        </div>
+        <KpiSkeletonGrid count={8} gridClassName="grid grid-cols-2 lg:grid-cols-4 gap-4" />
       </PageShell>
     );
   }

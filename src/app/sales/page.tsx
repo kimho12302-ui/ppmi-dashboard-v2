@@ -3,6 +3,7 @@
 import { PageShell } from "@/components/page-shell";
 import { KpiCard } from "@/components/ui/kpi-card";
 import { Card, CardContent } from "@/components/ui/card";
+import { KpiSkeletonGrid } from "@/components/ui/loading";
 import { useFilterParams, useFetch } from "@/hooks/use-dashboard-data";
 import { LazyMount } from "@/components/lazy-mount";
 import { matchesBrand } from "@/lib/brand-groups";
@@ -222,16 +223,7 @@ function SalesPageInner() {
   if (loading) {
     return (
       <PageShell title="매출 분석" description="판매처별·브랜드별 매출 트렌드">
-        <div className="grid grid-cols-2 lg:grid-cols-3 gap-4">
-          {[1, 2, 3].map((i) => (
-            <Card key={i} className="p-5 animate-pulse">
-              <CardContent className="p-0">
-                <div className="h-4 w-20 bg-muted rounded mb-2" />
-                <div className="h-8 w-28 bg-muted rounded" />
-              </CardContent>
-            </Card>
-          ))}
-        </div>
+        <KpiSkeletonGrid count={3} gridClassName="grid grid-cols-2 lg:grid-cols-3 gap-4" />
       </PageShell>
     );
   }

@@ -4,6 +4,7 @@ import { Suspense, useEffect, useMemo, useState } from "react";
 import { PageShell } from "@/components/page-shell";
 import { KpiCard } from "@/components/ui/kpi-card";
 import { Card, CardContent } from "@/components/ui/card";
+import { KpiSkeletonGrid } from "@/components/ui/loading";
 import { useFilterParams, useFetch, usePrefetch } from "@/hooks/use-dashboard-data";
 import { saChangesUrl } from "@/lib/api-urls";
 import { formatCurrency, formatNumber, formatPercent, cn } from "@/lib/utils";
@@ -200,16 +201,7 @@ function KeywordsInner() {
   if (loading) {
     return (
       <PageShell hideAllBrand title="키워드" description="키워드별 광고 성과">
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-          {[1, 2, 3, 4].map((i) => (
-            <Card key={i} className="p-5 animate-pulse">
-              <CardContent className="p-0">
-                <div className="h-4 w-20 bg-muted rounded mb-2" />
-                <div className="h-8 w-28 bg-muted rounded" />
-              </CardContent>
-            </Card>
-          ))}
-        </div>
+        <KpiSkeletonGrid count={4} gridClassName="grid grid-cols-2 lg:grid-cols-4 gap-4" />
       </PageShell>
     );
   }
