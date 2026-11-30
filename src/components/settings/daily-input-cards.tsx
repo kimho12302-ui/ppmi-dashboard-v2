@@ -5,6 +5,8 @@ import { Card, CardContent } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import { freshFetch } from "@/lib/fresh-fetch";
 import { API, StatusBadge, ManualRowTable } from "@/components/settings/shared";
+import { kstDate } from "@/lib/date";
+import { BRAND_NAMES } from "@/lib/types";
 
 /* ── GFA 수동 광고비 입력 ── */
 // 기획서 2.5절: GFA 브랜드 = 너티, 사입, 밸런스랩
@@ -65,7 +67,7 @@ const MISC_CATEGORIES = ["인플루언서", "협찬", "공구", "체험단", "�
 const BRAND_MAP: Record<string, string> = { "아이언펫": "ironpet", "너티": "nutty", "사입": "saip", "밸런스랩": "balancelab" };
 
 export function MiscCostCard({ onSaved }: { onSaved?: () => void }) {
-  const today = new Date(Date.now() + 32400000).toISOString().slice(0, 10);
+  const today = kstDate();
   const [date, setDate] = useState(today);
   const [brand, setBrand] = useState("아이언펫");
   const [category, setCategory] = useState("기타");
@@ -163,7 +165,7 @@ const EVENT_COLORS = [
 ];
 
 export function EventInputCard() {
-  const today = new Date(Date.now() + 32400000).toISOString().slice(0, 10);
+  const today = kstDate();
   const [date, setDate] = useState(today);
   const [brand, setBrand] = useState("all");
   const [title, setTitle] = useState("");
@@ -203,7 +205,7 @@ export function EventInputCard() {
     setEvents(prev => prev.filter(e => e.id !== id));
   };
 
-  const brandLabels: Record<string, string> = { all: "전체", nutty: "너티", ironpet: "아이언펫", saip: "사입", balancelab: "밸런스랩" };
+  const brandLabels: Record<string, string> = { all: "전체", ...BRAND_NAMES };
 
   return (
     <Card data-tour="daily-event">

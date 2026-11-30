@@ -8,6 +8,7 @@
 
 import { google } from "googleapis";
 import schema from "./influencer-schema.json";
+import { kstIso } from "./date";
 
 export const SHEET_ID = schema.sheetId;
 export const SHEET_URL = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/edit`;
@@ -39,7 +40,7 @@ export function daysSinceSent(cell: string): number | null {
 /** 같은 사람에게 다시 보낼 수 있는 텀 (2026-10-14 김호: 3달) */
 export const RESEND_DAYS = schema.resendDays;
 
-const kstStamp = () => new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 16).replace("T", " ");
+const kstStamp = () => kstIso(Date.now()).slice(0, 16).replace("T", " ");
 
 /** 탭이 없으면 만들고, 머리글에 빠진 열(예: 나중에 생긴 DM 열)은 맨 오른쪽에 붙인다 */
 async function ensureTab(tab: string, header: string[], seedRows: string[][] = []) {

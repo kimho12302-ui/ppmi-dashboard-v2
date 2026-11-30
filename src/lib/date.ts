@@ -22,3 +22,24 @@ export function kstDate(offsetDays = 0): string {
 export function kstMonth(): string {
   return kstDate().slice(0, 7);
 }
+
+/**
+ * 시각(ISO 문자열·밀리초·Date)을 KST 벽시계로 옮긴 ISO 문자열. 날짜는 .slice(0, 10), 시:분은 .slice(11, 16).
+ * 끝의 Z 는 「UTC」가 아니라 옮긴 결과라는 뜻으로 무시한다. 잘못된 시각이면 RangeError(예전 직접 계산과 같다).
+ * (2026-12-01 중복 정리: `new Date(t + 9 * 3600 * 1000).toISOString()` 사본 20여 곳을 이것으로)
+ */
+export function kstIso(at: string | number | Date): string {
+  const ms = typeof at === "string" ? new Date(at).getTime() : typeof at === "number" ? at : at.getTime();
+  return new Date(ms + KST_OFFSET_MS).toISOString();
+}
+
+/** ISO 시각을 한국 날짜(YYYY-MM-DD)로. */
+export function kstDayOf(iso: string): string {
+  return kstIso(iso).slice(0, 10);
+}
+
+/** KST 기준 offsetDays 날의 0시를 UTC ISO 로. offsetDays=-1 이면 어제 0시(KST) */
+export function kstDayStartIso(nowMs: number, offsetDays = 0): string {
+  const kstMidnight = Math.floor((nowMs + KST_OFFSET_MS) / DAY_MS) * DAY_MS;
+  return new Date(kstMidnight - KST_OFFSET_MS + offsetDays * DAY_MS).toISOString();
+}

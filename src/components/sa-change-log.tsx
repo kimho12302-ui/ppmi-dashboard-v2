@@ -20,6 +20,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { useFetch } from "@/hooks/use-dashboard-data";
 import { saChangesUrl } from "@/lib/api-urls";
 import { formatCurrency, formatNumber, cn } from "@/lib/utils";
+import { kstDayOf } from "@/lib/date";
 
 interface Change {
   id: number; applied_at: string; keyword: string; device: string | null; action: string;
@@ -60,7 +61,7 @@ const VERDICT_TONE: Record<string, string> = {
 const per = (v: number, d: number) => (d > 0 ? v / d : 0);
 const won = (v: number) => formatCurrency(Math.round(v));
 // 조정일은 한국 시각 기준 날짜
-const kstDay = (iso: string) => new Date(new Date(iso).getTime() + 9 * 3600_000).toISOString().slice(0, 10);
+const kstDay = kstDayOf;
 const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
 const verdictTitle = (c: Change) =>
   [c.reviewed_at ? `판정 ${kstDay(c.reviewed_at)}` : "", c.review_note || "", c.review_doc ? `근거 문서: ${c.review_doc}` : ""]

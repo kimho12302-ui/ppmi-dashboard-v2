@@ -11,6 +11,7 @@ import { expandSales } from "@/lib/product-components";
 import { isPurchaseConversionMeasured, META_PURCHASE_UNTRACKED_BRANDS } from "@/lib/conversion-tracking";
 import { fetchSalesThrough, compareCut } from "@/lib/sales-through";
 import { md } from "@/lib/sales-through-label";
+import { BRAND_NAMES } from "@/lib/types";
 
 // Channel name mapping (English → Korean)
 const CHANNEL_LABELS: Record<string, string> = {
@@ -149,7 +150,7 @@ async function getImpl(request: NextRequest) {
       existing.convValue += Number(r.conversion_value);
       channelSpend.set(r.channel, existing);
     }
-    const brandKo: Record<string, string> = { nutty: "너티", ironpet: "아이언펫", saip: "사입", balancelab: "밸런스랩" };
+    const brandKo = BRAND_NAMES;
     for (const [channel, u] of Array.from(unmeasured.entries())) {
       if (u.spend <= 100000) continue;
       const who = Array.from(u.brands).map((b) => brandKo[b] || b).join("·");
@@ -189,7 +190,7 @@ async function getImpl(request: NextRequest) {
     }
     // 밸런스랩 형식-A 공구는 salesRows 에서 이미 빠져 헤드라인(totalRevenue)과 스코프가 같다.
 
-    const brandLabels: Record<string, string> = { nutty: "너티", ironpet: "아이언펫", saip: "사입", balancelab: "밸런스랩" };
+    const brandLabels = BRAND_NAMES;
     for (const [brand, d] of Array.from(brandSales.entries())) {
       const aov = d.orders > 0 ? d.revenue / d.orders : 0;
       const revShare = totalRevenue > 0 ? (d.revenue / totalRevenue) * 100 : 0;

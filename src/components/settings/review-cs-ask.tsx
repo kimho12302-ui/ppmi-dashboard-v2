@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
+import { kstIso } from "@/lib/date";
 
 // 「리뷰/CS」 탭 4구역 「바로 물어보기」 (2026-12-01). 공구 DM 「바로 고치기」와 같은 구조:
 // 서버는 API 키 없이 질문을 대기열(cs_asks)에 넣고, 회사 PC 일꾼(Claude 구독)이 답을 써서 채운다.
@@ -32,7 +33,7 @@ const KNOWLEDGE_PREVIEW = 4000;
 export function kstShort(iso: string | null | undefined): string {
   const t = Date.parse(iso ?? "");
   if (Number.isNaN(t)) return "-";
-  return new Date(t + 9 * 3600 * 1000).toISOString().slice(5, 16).replace("T", " ");
+  return kstIso(t).slice(5, 16).replace("T", " ");
 }
 
 function preview(json: unknown): string {

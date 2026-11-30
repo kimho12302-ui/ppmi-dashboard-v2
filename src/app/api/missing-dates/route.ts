@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { supabase } from "@/lib/supabase";
 import { INACTIVE_SOURCE_IDS } from "@/lib/data-sources";
 import { cachedGET } from "@/lib/api-cache";
+import { kstNow } from "@/lib/date";
 
 export const dynamic = "force-dynamic";
 
@@ -11,7 +12,7 @@ const LOOKBACK_DAYS = 30;
 
 async function getImpl() {
   try {
-    const now = new Date(Date.now() + 32400000); // KST
+    const now = kstNow(); // KST
     const days: string[] = [];
     for (let i = 0; i < LOOKBACK_DAYS; i++) {
       const d = new Date(now);

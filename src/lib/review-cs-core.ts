@@ -1,5 +1,6 @@
 // 「리뷰/CS」 탭의 규칙 (2026-12-01). DB 를 모르는 순수 모듈이라 node 시험(scripts/tests/review-cs.test.mjs)이
-// 그대로 부른다. `@/` 별칭과 확장자 없는 상대 경로를 import 하지 않는다(타입 제거만으로 도는 문법만 쓴다).
+// 그대로 부른다. `@/` 별칭은 import 하지 않는다(타입 제거만으로 도는 문법만 쓴다). 공용 도우미는 상대 경로(./date)로 부르고,
+// node 시험은 scripts/tests/ts-resolve.mjs 가 확장자 없는 경로를 .ts 로 찾아 준다.
 // 실제 DB 연결(관리자 키 클라이언트)은 src/lib/review-cs.ts 가 넘긴다.
 //
 // 정본 설계: 볼트 Work/PPMI/projects/CS-통합응대/대시보드-리뷰CS-설계.md
@@ -28,6 +29,7 @@
 //     보호 줄은 상품명·본문 같은 설명 칸만 갱신한다. status·draft·final·승인자·게시 시각·오류·updated_at·status_at·posting_at 은 그대로.
 //   시각 칸: status_at = 상태가 바뀐 시각(보관 기한 기준), posting_at = 맡은 시각(멈춤 판정), updated_at = 사람·PC 가 상태·답을 바꾼 시각
 //     (화면이 「다른 사람이 바꿈」을 알아보는 데 쓴다. ingest 의 설명 칸 갱신은 건드리지 않는다)
+import { kstDayStartIso } from "./date";
 
 export const CS_TABLE = "cs_inbox";
 export const REVIEW_TABLE = "review_inbox";
@@ -38,6 +40,10 @@ export type InboxTable = typeof CS_TABLE | typeof REVIEW_TABLE;
 export const SETUP_MESSAGE = "표 없음, SQL 실행 필요 (docs/sql/2026-12-01-review-cs.sql)";
 export const KEY_MISSING_MESSAGE = "관리자 키 없음 (Vercel 환경변수 SUPABASE_SERVICE_ROLE_KEY)";
 export const HUMAN_ONLY_MESSAGE = "화면 동작은 팀 로그인으로만 합니다(접근 키 단독 불가)";
+/** 원자료 보관 구글시트 「CS 문의·리뷰 이력」. 문의·톡톡·리뷰와 우리 답(답글)을 아침 회차가 매일 쌓는다.
+ *  주소는 여기 한 곳(탭의 「📄 문의·리뷰 이력 시트 열기」 링크와 가이드 src/lib/guides/screens/reviewcs.ts 가 같이 쓴다) */
+export const HISTORY_SHEET_URL = "https://docs.google.com/spreadsheets/d/1HwmC2nBBgeCVgelOnKLC39743Y5y805wzyzkRa22spA";
+export const HISTORY_SHEET_NAME = "CS 문의·리뷰 이력";
 
 export const CS_KINDS = ["유통기한", "배송", "교환반품", "성분급여", "기타"] as const;
 export const CS_STATUSES = ["new", "done", "skip"] as const;
@@ -95,7 +101,6 @@ export const ANSWER_MAX = 8000;
 const TEXT_MAX = 4000;
 const SHORT_MAX = 200;
 
-const KST_MS = 9 * 3600 * 1000;
 const DAY_MS = 24 * 3600 * 1000;
 
 // ── 작은 도구 ──
@@ -120,11 +125,8 @@ export function setupReason(error: DbError | undefined): string | null {
   return null;
 }
 
-/** KST 기준 offsetDays 날의 0시를 UTC ISO 로. offsetDays=-1 이면 어제 0시(KST) */
-export function kstDayStartIso(nowMs: number, offsetDays = 0): string {
-  const kstMidnight = Math.floor((nowMs + KST_MS) / DAY_MS) * DAY_MS;
-  return new Date(kstMidnight - KST_MS + offsetDays * DAY_MS).toISOString();
-}
+// KST 날짜 계산은 src/lib/date.ts 한 곳(2026-12-01). 예전 사본을 import 하던 쪽을 위해 다시 내보낸다
+export { kstDayStartIso };
 
 /** 보관 기한이 지난 기준 시각(이보다 오래된 줄을 지운다) */
 export function retentionCutoffs(nowMs: number): Record<keyof typeof RETENTION_DAYS, string> {
@@ -142,11 +144,23 @@ export function shouldRunRetention(lastRunMs: number | null, nowMs: number): boo
 
 const has = (list: readonly string[], v: unknown): boolean => typeof v === "string" && list.includes(v);
 
-/** 전화번호·이메일 꼴을 가린다(PC 가림의 방어선). 숫자만 긴 주문번호는 그대로 둔다(PC 가 이미 뺀다) */
+// 연락처 꼴. 볼트 settings/collectors/bin/cs_archive.py 의 _SEP·PHONE_RE·EMAIL_RE 와 같은 패턴이다(2026-12-01).
+// 시험 표는 둘이 같이 읽는 scripts/tests/fixtures/mask-cases.json. 바꾸면 양쪽을 같이 고친다.
+//   구분자: 공백·하이픈·유니코드 하이픈(U+2010~2015)·빼기(U+2212)·전각 하이픈(U+FF0D)·점·괄호가 여러 개 이어져도 된다
+//   앞자리: +82/82 국가번호, 010 등 휴대폰, 02·031 등 지역, 070·050x, 15xx·16xx·18xx 대표번호
+//   앞뒤에 숫자가 붙어 있으면 잡지 않는다(16자리 주문번호가 안 걸리게)
+const PHONE_SEP = String.raw`[\s\-\u2010-\u2015\u2212\uFF0D.()]*`;
+const PHONE_RE = new RegExp(
+  String.raw`(?<!\d)(?:\+?82${PHONE_SEP})?(?:0?1[016789]|0[2-6][0-9]?|070|050\d?|15\d\d|16\d\d|18\d\d)${PHONE_SEP}\d{3,4}${PHONE_SEP}\d{4}(?!\d)`,
+  "g",
+);
+const EMAIL_RE = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g;
+export const PHONE_MASK = "[전화번호]";
+export const EMAIL_MASK = "[이메일]";
+
+/** 전화번호·이메일 꼴을 가린다(PC 가림의 방어선, PC 와 같은 패턴·같은 자리표시). 이메일을 먼저 가린다(PC 순서) */
 export function maskContact(s: string): string {
-  return s
-    .replace(/\b0\d{1,2}[-. ]?\d{3,4}[-. ]?\d{4}\b/g, "***-****-****")
-    .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, "***@***");
+  return s.replace(EMAIL_RE, EMAIL_MASK).replace(PHONE_RE, PHONE_MASK);
 }
 
 /** 판매처 화면 주소: https 만(그대로 링크가 된다. javascript: 등 차단) */

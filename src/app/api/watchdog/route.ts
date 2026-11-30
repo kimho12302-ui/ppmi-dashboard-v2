@@ -3,6 +3,7 @@ export const dynamic = "force-dynamic";
 import { NextRequest, NextResponse } from "next/server";
 import { supabase } from "@/lib/supabase";
 import { getSourceStatuses } from "@/lib/data-sources";
+import { kstDate } from "@/lib/date";
 
 // 데이터 동기화 watchdog.
 // 오늘(KST) 수집 heartbeat가 없으면(=스케줄 누락) GitHub API로 daily-sync 워크플로를 재실행.
@@ -63,8 +64,8 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    const todayKST = new Date(Date.now() + 32400000).toISOString().slice(0, 10);
-    const yesterdayKST = new Date(Date.now() + 32400000 - 86400000).toISOString().slice(0, 10);
+    const todayKST = kstDate();
+    const yesterdayKST = kstDate(-1);
 
     // 수집 소스 heartbeat (행수 포함 — '돌았지만 0행' 실패를 잡기 위함)
     const { data: hb } = await supabase.from("sync_heartbeat").select("source,last_success,rows_written");
@@ -85,7 +86,7 @@ export async function GET(req: NextRequest) {
     // ★ heartbeat.rows_written는 naver_sa/google/cafe24에서 성공해도 0으로 오보고됨(신뢰 불가).
     //   → 실제 daily_ad_spend 데이터로 '어제분(T-1)' 신선도를 판정한다.
     //   매일 자동수집되고 행수가 안정적인 채널만 사용(google=무집행, gfa/coupang=수기 → 제외).
-    const lookbackStart = new Date(Date.now() + 32400000 - 8 * 86400000).toISOString().slice(0, 10);
+    const lookbackStart = kstDate(-8);
     const RELIABLE = ["naver_search", "naver_shopping", "meta"];
     const { data: adRows } = await supabase
       .from("daily_ad_spend")

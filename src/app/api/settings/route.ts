@@ -4,6 +4,7 @@ import { triggerSheetSync } from "@/lib/github-dispatch";
 import { cachedGET, revalidateAfter } from "@/lib/api-cache";
 import { fetchAll } from "@/lib/db";
 import { PNL_PRODUCTS, MANUAL_COST_KIND_MAX, isMissingTable } from "@/lib/bl-pnl";
+import { kstDate } from "@/lib/date";
 
 const PNL_PRODUCT_KEYS = new Set<string>(PNL_PRODUCTS.map((p) => p.key));
 
@@ -29,7 +30,7 @@ async function triggerSheetSyncFor(date: string): Promise<boolean | null> {
 
 function sheetSyncRange(date: string): [string, string] {
   const dMs = new Date(date + "T00:00:00Z").getTime();
-  const kstToday = new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10);
+  const kstToday = kstDate();
   const start = new Date(dMs - 7 * 86400000).toISOString().slice(0, 10);
   return [start, kstToday > date ? kstToday : date];
 }

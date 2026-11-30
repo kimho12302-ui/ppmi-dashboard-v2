@@ -10,6 +10,7 @@ import { cachedGET } from "@/lib/api-cache";
 import { fetchSalesThrough, compareCut } from "@/lib/sales-through";
 import { loadComponentRows } from "@/lib/product-components-server";
 import { buildComponentIndex, expandSales } from "@/lib/product-components";
+import { BRAND_NAMES } from "@/lib/types";
 
 const RAW_KEYS = ["sales", "ads", "products", "prevSales", "prevAds"] as const;
 type RawKey = (typeof RAW_KEYS)[number];
@@ -228,7 +229,7 @@ async function getImpl(req: NextRequest) {
 
     // ── Trend (일별) ──
     const trendMap = new Map<string, { revenue: number; adSpend: number; [k: string]: number }>();
-    const brandLabels: Record<string, string> = { nutty: "너티", ironpet: "아이언펫", saip: "사입", balancelab: "밸런스랩" };
+    const brandLabels = BRAND_NAMES;
     for (const r of adjSales) {
       const d = trendMap.get(r.date) || { revenue: 0, adSpend: 0 };
       d.revenue += Number(r.revenue);
@@ -296,7 +297,7 @@ async function getImpl(req: NextRequest) {
     // 펫 카드가 5,226만원 한 덩어리로만 보여 어느 브랜드가 얼마인지 안 보였다.
     // 매출·주문은 daily_sales(brandRevMap)를 쓴다 — 카드 합계와 같은 원장이라 합이 정확히 맞는다.
     // 아이언펫은 매출 0이어도 줄을 남긴다. 빠지면 "브랜드가 사라졌나"로 읽힌다(9월 실측 0원).
-    const PET_BRAND_LABELS: Record<string, string> = { nutty: "너티", ironpet: "아이언펫", saip: "사입" };
+    const PET_BRAND_LABELS = BRAND_NAMES; // 펫 브랜드 셋만 찾는다
     const petBrands = PET_BRANDS.map(b => ({
       brand: b,
       label: PET_BRAND_LABELS[b] || b,

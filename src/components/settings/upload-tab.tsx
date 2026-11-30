@@ -6,6 +6,8 @@ import { cn } from "@/lib/utils";
 import { SalesCoverage } from "@/components/sales-coverage";
 import { freshFetch } from "@/lib/fresh-fetch";
 import { SalesEntryCard } from "@/components/settings/sales-entry-card";
+import { kstDate } from "@/lib/date";
+import { BRAND_NAMES } from "@/lib/types";
 
 /* ── 배치 업로드 row 타입 ── */
 type BatchRow = { id: number; date: string; file: File | null; status: "pending" | "uploading" | "done" | "error"; result?: string };
@@ -20,7 +22,7 @@ function BatchUploadSection({
   onUpload: (date: string, file: File) => Promise<{ ok: boolean; message?: string; error?: string }>;
   onSuccess?: () => void;
 }) {
-  const today = new Date(Date.now() + 32400000).toISOString().slice(0, 10);
+  const today = kstDate();
   const makeRow = (date: string): BatchRow => ({ id: ++_batchRowId, date, file: null, status: "pending" });
 
   const [rows, setRows] = useState<BatchRow[]>([]);
@@ -121,7 +123,7 @@ function BatchUploadSection({
 
 /* ── 📤 엑셀 업로드 탭 ── */
 export function UploadTab() {
-  const today = new Date(Date.now() + 32400000).toISOString().slice(0, 10);
+  const today = kstDate();
   const [missingSales, setMissingSales] = useState<string[]>([]);
   const [missingCoupangFunnel, setMissingCoupangFunnel] = useState<string[]>([]);
   const [missingCoupangAds, setMissingCoupangAds] = useState<string[]>([]);
@@ -175,7 +177,7 @@ export function UploadTab() {
     if (data.ok) {
       const brands = data.brandSummary
         ? Object.entries(data.brandSummary as Record<string, { count: number }>).map(([b, info]) =>
-            `${({ nutty: "너티", ironpet: "아이언펫", saip: "사입", balancelab: "밸런스랩" } as Record<string,string>)[b] || b} ${info.count}건`
+            `${BRAND_NAMES[b] || b} ${info.count}건`
           ).join(", ")
         : "";
       let msg = `✅ ${data.parsed}건 파싱 | ${brands}`;

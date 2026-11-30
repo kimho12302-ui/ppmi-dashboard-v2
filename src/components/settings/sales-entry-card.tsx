@@ -5,6 +5,7 @@ import { cn } from "@/lib/utils";
 import { freshFetch } from "@/lib/fresh-fetch";
 import { SalesEntryReport } from "@/components/settings/sales-entry-report";
 import { MatchTablePanel, SaveOutcomeNote, UnmatchedFixList, useSalesMatch, type SaveOutcome } from "@/components/settings/sales-match-editor";
+import { kstIso } from "@/lib/date";
 
 // 「📤 엑셀 업로드」 탭의 「자동 판매입력」 칸 (2026-11-26).
 // 회사 PC 스크립트(볼트 sales_entry_push.py)가 날마다 보낸 판매입력을 날짜별로 보여 주고, 그날 엑셀을 내려받는다.
@@ -57,7 +58,7 @@ const dayLabel = (d: string) => `${d.slice(5)} (${WEEKDAY[new Date(`${d}T00:00:0
 function sentAt(it: Item): string {
   const t = Date.parse(it.generated_at ?? "");
   if (Number.isNaN(t)) return "-";
-  return new Date(t + 9 * 3600 * 1000).toISOString().slice(5, 16).replace("T", " ");
+  return kstIso(t).slice(5, 16).replace("T", " ");
 }
 
 const hasOriginal = (it: Item) => !!it.original_file_path;

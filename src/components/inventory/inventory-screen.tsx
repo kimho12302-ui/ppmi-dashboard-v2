@@ -8,7 +8,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import Link from "next/link";
 import { freshFetch } from "@/lib/fresh-fetch";
-import { kstDate } from "@/lib/date";
+import { kstDate, kstIso } from "@/lib/date";
 import {
   BRAND_LABEL, SPEED_WINDOWS, STATUS_LABEL, buildCards, addDays, buildBrandTabs, inBrandTab, ownSaipTabs,
   ABC_A_SHARE, ABC_B_SHARE, SCALE_LABEL, SCALE_POOL_LABEL, HOLD_QUIET_DAYS, filterByCard, toggleCardFilter,
@@ -229,7 +229,7 @@ function Freshness({ data, loading, onRefresh }: { data: Exclude<InventoryRespon
   const stale = !data.as_of || data.as_of < addDays(today, -1);
   // 날짜별 입고·출고는 보통 어제까지. 2일 넘게 밀리면 하루 출고가 옛 기간으로 계산된다
   const dailyStale = !data.daily_through || data.daily_through < addDays(today, -2);
-  const readAt = data.read_at ? new Date(Date.parse(data.read_at) + 9 * 3600_000).toISOString().replace("T", " ").slice(0, 16) : "-";
+  const readAt = data.read_at ? kstIso(data.read_at).replace("T", " ").slice(0, 16) : "-";
   return (
     <div data-tour="inventory-freshness" className="space-y-2">
       {!stale && dailyStale && (

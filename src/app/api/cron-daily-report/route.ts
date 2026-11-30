@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabase } from "@/lib/supabase";
+import { kstNow } from "@/lib/date";
+import { BRAND_NAMES } from "@/lib/types";
 
 const TELEGRAM_BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || "";
 const TELEGRAM_CHAT_ID = process.env.TELEGRAM_CHAT_ID || "";
@@ -64,7 +66,7 @@ export async function GET(req: NextRequest) {
 
   try {
     // KST 기준 어제 날짜 (UTC+9)
-    const nowKST = new Date(Date.now() + 9 * 60 * 60 * 1000);
+    const nowKST = kstNow();
     const yesterdayKST = new Date(nowKST);
     yesterdayKST.setUTCDate(yesterdayKST.getUTCDate() - 1);
     const yStr = yesterdayKST.toISOString().slice(0, 10);
@@ -83,7 +85,7 @@ export async function GET(req: NextRequest) {
 
     // 브랜드별
     const brandMap = new Map<string, { revenue: number; orders: number }>();
-    const brandLabels: Record<string, string> = { nutty: "너티", ironpet: "아이언펫", saip: "사입", balancelab: "밸런스랩" };
+    const brandLabels = BRAND_NAMES;
     for (const r of sales || []) {
       const e = brandMap.get(r.brand) || { revenue: 0, orders: 0 };
       e.revenue += Number(r.revenue); e.orders += Number(r.orders);

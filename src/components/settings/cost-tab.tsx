@@ -5,6 +5,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import { freshFetch } from "@/lib/fresh-fetch";
 import { API, StatusBadge } from "@/components/settings/shared";
+import { BRAND_NAMES } from "@/lib/types";
 
 /* ── 제품 원가 탭 ── */
 interface CostRow { product: string; brand: string; cost_price: number; manufacturing_cost: number; shipping_cost: number; category: string }
@@ -14,7 +15,7 @@ const BRAND_OPTIONS = [
   { key: "nutty", label: "너티" }, { key: "ironpet", label: "아이언펫" },
   { key: "saip", label: "사입" }, { key: "balancelab", label: "밸런스랩" },
 ];
-const BRAND_LABEL: Record<string, string> = { nutty: "너티", ironpet: "아이언펫", saip: "사입", balancelab: "밸런스랩" };
+const BRAND_LABEL = BRAND_NAMES;
 
 export function CostTab() {
   const [subtab, setSubtab] = useState<"product" | "shipping">("product");

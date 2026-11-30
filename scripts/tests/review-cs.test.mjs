@@ -2,12 +2,13 @@
 // 「리뷰/CS」 탭 규칙(src/lib/review-cs-core.ts)을 가짜 DB·합성 문의로 시험한다. 실제 고객 문의는 쓰지 않는다.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
   CS_TABLE, REVIEW_TABLE, ASK_TABLE, ASK_RATE_LIMIT, RETENTION_EVERY_MS,
   validateIngest, runIngest, validateAction, runAction, validateWork, runWork,
   retentionCutoffs, shouldRunRetention, kstDayStartIso, maskContact, isSafeSellerUrl, displayName,
   sortReviewQueue, isMissingTable, setupReason, postingStaleBefore, POSTING_STALE_MS, WRONG_KEY_MESSAGE, SETUP_MESSAGE,
-  runClaim, requireHuman, HUMAN_ONLY_MESSAGE,
+  runClaim, requireHuman, HUMAN_ONLY_MESSAGE, PHONE_MASK, EMAIL_MASK,
 } from "../../src/lib/review-cs-core.ts";
 import { teamToken, isTeamCookieValid } from "../../src/lib/team-auth.ts";
 
@@ -300,11 +301,28 @@ test("posting 에 멈춘 리뷰: 30분 기준 시각, PC 가 posted·failed 로 
   assert.equal(t[REVIEW_TABLE].get("smartstore:s2").status, "failed");
 });
 
-test("물어보기: 가린 뒤 1000자를 넘으면 거절(DB 검사 1000자와 맞춤)", () => {
-  const q = "가".repeat(989) + "01012345678"; // 1000자, 가리면 1002자
+test("물어보기: 1000자 꽉 찬 질문도 가린 뒤 1000자 안이라 받는다(자리표시가 원래 번호보다 짧다)", () => {
+  const q = "가".repeat(989) + "01012345678";
   assert.equal(q.length, 1000);
   const v = validateAction({ type: "ask", question: q });
-  assert.equal(v.ok, false);
+  assert.equal(v.ok, true);
+  assert.ok(v.value.question.length <= 1000);
+  assert.ok(v.value.question.endsWith(PHONE_MASK));
+});
+
+test("연락처 가림: 공용 시험 표(scripts/tests/fixtures/mask-cases.json, PC cs_archive.py 와 같은 표)", () => {
+  const { cases } = JSON.parse(readFileSync(new URL("./fixtures/mask-cases.json", import.meta.url), "utf8"));
+  assert.ok(cases.length >= 8);
+  for (const c of cases) {
+    const out = maskContact(c.text);
+    if (c.expect === "unchanged") {
+      assert.equal(out, c.text, c.text);
+    } else {
+      assert.notEqual(out, c.text, c.text);
+      assert.ok(out.includes(PHONE_MASK) || out.includes(EMAIL_MASK), c.text);
+      assert.equal(out.includes(c.secret), false, c.text);
+    }
+  }
 });
 
 test("ingest: 기존 줄 갱신은 묶어서 동시에 보내고 결과 수는 같다", async () => {

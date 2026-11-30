@@ -15,6 +15,7 @@
 //   고객정보가 든 원본 엑셀은 따로 서버에서 암호화해 Storage 에 둔다(src/lib/sales-entry-file-core.ts, 열쇠는 Vercel 환경변수에만).
 // ★ 매출 원장(product_sales·daily_sales)·통계 시트에는 쓰지 않는다. 보관·조회·다운로드만.
 import * as XLSX from "xlsx";
+import { kstIso } from "./date";
 
 export const RUNS_TABLE = "sales_entry_runs";
 export const LINES_TABLE = "sales_entry_lines";
@@ -161,7 +162,7 @@ export function kstStamp(v: string | null | undefined): string | null {
   if (!v) return null;
   const t = Date.parse(v);
   if (Number.isNaN(t)) return v;
-  return new Date(t + 9 * 3600 * 1000).toISOString().slice(0, 19).replace("T", " ");
+  return kstIso(t).slice(0, 19).replace("T", " ");
 }
 
 /** 보내는 쪽 generatedAt("2026-11-26T16:19:25", KST·오프셋 없음) → 오프셋 붙은 ISO. 못 읽으면 null */

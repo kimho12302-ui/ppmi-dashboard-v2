@@ -2,10 +2,9 @@
 
 import { useState, useEffect } from "react";
 import { Card, CardContent } from "@/components/ui/card";
+import { BRAND_NAMES } from "@/lib/types";
 
-const BRAND_LABEL: Record<string, string> = {
-  nutty: "너티", ironpet: "아이언펫", saip: "사입", balancelab: "밸런스랩",
-};
+const BRAND_LABEL = BRAND_NAMES;
 
 type CoverageState = "filled" | "zero" | "brand_missing" | "not_uploaded";
 interface Cell { date: string; revenue: number | null; state: CoverageState; uploaded: boolean }

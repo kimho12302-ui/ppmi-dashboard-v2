@@ -6,6 +6,7 @@
 //
 // ★ 이 파일은 다른 모듈을 import 하지 않는다. scripts/tests/*.test.mjs 가 node --test 로 바로 불러 시험한다
 //   (경로 별칭 @/ 를 쓰면 node 가 못 푼다). 형만 쓰는 문법(enum·매개변수 속성 금지)으로 쓴다.
+import { kstDayOf } from "./date";
 
 // ── 상수 ───────────────────────────────────────────────────────
 
@@ -32,10 +33,8 @@ export function addDays(day: string, n: number): string {
   return t.toISOString().slice(0, 10);
 }
 
-/** ISO 시각을 한국 날짜(YYYY-MM-DD)로. */
-export function kstDayOf(iso: string): string {
-  return new Date(new Date(iso).getTime() + 9 * 3600_000).toISOString().slice(0, 10);
-}
+/** ISO 시각을 한국 날짜(YYYY-MM-DD)로. 본체는 src/lib/date.ts(2026-12-01 중복 정리), 여기서 다시 내보낸다 */
+export { kstDayOf };
 
 // ── 수집 멈춤 ──────────────────────────────────────────────────
 

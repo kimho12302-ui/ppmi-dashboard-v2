@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { supabase } from "@/lib/supabase";
 import { fetchAll } from "@/lib/db";
 import { cachedGET } from "@/lib/api-cache";
+import { kstDayOf } from "@/lib/date";
 
 // 밸런스랩 검색광고 직접 조정 이력 + 조정 전·후 성과. 2026-10-13 신설.
 //
@@ -26,7 +27,7 @@ interface Change {
 }
 interface Perf { impressions: number; clicks: number; cost: number; conversions: number; days: number }
 
-const kstDate = (iso: string) => new Date(new Date(iso).getTime() + 9 * 3600_000).toISOString().slice(0, 10);
+const kstDate = kstDayOf;
 const addDays = (d: string, n: number) => {
   const t = new Date(d + "T00:00:00Z"); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10);
 };

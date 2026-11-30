@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { freshFetch } from "@/lib/fresh-fetch";
+import { kstDate } from "@/lib/date";
 
 import {
   useBoard,
@@ -33,7 +34,7 @@ interface Axis {
   adopted: { date: string; title: string; claim: string; url: string; krCoverage: string; channels: string[]; used?: { threads?: boolean; carousel?: boolean } }[];
 }
 
-const todayKst = () => new Date(Date.now() + 9 * 3_600_000).toISOString().slice(0, 10);
+const todayKst = () => kstDate();
 
 // 판정을 누가 언제 만드는지. 출처는 볼트 RUNBOOK-research-candidates.md 의 표다.
 // 공정이 바뀌면 여기도 같이 고쳐야 한다. 모르는 축은 말을 지어내지 않고 비워 둔다.

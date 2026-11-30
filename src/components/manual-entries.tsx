@@ -3,11 +3,12 @@
 import { Card, CardContent } from "@/components/ui/card";
 import { useFetch } from "@/hooks/use-dashboard-data";
 import { formatCurrency } from "@/lib/utils";
+import { BRAND_NAMES } from "@/lib/types";
 
 // 자동 수집 칸에 사람이 넣은 값(최근 30일). 규칙은 /api/manual-entries 주석.
 interface Item { kind: string; date: string; brand: string; channel: string; enteredAt: string | null; spend?: number }
 
-const BRAND: Record<string, string> = { all: "전체", nutty: "너티", ironpet: "아이언펫", saip: "사입", balancelab: "밸런스랩" };
+const BRAND: Record<string, string> = { all: "전체", ...BRAND_NAMES };
 
 export function ManualEntries() {
   const { data, loading } = useFetch<{ since: string; items: Item[]; error?: string }>("/api/manual-entries");

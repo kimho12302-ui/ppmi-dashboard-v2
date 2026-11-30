@@ -169,6 +169,17 @@ export const BRAND_LABELS: Record<string, string> = {
   balancelab: "밸런스랩",
 };
 
+/**
+ * 판매 브랜드 4개의 한글 이름(펫 묶음 pet 은 빼고, 이 순서). 화면·API 마다 있던 `{ nutty: "너티", … }` 사본을 이것으로 모았다(2026-12-01).
+ * 「전체」가 필요하면 `{ all: "전체", ...BRAND_NAMES }`.
+ */
+export const BRAND_NAMES: Record<string, string> = {
+  nutty: BRAND_LABELS.nutty,
+  ironpet: BRAND_LABELS.ironpet,
+  saip: BRAND_LABELS.saip,
+  balancelab: BRAND_LABELS.balancelab,
+};
+
 // 쿠팡은 판매처(coupang)와 광고(coupang_ads)가 같은 색이다.
 const COUPANG_COLOR = "#e11d48";
 

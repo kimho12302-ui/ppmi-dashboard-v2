@@ -5,6 +5,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { useFetch } from "@/hooks/use-dashboard-data";
 import { formatCurrency, formatNumber } from "@/lib/utils";
 import { SortTable, type SortCol } from "@/components/sort-table";
+import { BRAND_NAMES } from "@/lib/types";
 import {
   SHORT_PERIOD_DAYS, PL_MIN_CLICKS_OTHER, COUPANG_UNCOLLECTED,
   type NaverCandidate, type CoupangCandidate, type CoupangAdTypeSummary,
@@ -17,7 +18,7 @@ import {
 // 표는 자르지 않는다(스크롤 상자 안에 전부). 머리 숫자는 "실행 대상"(보류·등록·노출0 제외)이고
 // 기준 문서 4절 검산표의 "실행 대상" 칸과 같은 뜻이다. 보류·노출0 은 접어서 따로 보인다.
 
-const BRAND_LABEL: Record<string, string> = { nutty: "너티", saip: "사입", ironpet: "아이언펫", balancelab: "밸런스랩" };
+const BRAND_LABEL = BRAND_NAMES;
 const BRAND_ORDER = ["nutty", "saip", "ironpet", "balancelab"];
 const NO_PURCHASE_BASIS = "없음(네이버 미제공)";
 

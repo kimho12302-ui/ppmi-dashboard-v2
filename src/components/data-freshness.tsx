@@ -8,13 +8,14 @@
 // 다시 받기가 실패하면 "갱신 실패 · 직전 값 표시 중". 버튼은 서버 캐시를 건너뛰고 DB 에서 바로 읽는다.
 import { useState, useSyncExternalStore } from "react";
 import { getFreshnessServerSnapshot, getFreshnessSnapshot, refreshVisibleData, subscribeFreshness } from "@/hooks/use-dashboard-data";
+import { kstDate, kstIso } from "@/lib/date";
 
 function kstClock(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
   // 서버 시각(UTC ISO)을 KST 로. 오늘이 아니면 날짜도 붙인다.
-  const kst = new Date(d.getTime() + 9 * 3600 * 1000).toISOString();
-  const today = new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10);
+  const kst = kstIso(d);
+  const today = kstDate();
   const hm = kst.slice(11, 16);
   return kst.slice(0, 10) === today ? hm : `${kst.slice(5, 10)} ${hm}`;
 }
