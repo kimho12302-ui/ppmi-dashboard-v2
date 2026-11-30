@@ -345,33 +345,39 @@ async function testEventsTable() {
 
 // ── T14. 쿠팡 광고비 두 표 맞춤(같은 엑셀의 두 그레인) ─────────────────────────
 // 수집기 coupang-ads.mjs 가 같은 광고 보고서를 날짜 합계(daily_ad_spend coupang_ads)와 키워드 행(raw_coupang_keyword)으로
-// 나눠 넣는다. 원천 정본은 raw, 날짜 합계는 그 집계라 날짜별 합이 같아야 한다(2026-11-30 실측 29일 전부 일치).
-// 사람이 엑셀로 올리면 날짜 합계만 들어가 raw 가 빈다 → 경고. 합이 다르면 실패
+// 나눠 넣는다. 원천 정본은 raw, 날짜 합계는 그 집계라 날짜별 합이 같아야 한다(2026-11-30 실측 30일 전부 일치).
+// raw 합은 앱과 같은 규칙(날짜마다 가장 늦게 읽은 파일 하나)으로 내는 RPC coupang_campaign_daily 를 쓴다.
+// 사람이 엑셀로 올리면 날짜 합계만 들어가 raw 가 빈다 → 경고. raw 만 있고 합계가 없는 날도 경고. 합이 다르면 실패
 async function testCoupangAdSpendMatchesRaw() {
   console.log("\n[T14] 쿠팡 광고비: 날짜 합계 = 키워드 원천 합 (최근 30일)");
-  const sumBy = async (table, extra) => {
-    const out = new Map();
-    for (let from = 0; ; from += 1000) {
-      let q = supabase.from(table).select("date,spend").gte("date", MONTH_AGO).lt("date", TODAY).range(from, from + 999);
-      if (extra) q = extra(q);
-      const { data, error } = await q;
-      if (error) throw new Error(`${table}: ${error.message}`);
-      for (const r of data || []) out.set(r.date, (out.get(r.date) || 0) + Number(r.spend || 0));
-      if ((data || []).length < 1000) break;
-    }
-    return out;
-  };
-  const daily = await sumBy("daily_ad_spend", (q) => q.eq("channel", "coupang_ads"));
-  const raw = await sumBy("raw_coupang_keyword");
+  const daily = new Map();
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await supabase.from("daily_ad_spend").select("date,brand,spend")
+      .eq("channel", "coupang_ads").gte("date", MONTH_AGO).lt("date", TODAY)
+      .order("date").order("brand").range(from, from + 999);
+    if (error) throw new Error(`daily_ad_spend: ${error.message}`);
+    for (const r of data || []) daily.set(r.date, (daily.get(r.date) || 0) + Number(r.spend || 0));
+    if ((data || []).length < 1000) break;
+  }
+  const { data: camp, error: rpcErr } = await supabase.rpc("coupang_campaign_daily", { p_from: MONTH_AGO, p_to: YESTERDAY });
+  if (rpcErr) throw new Error(`coupang_campaign_daily: ${rpcErr.message}`);
+  const raw = new Map();
+  for (const r of camp || []) raw.set(r.date, (raw.get(r.date) || 0) + Number(r.spend || 0));
+
   const diff = [];
   const noRaw = [];
+  const noDaily = [...raw.keys()].filter((d) => !daily.has(d) && raw.get(d) > 0);
+  let compared = 0;
   for (const [d, v] of daily) {
     if (!raw.has(d)) { if (v > 0) noRaw.push(d); continue; }
+    compared += 1;
     if (Math.abs(v - raw.get(d)) > Math.max(1, v * 0.001)) diff.push(`${d} 합계 ${Math.round(v)} / 원천 ${Math.round(raw.get(d))}`);
   }
   if (diff.length) fail("두 표의 날짜별 광고비가 다름", diff.slice(0, 5).join(", "));
-  else ok("날짜별 광고비 일치", `${daily.size}일`);
+  else if (compared === 0) warn("비교한 날이 0일(한쪽 표가 비었거나 읽기 권한이 바뀜)", `합계 ${daily.size}일 · 원천 ${raw.size}일`);
+  else ok("날짜별 광고비 일치", `${compared}일 비교`);
   if (noRaw.length) warn("키워드 원천 없이 합계만 있는 날(사람 엑셀 업로드?)", noRaw.slice(0, 5).join(", "));
+  if (noDaily.length) warn("원천은 있는데 날짜 합계가 없는 날(합계 업로드 실패?)", noDaily.slice(0, 5).join(", "));
 }
 
 // ── 실행 ─────────────────────────────────────────────────────────────────────

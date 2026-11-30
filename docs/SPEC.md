@@ -1202,7 +1202,7 @@ ecom_checkouts INTEGER DEFAULT 0,      -- GA4 결제시작
 - `product_sales` — 변경 없음 (lineup unique 추가 완료)
 - `keyword_performance` — 변경 없음
 - `product_costs` — 변경 없음
-- `product_list` — 변경 없음
+- `product_list`: DB 에 없는 표(2026-12-01 확인, 코드 읽기 제거)
 - `misc_costs` — 변경 없음
 - `marketing_events` — 변경 없음
 - `monthly_targets` — `ad_spend_target NUMERIC` 컬럼 추가 (광고비 목표)
