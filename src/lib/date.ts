@@ -1,5 +1,8 @@
 // KST(UTC+9) 날짜 헬퍼.
 //
+// ★ 이 파일은 다른 모듈을 import 하지 않는다. scripts/lib/ig-shared.mjs(작업 스케줄러 공구 수집기·DM 워커)·integrity-test·
+//   verify-summary-rpc 가 plain node 로 직접 읽는다(2026-12-01). 지키는 시험: scripts/tests/date.test.mjs 맨 아래.
+//
 // 배경(2026-08 리뷰): `Date.now() + 32400000` 매직넘버가 16곳에 흩어져 있었고,
 // 일부(monthly-summary)는 아예 빠져 있어 Vercel(UTC) 런타임에서 KST 00:00~09:00 사이에
 // "오늘"이 전날로 계산됐다. 같은 시간대에 pacing 은 오늘을 포함해, 두 화면의
