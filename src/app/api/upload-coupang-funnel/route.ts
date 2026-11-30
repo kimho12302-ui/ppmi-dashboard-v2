@@ -5,22 +5,7 @@ import { supabase } from "@/lib/supabase";
 import * as XLSX from "xlsx";
 import { triggerSheetSync } from "@/lib/github-dispatch";
 import { revalidateAfter } from "@/lib/api-cache";
-
-function safeNum(val: unknown): number {
-  if (val === null || val === undefined || val === "") return 0;
-  const s = String(val).replace(/[,₩원\s%]/g, "");
-  if (s === "" || s === "-") return 0;
-  const n = Number(s);
-  return Number.isFinite(n) ? n : NaN;
-}
-
-function colIdx(headers: string[], names: string[]): number {
-  for (const n of names) {
-    const i = headers.indexOf(n);
-    if (i >= 0) return i;
-  }
-  return -1;
-}
+import { safeNum, findCol } from "@/lib/upload-cells";
 
 function parseRowDate(val: unknown, fallback: string): string {
   if (val instanceof Date) return val.toISOString().slice(0, 10);
@@ -61,11 +46,11 @@ async function postImpl(req: NextRequest) {
     }
 
     const headers = (rawData[0] as unknown[]).map(h => String(h ?? "").trim());
-    const dateCol    = colIdx(headers, ["날짜", "일자", "date", "Date"]);
-    const sessionCol = colIdx(headers, ["방문자", "방문수", "방문자수", "방문자 수", "유입자", "유입자수", "고객 방문수", "visitors", "sessions"]);
-    const impCol     = colIdx(headers, ["조회", "조회수", "노출", "노출수", "상품 노출수", "상품 조회수", "pageViews", "impressions"]);
-    const cartCol    = colIdx(headers, ["장바구니", "장바구니 추가", "장바구니수", "관심상품", "cartAdds", "cart_adds"]);
-    const orderCol   = colIdx(headers, ["주문", "주문수", "주문건수", "구매", "구매건수", "구매수", "purchases", "orders"]);
+    const dateCol    = findCol(headers, ["날짜", "일자", "date", "Date"]);
+    const sessionCol = findCol(headers, ["방문자", "방문수", "방문자수", "방문자 수", "유입자", "유입자수", "고객 방문수", "visitors", "sessions"]);
+    const impCol     = findCol(headers, ["조회", "조회수", "노출", "노출수", "상품 노출수", "상품 조회수", "pageViews", "impressions"]);
+    const cartCol    = findCol(headers, ["장바구니", "장바구니 추가", "장바구니수", "관심상품", "cartAdds", "cart_adds"]);
+    const orderCol   = findCol(headers, ["주문", "주문수", "주문건수", "구매", "구매건수", "구매수", "purchases", "orders"]);
 
     const matched = { date: dateCol, sessions: sessionCol, impressions: impCol, cart_adds: cartCol, purchases: orderCol };
     const matchedFieldCount = [sessionCol, impCol, cartCol, orderCol].filter(i => i >= 0).length;

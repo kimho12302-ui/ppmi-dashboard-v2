@@ -5,6 +5,7 @@ import { supabase } from "@/lib/supabase";
 import * as XLSX from "xlsx";
 import { triggerSheetSync } from "@/lib/github-dispatch";
 import { revalidateAfter } from "@/lib/api-cache";
+import { safeNum, findCol } from "@/lib/upload-cells";
 
 function parseDate(val: unknown): string {
   if (val === null || val === undefined) return "";
@@ -31,22 +32,6 @@ function parseDate(val: unknown): string {
     return `${y}-${m.padStart(2, "0")}-${d.padStart(2, "0")}`;
   }
   return "";
-}
-
-function safeNum(val: unknown): number {
-  if (val === null || val === undefined || val === "") return 0;
-  const s = String(val).replace(/[,₩원\s%]/g, "");
-  if (s === "" || s === "-") return 0;
-  const n = Number(s);
-  return Number.isFinite(n) ? n : NaN;
-}
-
-function findCol(headers: string[], names: string[]): number {
-  for (const name of names) {
-    const i = headers.indexOf(name);
-    if (i >= 0) return i;
-  }
-  return -1;
 }
 
 async function postImpl(req: NextRequest) {
