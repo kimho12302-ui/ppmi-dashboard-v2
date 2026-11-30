@@ -8,7 +8,7 @@ import {
   useBoard,
   BoardCard, BoardEmpty, BoardError, Masthead, Figure, FigureRow, FigureRule,
   AlertRow, AlertStrip, Flag, SectionHead, Columns, Footnote, MiniBar, ScrollList,
-  Stale, Snap,
+  Stale, Snap, MarkChips,
 } from "@/components/board-kit";
 
 // ---------- 자료조사 신선도 ----------
@@ -237,22 +237,7 @@ function UseMarks({ used }: { used?: { threads?: boolean; carousel?: boolean } }
     ["쓰", Boolean(used.threads), "쓰레드 후보로 씀"],
     ["인", Boolean(used.carousel), "인스타 캐러셀로 씀"],
   ];
-  return (
-    <span className="inline-flex shrink-0 items-center gap-[3px]" aria-label="채널 사용">
-      {marks.map(([ch, on, title]) => (
-        <span
-          key={ch}
-          title={`${title}: ${on ? "예" : "아직"}`}
-          className="grid h-[15px] w-[15px] place-items-center rounded-[3px] text-[9px] font-semibold leading-none"
-          style={on
-            ? { background: "var(--sig-ok)", color: "var(--background)" }
-            : { background: "var(--muted)", color: "var(--muted-foreground)", opacity: 0.55 }}
-        >
-          {ch}
-        </span>
-      ))}
-    </span>
-  );
+  return <MarkChips marks={marks} onWord="예" offWord="아직" className="inline-flex shrink-0 items-center gap-[3px]" label="채널 사용" />;
 }
 
 function VerdictButtons({ v, busy, onAct }: { v?: Verdict; busy: boolean; onAct: (a: "keep" | "drop") => void }) {

@@ -298,3 +298,28 @@ export function MonthRule({ label, count }: { label: string; count: number }) {
     </div>
   );
 }
+
+/**
+ * 채널 진행 글자 칸(켜짐 = 초록, 꺼짐 = 흐린 회색). 매거진 OSMU 네 칸·자료조사 사용 두 칸이 같은 칸을 쓴다(2026-12-01 중복 정리).
+ * marks: [글자, 켜짐, 제목]. 마우스를 올리면 「제목: onWord|offWord」. 감싸는 span 의 배치(className)는 칸마다 다르다.
+ */
+export function MarkChips({ marks, onWord, offWord, className, label }: {
+  marks: [string, boolean, string][]; onWord: string; offWord: string; className: string; label: string;
+}) {
+  return (
+    <span className={className} aria-label={label}>
+      {marks.map(([ch, on, title]) => (
+        <span
+          key={ch}
+          title={`${title}: ${on ? onWord : offWord}`}
+          className="grid h-[15px] w-[15px] place-items-center rounded-[3px] text-[9px] font-semibold leading-none"
+          style={on
+            ? { background: "var(--sig-ok)", color: "var(--background)" }
+            : { background: "var(--muted)", color: "var(--muted-foreground)", opacity: 0.55 }}
+        >
+          {ch}
+        </span>
+      ))}
+    </span>
+  );
+}

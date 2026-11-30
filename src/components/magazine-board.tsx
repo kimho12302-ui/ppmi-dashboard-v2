@@ -5,7 +5,7 @@ import {
   useBoard, kst, dayLabel, monthLabel, groupByMonth,
   BoardCard, BoardEmpty, BoardError, Masthead, Figure, FigureRow, FigureRule, SplitBar,
   AlertRow, AlertStrip, Flag, SectionHead, Columns, Footnote, EmptyNote, MiniBar, ScrollList, MonthRule,
-  Stale, Snap,
+  Stale, Snap, MarkChips,
 } from "@/components/board-kit";
 
 // ---------- 자사몰 매거진 (아이언펫·너티) ----------
@@ -65,22 +65,7 @@ function OsmuMarks({ c }: { c?: MagRow["channels"] }) {
     ["쓰", c.threads, "쓰레드 원고"],
     ["인", c.instagram, "인스타 카드"],
   ];
-  return (
-    <span className="hidden sm:flex shrink-0 items-center gap-[3px]" aria-label="채널 진행">
-      {marks.map(([ch, on, title]) => (
-        <span
-          key={ch}
-          title={`${title}: ${on ? "있음" : "없음"}`}
-          className="grid h-[15px] w-[15px] place-items-center rounded-[3px] text-[9px] font-semibold leading-none"
-          style={on
-            ? { background: "var(--sig-ok)", color: "var(--background)" }
-            : { background: "var(--muted)", color: "var(--muted-foreground)", opacity: 0.55 }}
-        >
-          {ch}
-        </span>
-      ))}
-    </span>
-  );
+  return <MarkChips marks={marks} onWord="있음" offWord="없음" className="hidden sm:flex shrink-0 items-center gap-[3px]" label="채널 진행" />;
 }
 
 export function MagazineBoard() {
