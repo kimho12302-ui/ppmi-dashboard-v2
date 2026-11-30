@@ -55,6 +55,8 @@ export const DEFAULT_THRESHOLDS: Record<"nutty" | "saip" | "default", Thresholds
 };
 
 export type InvBrand = "nutty" | "saip" | "ironpet" | "other";
+// 이름은 types.ts BRAND_NAMES 와 같다(재고에 없는 밸런스랩은 빼고 「기타」를 더함). 이 파일은 import 를 못 해(위 머리말) 사본으로 두고
+// scripts/tests/shared-constants.test.mjs 가 BRAND_NAMES 와 글자가 같은지 대조한다(2026-12-01 중복 정리).
 export const BRAND_LABEL: Record<InvBrand, string> = { nutty: "너티", saip: "사입", ironpet: "아이언펫", other: "기타" };
 
 export type InvStatus = "soldout" | "order" | "soon" | "restock" | "late" | "incoming" | "ok" | "over" | "nomove" | "excluded";
