@@ -4,6 +4,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { supabase } from "@/lib/supabase";
 import { getSourceStatuses } from "@/lib/data-sources";
 import { kstDate } from "@/lib/date";
+import { dispatchWorkflow } from "@/lib/github-dispatch";
 
 // 데이터 동기화 watchdog.
 // 오늘(KST) 수집 heartbeat가 없으면(=스케줄 누락) GitHub API로 daily-sync 워크플로를 재실행.
@@ -12,8 +13,6 @@ import { kstDate } from "@/lib/date";
 // 자동수집(광고비)과 별개로 수기 입력 지연도 감시한다. 수기 입력은 워크플로 재실행으로
 // 해결되지 않으므로 트리거 없이 텔레그램 알림만 보낸다.
 // (2026-07: 카페24·스마트스토어 퍼널이 21일 비었는데 알림이 0건이었음)
-
-const REPO = "kimho12302-ui/marketing-dashboard";
 
 // 수기 입력은 매일이 아니라 주/월 단위로 몰아서 넣는 운영 방식이다(2026-07-29 확인).
 // 따라서 "며칠 밀렸나"로 알리면 정상 리듬에도 계속 울린다.
@@ -39,16 +38,7 @@ async function sendTelegram(text: string) {
 async function triggerWorkflow(workflow: string, inputs?: Record<string, string>): Promise<number> {
   const token = process.env.GH_DISPATCH_TOKEN;
   if (!token) return 0;
-  const res = await fetch(`https://api.github.com/repos/${REPO}/actions/workflows/${workflow}/dispatches`, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${token}`,
-      Accept: "application/vnd.github+json",
-      "X-GitHub-Api-Version": "2022-11-28",
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({ ref: "master", ...(inputs ? { inputs } : {}) }),
-  });
+  const res = await dispatchWorkflow(token, workflow, inputs);
   return res.status; // 204 = 성공
 }
 
