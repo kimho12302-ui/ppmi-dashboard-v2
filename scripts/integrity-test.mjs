@@ -343,6 +343,37 @@ async function testEventsTable() {
   }
 }
 
+// ── T14. 쿠팡 광고비 두 표 맞춤(같은 엑셀의 두 그레인) ─────────────────────────
+// 수집기 coupang-ads.mjs 가 같은 광고 보고서를 날짜 합계(daily_ad_spend coupang_ads)와 키워드 행(raw_coupang_keyword)으로
+// 나눠 넣는다. 원천 정본은 raw, 날짜 합계는 그 집계라 날짜별 합이 같아야 한다(2026-11-30 실측 29일 전부 일치).
+// 사람이 엑셀로 올리면 날짜 합계만 들어가 raw 가 빈다 → 경고. 합이 다르면 실패
+async function testCoupangAdSpendMatchesRaw() {
+  console.log("\n[T14] 쿠팡 광고비: 날짜 합계 = 키워드 원천 합 (최근 30일)");
+  const sumBy = async (table, extra) => {
+    const out = new Map();
+    for (let from = 0; ; from += 1000) {
+      let q = supabase.from(table).select("date,spend").gte("date", MONTH_AGO).lt("date", TODAY).range(from, from + 999);
+      if (extra) q = extra(q);
+      const { data, error } = await q;
+      if (error) throw new Error(`${table}: ${error.message}`);
+      for (const r of data || []) out.set(r.date, (out.get(r.date) || 0) + Number(r.spend || 0));
+      if ((data || []).length < 1000) break;
+    }
+    return out;
+  };
+  const daily = await sumBy("daily_ad_spend", (q) => q.eq("channel", "coupang_ads"));
+  const raw = await sumBy("raw_coupang_keyword");
+  const diff = [];
+  const noRaw = [];
+  for (const [d, v] of daily) {
+    if (!raw.has(d)) { if (v > 0) noRaw.push(d); continue; }
+    if (Math.abs(v - raw.get(d)) > Math.max(1, v * 0.001)) diff.push(`${d} 합계 ${Math.round(v)} / 원천 ${Math.round(raw.get(d))}`);
+  }
+  if (diff.length) fail("두 표의 날짜별 광고비가 다름", diff.slice(0, 5).join(", "));
+  else ok("날짜별 광고비 일치", `${daily.size}일`);
+  if (noRaw.length) warn("키워드 원천 없이 합계만 있는 날(사람 엑셀 업로드?)", noRaw.slice(0, 5).join(", "));
+}
+
 // ── 실행 ─────────────────────────────────────────────────────────────────────
 console.log("=".repeat(60));
 console.log("  PPMI Dashboard v3 — 데이터 정합성 테스트");
@@ -363,6 +394,7 @@ try {
   await testRoasAnomalies();
   await testConfigTables();
   await testEventsTable();
+  await testCoupangAdSpendMatchesRaw();
 } catch (e) {
   console.error("\n❌ 테스트 실행 오류:", e.message);
   process.exit(1);

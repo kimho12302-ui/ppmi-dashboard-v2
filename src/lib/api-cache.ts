@@ -46,7 +46,7 @@ const DEPLOY_KEY = process.env.VERCEL_GIT_COMMIT_SHA ?? process.env.VERCEL_DEPLO
 /** 대시보드가 읽는 원천 표(= 태그). 새 표를 읽으면 여기에도 적는다. */
 export const DATA_TAGS = [
   "daily_sales", "product_sales", "daily_ad_spend", "daily_funnel", "keyword_performance",
-  "monthly_targets", "misc_costs", "shipping_costs", "product_costs", "product_list", "gonggu_targets",
+  "monthly_targets", "misc_costs", "shipping_costs", "product_costs", "gonggu_targets",
   "brand_config", "channel_config", "marketing_events",
   "content_board", "content_candidates", "content_performance", "ops_status", "utm_analytics",
   "naver_campaign_daily", "meta_ad_daily", "ad_product_performance", "sa_change_log",

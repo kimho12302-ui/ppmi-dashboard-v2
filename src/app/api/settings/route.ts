@@ -66,13 +66,9 @@ async function getImpl(req: NextRequest) {
     }
 
     if (type === "product_costs") {
-      const [costsRes, listRes] = await Promise.all([
-        supabase.from("product_costs").select("*").order("brand"),
-        supabase.from("product_list").select("*"),
-      ]);
+      const costsRes = await supabase.from("product_costs").select("*").order("brand");
       return NextResponse.json({
         productCosts: costsRes.data || [],
-        productList: listRes.data || [],
       });
     }
 
@@ -106,9 +102,8 @@ async function getImpl(req: NextRequest) {
     }
 
     // default: return everything
-    const [costsRes, listRes, miscRes, shipRes, salesProducts, brandRes, channelRes] = await Promise.all([
+    const [costsRes, miscRes, shipRes, salesProducts, brandRes, channelRes] = await Promise.all([
       supabase.from("product_costs").select("*").order("brand"),
-      supabase.from("product_list").select("*"),
       supabase.from("misc_costs").select("*").order("date", { ascending: false }).limit(50),
       supabase.from("shipping_costs").select("*").order("month", { ascending: false }),
       soldProducts(),
@@ -124,7 +119,6 @@ async function getImpl(req: NextRequest) {
     return NextResponse.json({
       costs,
       productCosts: costs,
-      productList: listRes.data || [],
       allProducts,
       missingProducts,
       manualCosts: [],
@@ -472,6 +466,6 @@ async function deleteImpl(req: NextRequest) {
 }
 
 // 5분 캐시·쓰기 후 무효화 (src/lib/api-cache.ts)
-export const GET = cachedGET(getImpl, ["daily_ad_spend", "daily_funnel", "daily_sales", "misc_costs", "product_costs", "product_list", "product_sales", "shipping_costs", "brand_config", "channel_config", "gonggu_targets"], ["part", "type"]);
-export const POST = revalidateAfter(postImpl, ["daily_ad_spend", "daily_funnel", "daily_sales", "misc_costs", "product_costs", "product_list", "product_sales", "shipping_costs", "brand_config", "channel_config", "gonggu_targets", "bl_pnl_manual_cost"]);
-export const DELETE = revalidateAfter(deleteImpl, ["daily_ad_spend", "daily_funnel", "daily_sales", "misc_costs", "product_costs", "product_list", "product_sales", "shipping_costs", "brand_config", "channel_config", "gonggu_targets"]);
+export const GET = cachedGET(getImpl, ["daily_ad_spend", "daily_funnel", "daily_sales", "misc_costs", "product_costs", "product_sales", "shipping_costs", "brand_config", "channel_config", "gonggu_targets"], ["part", "type"]);
+export const POST = revalidateAfter(postImpl, ["daily_ad_spend", "daily_funnel", "daily_sales", "misc_costs", "product_costs", "product_sales", "shipping_costs", "brand_config", "channel_config", "gonggu_targets", "bl_pnl_manual_cost"]);
+export const DELETE = revalidateAfter(deleteImpl, ["daily_ad_spend", "daily_funnel", "daily_sales", "misc_costs", "product_costs", "product_sales", "shipping_costs", "brand_config", "channel_config", "gonggu_targets"]);
