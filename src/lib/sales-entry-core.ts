@@ -15,7 +15,7 @@
 //   고객정보가 든 원본 엑셀은 따로 서버에서 암호화해 Storage 에 둔다(src/lib/sales-entry-file-core.ts, 열쇠는 Vercel 환경변수에만).
 // ★ 매출 원장(product_sales·daily_sales)·통계 시트에는 쓰지 않는다. 보관·조회·다운로드만.
 import * as XLSX from "xlsx";
-import { kstIso } from "./date";
+import { kstIso, isRealDate } from "./date";
 
 export const RUNS_TABLE = "sales_entry_runs";
 export const LINES_TABLE = "sales_entry_lines";
@@ -131,16 +131,11 @@ export interface Validated {
 }
 export type ValidateResult = { ok: true; value: Validated } | { ok: false; error: string; details?: string[] };
 
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 
-export function isRealDate(s: unknown): s is string {
-  if (typeof s !== "string" || !DATE_RE.test(s)) return false;
-  const [y, m, d] = s.split("-").map(Number);
-  const t = new Date(Date.UTC(y, m - 1, d));
-  return t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === d;
-}
+// 날짜 검사는 date.ts 한 곳(2026-12-01). route 들이 여기서 가져가므로 다시 내보낸다
+export { isRealDate };
 
 /** YYYY-MM-DD → YYMMDD (파일명. /api/upload-sales 가 파일명 6자리를 날짜로 읽는다) */
 export function salesEntryFileName(date: string): string {

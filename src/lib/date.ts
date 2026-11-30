@@ -55,3 +55,17 @@ export function kstMonthDayTime(iso: string | null | undefined, invalid = "-"): 
   if (Number.isNaN(t)) return invalid;
   return kstIso(t).slice(5, 16).replace("T", " ");
 }
+
+const YMD_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * 실제로 있는 날짜(YYYY-MM-DD)인지. 2026-02-31 은 거절. 연·월·일을 Date.UTC 로 만들어 그대로 돌아오는지 본다.
+ * (2026-12-01 중복 정리: sales-entry-core·sales-entry-file-core 의 같은 사본 두 벌을 이것으로.
+ *  inventory.ts·wekeep-ingest-core.ts 의 isRealDate 는 ISO 왕복식이라 0000~0099 년에서 답이 달라 따로 둔다)
+ */
+export function isRealDate(s: unknown): s is string {
+  if (typeof s !== "string" || !YMD_RE.test(s)) return false;
+  const [y, m, d] = s.split("-").map(Number);
+  const t = new Date(Date.UTC(y, m - 1, d));
+  return t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === d;
+}

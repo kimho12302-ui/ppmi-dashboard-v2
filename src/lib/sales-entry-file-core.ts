@@ -16,6 +16,7 @@
 //   (옛 원본이 새 데이터와 어긋난 채 조용히 내려가지 않게 하려는 것).
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import * as XLSX from "xlsx";
+import { isRealDate } from "./date";
 
 export const FILE_BUCKET = "sales-entry-files";
 export const FILE_SQL_PATH = "docs/sql/2026-11-26-sales-entry-files.sql";
@@ -31,7 +32,6 @@ export const REQUIRED_SHEET = "판매정리";
 export const BROKEN_MESSAGE = "원본 파일 손상 또는 열쇠 불일치";
 const HEADER_LEN = FILE_MAGIC.length + IV_LEN + TAG_LEN;
 const MIN_DATE = "2025-01-01";
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const BASE64_RE = /^[A-Za-z0-9+/]+={0,2}$/;
 
 /** 실행 행의 원본 칸 (docs/sql/2026-11-26-sales-entry-files.sql 의 alter table) */
@@ -42,12 +42,7 @@ export interface OriginalCols {
   original_uploaded_at?: string | null;
 }
 
-export function isRealDate(s: unknown): s is string {
-  if (typeof s !== "string" || !DATE_RE.test(s)) return false;
-  const [y, m, d] = s.split("-").map(Number);
-  const t = new Date(Date.UTC(y, m - 1, d));
-  return t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === d;
-}
+// isRealDate 는 date.ts 한 곳(2026-12-01 중복 정리)
 
 const yymmdd = (date: string) => `${date.slice(2, 4)}${date.slice(5, 7)}${date.slice(8, 10)}`;
 /** Storage 안 경로 */

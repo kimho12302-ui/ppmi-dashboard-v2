@@ -107,3 +107,21 @@ test("date.ts 는 resolve 보조 없이 plain node 로 읽힌다(크론 scripts/
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout.trim(), /^\d{4}-\d{2}-\d{2}$/);
 });
+
+test("isRealDate: sales-entry-core·sales-entry-file-core 의 예전 사본과 같다(2026-12-01 중복 정리)", async () => {
+  const { isRealDate } = await import("../../src/lib/date.ts");
+  const old = (s) => {
+    if (typeof s !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+    const [y, m, d] = s.split("-").map(Number);
+    const t = new Date(Date.UTC(y, m - 1, d));
+    return t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === d;
+  };
+  const cases = ["2026-02-28", "2026-02-29", "2028-02-29", "2026-02-31", "2026-13-01", "2026-00-10", "2026-12-31", "2026-2-1",
+    "20261201", "2026-12-01T00:00:00Z", "", null, undefined, 20261201, "0050-01-01", "0000-01-01", "9999-12-31"];
+  for (const c of cases) assert.equal(isRealDate(c), old(c), String(c));
+  // 재고·위킵 쪽 isRealDate(ISO 왕복식)는 0000~0099 년만 답이 다르다. 그래서 합치지 않았다(실제 날짜에선 같음)
+  const { isRealDate: invIsRealDate } = await import("../../src/lib/inventory.ts");
+  assert.equal(isRealDate("0050-01-01"), false);
+  assert.equal(invIsRealDate("0050-01-01"), true);
+  for (const c of cases.filter((x) => typeof x !== "string" || !/^00\d\d-/.test(x))) assert.equal(isRealDate(c), invIsRealDate(c), String(c));
+});
