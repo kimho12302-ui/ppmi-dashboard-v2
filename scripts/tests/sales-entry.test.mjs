@@ -137,6 +137,13 @@ test("줄 값: 뒤 칸 수량, 매출 = 공급가액 + 부가세, 미매칭 표�
   assert.equal(run.generated_at, "2026-11-26T16:19:25+09:00");
 });
 
+test("누락 수는 빠짐만 센다(클레임은 빼고)", () => {
+  const claimOnly = { PPMI_스마트스토어: { 빠짐: [], 클레임: ["3 합성 (배송완료) [클레임 반품요청]"], 취소반품: [], 남음: [], 통합검색: 3, 판매정리: 2 }, YS_스마트스토어: null };
+  assert.equal(validateSalesEntry(payload({ patch: { gaps: claimOnly } }), TODAY).value.run.gap_count, 0);
+  const both = { PPMI_스마트스토어: { ...claimOnly.PPMI_스마트스토어, 빠짐: ["1 합성 (발송대기)"] }, YS_스마트스토어: null };
+  assert.equal(validateSalesEntry(payload({ patch: { gaps: both } }), TODAY).value.run.gap_count, 1);
+});
+
 test("#N/A 금액 줄은 매출 null", () => {
   const p = payload({ rows: [row(1, { code: NA, naMoney: true })] });
   const { lines } = validateSalesEntry(p, TODAY).value;

@@ -27,6 +27,8 @@ interface Item {
   gap_count: number;
   problem_count: number;
   unmatched: Unmatched[] | null;
+  /** 스토어별 누락 검사. 카드는 「클레임」(반품·교환 진행 중이라 매출에서 뺀 주문)만 읽는다 */
+  gaps?: Record<string, { 클레임?: unknown } | null> | null;
   generated_at: string | null;
   updated_at?: string;
   /** 원본 엑셀(암호화 보관) 경로. 없으면(또는 SQL 전) 생성본 */
@@ -60,6 +62,23 @@ const hasOriginal = (it: Item) => !!it.original_file_path;
 const isStale = (it: Item) => hasOriginal(it) && it.original_stale === true;
 const STALE_NOTE = "원본 다시 만드는 중: 다음 아침 회차에 고친 코드로 다시 올라옵니다";
 const hasWarning = (it: Item) => it.unmatched_count > 0 || it.gap_count > 0 || it.problem_count > 0;
+/** 반품·교환(클레임) 주문 줄. 누락(빠짐)이 아니라 경고색은 안 쓰고 따로 보인다(원본 엑셀에는 누락 탭이 없어 여기서만 보인다) */
+function claimsOf(it: Item): string[] {
+  const out: string[] = [];
+  for (const g of Object.values(it.gaps ?? {})) {
+    const arr = g?.클레임;
+    if (Array.isArray(arr)) for (const c of arr) if (typeof c === "string") out.push(c);
+  }
+  return out;
+}
+function ClaimNote({ claims }: { claims: string[] }) {
+  if (!claims.length) return null;
+  return (
+    <div className="text-muted-foreground text-[11px]" title={claims.join("\n")}>
+      반품·교환 {claims.length}건 (매출 제외)
+    </div>
+  );
+}
 
 export function SalesEntryCard() {
   const [state, setState] = useState<ListState>({ kind: "loading" });
@@ -212,7 +231,10 @@ export function SalesEntryCard() {
                                   it.problem_count > 0 && `문제 ${it.problem_count}건`,
                                 ].filter(Boolean).join(" · ")}
                               </span>
+                              <ClaimNote claims={claimsOf(it)} />
                             </div>
+                          ) : claimsOf(it).length ? (
+                            <ClaimNote claims={claimsOf(it)} />
                           ) : (
                             <span className="text-muted-foreground">없음</span>
                           )}

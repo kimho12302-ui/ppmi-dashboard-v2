@@ -36,7 +36,7 @@ create table if not exists sales_entry_runs (
   revenue         numeric,                   -- 공급가액+부가세 합(배송비 제외)
   shipping        numeric     not null default 0,
   unmatched_count int         not null default 0, -- 미매칭 줄 수(unmatched 줄수 합)
-  gap_count       int         not null default 0, -- 누락(빠짐+클레임) 건수
+  gap_count       int         not null default 0, -- 누락(빠짐) 건수. 2026-11-30 부터 클레임은 안 셈(gaps jsonb 에 남음)
   problem_count   int         not null default 0,
   generated_at    timestamptz,               -- 보내는 쪽이 만든 시각(KST 로 해석해 저장)
   updated_at      timestamptz not null default now()

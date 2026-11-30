@@ -180,14 +180,15 @@ function validateCell(v: unknown): v is Cell {
   return typeof v === "boolean";
 }
 
+// 누락 = 「빠짐」(발주확인 목록에는 있는데 판매정리에 빠진 주문)만 센다. 「클레임」(반품·교환 진행 중이라 일부러
+// 매출에서 뺀 주문)은 빠진 게 아니어서 세지 않는다(2026-11-30 김호: 반품요청 1건이 「누락 1건」으로 떠 헷갈림).
+// 클레임은 「미매칭·누락」 탭에 그대로 남는다. 이 수가 0 보다 크면 회사 PC 회차가 그날을 다시 만든다(plan)
 function countGaps(gaps: Record<string, unknown>): number {
   let n = 0;
   for (const g of Object.values(gaps)) {
     if (!isObj(g)) continue;
-    for (const k of ["빠짐", "클레임"]) {
-      const arr = g[k];
-      if (Array.isArray(arr)) n += arr.length;
-    }
+    const arr = g["빠짐"];
+    if (Array.isArray(arr)) n += arr.length;
   }
   return n;
 }

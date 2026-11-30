@@ -24,9 +24,10 @@ export function saveSalesEntry(v: Validated): Promise<IngestResult> {
   return runSalesEntryIngest(db, v);
 }
 
-/** 목록 칸(무거운 jsonb 중 summary·gaps·problems 는 빼고 unmatched 만 둔다: 카드에서 상품명을 보여 준다) */
+/** 목록 칸(무거운 jsonb 중 summary·problems 는 뺀다. unmatched 는 상품명, gaps 는 반품·교환(클레임) 주문을 카드에 보여 준다.
+ *  gaps 는 회사 PC plan 도 읽는다: 클레임 있는 날은 철회될 수 있어 계속 다시 만든다, 2026-11-30) */
 const LIST_COLS =
-  "date,line_count,total,revenue,shipping,unmatched_count,gap_count,problem_count,unmatched,generated_at,updated_at";
+  "date,line_count,total,revenue,shipping,unmatched_count,gap_count,problem_count,unmatched,gaps,generated_at,updated_at";
 /** 원본 보관 칸(docs/sql/2026-11-26-sales-entry-files.sql). SQL 전이면 빼고 다시 읽는다 */
 const ORIGINAL_LIST_COLS = "original_file_path,original_file_size,original_uploaded_at";
 /** 「원본 다시 만들기」 표시(docs/sql/2026-11-26-sales-entry-stale.sql). 회사 PC 아침 회차가 이 칸이 true 인 날을 다시 만든다 */
@@ -39,7 +40,7 @@ const LIST_COL_TIERS = [
 ];
 export type SalesEntryListItem = Pick<
   SalesEntryRun,
-  "date" | "line_count" | "total" | "revenue" | "shipping" | "unmatched_count" | "gap_count" | "problem_count" | "unmatched" | "generated_at" | "updated_at"
+  "date" | "line_count" | "total" | "revenue" | "shipping" | "unmatched_count" | "gap_count" | "problem_count" | "unmatched" | "gaps" | "generated_at" | "updated_at"
   | "original_file_path" | "original_file_size" | "original_uploaded_at"
 > & { original_stale?: boolean };
 
