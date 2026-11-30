@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils";
 import { freshFetch } from "@/lib/fresh-fetch";
 import { SalesEntryReport } from "@/components/settings/sales-entry-report";
 import { MatchTablePanel, SaveOutcomeNote, UnmatchedFixList, useSalesMatch, type SaveOutcome } from "@/components/settings/sales-match-editor";
-import { kstIso } from "@/lib/date";
+import { kstMonthDayTime } from "@/lib/date";
 
 // 「📤 엑셀 업로드」 탭의 「자동 판매입력」 칸 (2026-11-26).
 // 회사 PC 스크립트(볼트 sales_entry_push.py)가 날마다 보낸 판매입력을 날짜별로 보여 주고, 그날 엑셀을 내려받는다.
@@ -52,14 +52,10 @@ const WEEKDAY = ["일", "월", "화", "수", "목", "금", "토"];
 const dayLabel = (d: string) => `${d.slice(5)} (${WEEKDAY[new Date(`${d}T00:00:00Z`).getUTCDay()]})`;
 
 /**
- * 보낸 시각 → KST "11-26 16:19". DB(timestamptz)는 UTC(+00:00)로 돌려주므로 문자열을 자르지 않고 시각으로 읽어 9시간 더한다.
- * (같은 규칙: src/lib/sales-entry-core.ts kstStamp. 그 모듈은 xlsx 를 끌고 와 화면에서 import 하지 않는다)
+ * 보낸 시각 → KST "11-26 16:19". 계산은 src/lib/date.ts kstMonthDayTime 한 곳(2026-12-01 중복 정리).
+ * (sales-entry-core.ts kstStamp 는 초까지 찍는 엑셀용이고 그 모듈은 xlsx 를 끌고 와 화면에서 import 하지 않는다)
  */
-function sentAt(it: Item): string {
-  const t = Date.parse(it.generated_at ?? "");
-  if (Number.isNaN(t)) return "-";
-  return kstIso(t).slice(5, 16).replace("T", " ");
-}
+const sentAt = (it: Item): string => kstMonthDayTime(it.generated_at);
 
 const hasOriginal = (it: Item) => !!it.original_file_path;
 const isStale = (it: Item) => hasOriginal(it) && it.original_stale === true;

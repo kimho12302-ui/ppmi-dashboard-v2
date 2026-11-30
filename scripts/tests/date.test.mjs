@@ -2,7 +2,7 @@
 // 예전 식은 그대로 옮겨 적은 것이다. 같은 입력·같은 「지금」에서 결과가 한 글자도 다르면 안 된다.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { KST_OFFSET_MS, kstDate, kstNow, kstIso, kstDayOf, kstDayStartIso } from "../../src/lib/date.ts";
+import { KST_OFFSET_MS, kstDate, kstNow, kstIso, kstDayOf, kstDayStartIso, kstMonthDayTime } from "../../src/lib/date.ts";
 
 // KST 자정 앞뒤·UTC 자정 앞뒤·월말·연말·윤일을 고른다
 const NOWS = [
@@ -75,4 +75,24 @@ test("kstDayStartIso: 리뷰/CS 의 예전 식(자체 KST_MS)과 같다", () => 
     return new Date(kstMidnight - KST_MS + offsetDays * DAY_MS).toISOString();
   };
   for (const now of NOWS) for (const off of [-1, 0, 1, -14]) assert.equal(kstDayStartIso(now, off), old(now, off));
+});
+
+test("kstMonthDayTime: review-cs-ask kstShort·sales-entry-card sentAt·sales-match-editor stamp 의 예전 식과 같다(2026-12-01 중복 정리)", () => {
+  // 예전 식 그대로(못 읽으면 앞 둘은 "-", stamp 는 "")
+  const oldKstShort = (iso) => {
+    const t = Date.parse(iso ?? "");
+    if (Number.isNaN(t)) return "-";
+    return new Date(t + 9 * 3600 * 1000).toISOString().slice(5, 16).replace("T", " ");
+  };
+  const oldStamp = (iso) => {
+    const t = Date.parse(iso ?? "");
+    return Number.isNaN(t) ? "" : new Date(t + 9 * 3600 * 1000).toISOString().slice(5, 16).replace("T", " ");
+  };
+  for (const iso of [...ISOS, null, undefined, "", "not a date", "2026-13-40T00:00:00Z"]) {
+    assert.equal(kstMonthDayTime(iso), oldKstShort(iso), String(iso));
+    assert.equal(kstMonthDayTime(iso, ""), oldStamp(iso), String(iso));
+  }
+  assert.equal(kstMonthDayTime("2026-12-01T00:15:00+00:00"), "12-01 09:15");
+  assert.equal(kstMonthDayTime(null), "-");
+  assert.equal(kstMonthDayTime(null, ""), "");
 });

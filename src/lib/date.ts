@@ -43,3 +43,15 @@ export function kstDayStartIso(nowMs: number, offsetDays = 0): string {
   const kstMidnight = Math.floor((nowMs + KST_OFFSET_MS) / DAY_MS) * DAY_MS;
   return new Date(kstMidnight - KST_OFFSET_MS + offsetDays * DAY_MS).toISOString();
 }
+
+/**
+ * 시각(DB timestamptz 문자열 등) → KST 「MM-DD HH:MM」(예: "12-01 09:15"). 못 읽는 값(null·빈 문자열·깨진 문자열)은 invalid.
+ * DB 는 UTC(+00:00)로 돌려주므로 문자열을 자르지 않고 시각으로 읽어 9시간 더한다.
+ * (2026-12-01 중복 정리: review-cs-ask kstShort·sales-entry-card sentAt·sales-match-editor stamp 세 벌을 이것으로.
+ *  sales-entry-core kstStamp 는 「YYYY-MM-DD HH:MM:SS」에 못 읽으면 원문을 돌려주는 다른 형식이라 따로 둔다)
+ */
+export function kstMonthDayTime(iso: string | null | undefined, invalid = "-"): string {
+  const t = Date.parse(iso ?? "");
+  if (Number.isNaN(t)) return invalid;
+  return kstIso(t).slice(5, 16).replace("T", " ");
+}

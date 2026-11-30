@@ -7,7 +7,7 @@ import {
   PRODUCT_LIST_URL, SOURCE_DASHBOARD, WAREHOUSE_CHANGE_HINT, isBlankWarehouse, normKey, suggestCodes, warehouseOptions,
 } from "@/lib/sales-match-core";
 import { ItemWarehousePanel } from "@/components/settings/sales-item-warehouse";
-import { kstIso } from "@/lib/date";
+import { kstMonthDayTime } from "@/lib/date";
 
 // 「자동 판매입력」 카드 안의 판매입력 매칭표 편집 (2026-11-26).
 //   미매칭 상품 줄마다 「코드 넣기」 → 통계 시트 「상품 목록」 코드 중에서 고르기 → 저장하면 보관된 #N/A 줄도 바로 고친다.
@@ -332,10 +332,8 @@ export function UnmatchedFixList({ entries, match, onSaved }: {
   );
 }
 
-const stamp = (iso: string | null) => {
-  const t = Date.parse(iso ?? "");
-  return Number.isNaN(t) ? "" : kstIso(t).slice(5, 16).replace("T", " ");
-};
+// 못 읽으면 빈 칸(다른 화면의 "-" 와 다르게 이 표는 비워 둔다)
+const stamp = (iso: string | null) => kstMonthDayTime(iso, "");
 
 /** 「매칭표 보기」 접기 영역 */
 export function MatchTablePanel({ match, onChanged }: { match: MatchState; onChanged: (o: SaveOutcome | null) => void }) {

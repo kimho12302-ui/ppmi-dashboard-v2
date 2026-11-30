@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
-import { kstIso } from "@/lib/date";
+import { kstMonthDayTime } from "@/lib/date";
 
 // 「리뷰/CS」 탭 4구역 「바로 물어보기」 (2026-12-01). 공구 DM 「바로 고치기」와 같은 구조:
 // 서버는 API 키 없이 질문을 대기열(cs_asks)에 넣고, 회사 PC 일꾼(Claude 구독)이 답을 써서 채운다.
@@ -29,12 +29,8 @@ const POLL_MS = 20_000;
 const ASK_MAX = 1000;
 const KNOWLEDGE_PREVIEW = 4000;
 
-/** DB 시각(UTC) → KST "12-01 09:15" */
-export function kstShort(iso: string | null | undefined): string {
-  const t = Date.parse(iso ?? "");
-  if (Number.isNaN(t)) return "-";
-  return kstIso(t).slice(5, 16).replace("T", " ");
-}
+/** DB 시각(UTC) → KST "12-01 09:15". 계산은 src/lib/date.ts kstMonthDayTime 한 곳(2026-12-01 중복 정리) */
+export const kstShort = (iso: string | null | undefined): string => kstMonthDayTime(iso);
 
 function preview(json: unknown): string {
   let s = "";
