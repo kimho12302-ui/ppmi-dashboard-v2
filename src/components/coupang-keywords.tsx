@@ -4,7 +4,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { KpiCard } from "@/components/ui/kpi-card";
 import { Card, CardContent } from "@/components/ui/card";
 import { useFetch } from "@/hooks/use-dashboard-data";
-import { formatCurrency, formatNumber, cn } from "@/lib/utils";
+import { formatCurrency, formatNumber } from "@/lib/utils";
+import { SortTable, type SortCol } from "@/components/sort-table";
 import { CoupangAddKeywordCard } from "@/components/add-keyword-candidates";
 import { shortRange, shorterRanges } from "@/lib/coupang-keyword-range";
 
@@ -32,7 +33,8 @@ const pct = (n: number) => `${n.toFixed(0)}%`;
 
 // 표 칸 정의. 값 함수가 있으면 정렬에 쓴다. 문자 칸은 가나다순.
 type Row = Sum & { name: string; sub?: string };
-interface Col { key: string; label: string; value: (r: Row) => number | string; render: (r: Row) => string; left?: boolean }
+// 정렬 표는 공용 sort-table.tsx 를 쓴다(2026-12-01 중복 정리). 빨간 칸은 ROAS 14일 칸의 danger 로 옮겼다.
+type Col = SortCol<Row>;
 const nameCol = (label: string): Col => ({ key: "name", label, value: (r) => r.name, render: (r) => r.name, left: true });
 const METRIC_COLS: Col[] = [
   { key: "impressions", label: "노출", value: (r) => r.impressions, render: (r) => formatNumber(r.impressions) },
@@ -43,7 +45,9 @@ const METRIC_COLS: Col[] = [
   { key: "orders_1d", label: "주문 1일", value: (r) => r.orders_1d, render: (r) => formatNumber(r.orders_1d) },
   { key: "orders_14d", label: "주문 14일", value: (r) => r.orders_14d, render: (r) => formatNumber(r.orders_14d) },
   { key: "conv_sales_14d", label: "전환매출 14일", value: (r) => r.conv_sales_14d, render: (r) => formatCurrency(r.conv_sales_14d) },
-  { key: "roas14", label: "ROAS 14일", value: (r) => roas(r.conv_sales_14d, r.spend), render: (r) => pct(roas(r.conv_sales_14d, r.spend)) },
+  { key: "roas14", label: "ROAS 14일", value: (r) => roas(r.conv_sales_14d, r.spend), render: (r) => pct(roas(r.conv_sales_14d, r.spend)),
+    // 광고비를 썼는데 14일 주문이 0 이면 빨간 글씨
+    danger: (r) => r.spend > 0 && r.orders_14d === 0 },
 ];
 
 // "돈만 쓰는 키워드" 기준. 14일 전환이 0 인데 이만큼 넘게 썼으면 올린다. 작은 금액까지 올리면 목록이 소음이 된다.
@@ -221,55 +225,6 @@ export function CoupangKeywordSection({ brand, from: pageFrom, to: pageTo }: { b
           </div>
         </>
       ) : null}
-    </div>
-  );
-}
-
-// 머리글을 누르면 내림차순, 한 번 더 누르면 오름차순. 행은 자르지 않고 전부 그린다(스크롤 상자 안).
-function SortTable({ rows, cols, initial, onRowClick, activeName, maxHeight }: {
-  rows: Row[]; cols: Col[]; initial: string;
-  onRowClick?: (r: Row) => void; activeName?: string | null; maxHeight?: number;
-}) {
-  const [sort, setSort] = useState<{ key: string; desc: boolean }>({ key: initial, desc: true });
-  const sorted = useMemo(() => {
-    const col = cols.find((c) => c.key === sort.key) || cols[0];
-    const dir = sort.desc ? -1 : 1;
-    return [...rows].sort((a, b) => {
-      const x = col.value(a), y = col.value(b);
-      const c = typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y), "ko");
-      return c * dir;
-    });
-  }, [rows, cols, sort]);
-  const clickHead = (key: string) => setSort((s) => (s.key === key ? { key, desc: !s.desc } : { key, desc: true }));
-
-  return (
-    <div className="overflow-auto rounded border" style={maxHeight ? { maxHeight } : undefined}>
-      <table className="w-full text-xs">
-        <thead className="sticky top-0 bg-card z-10">
-          <tr className="text-muted-foreground border-b">
-            {cols.map((c) => (
-              <th key={c.key} onClick={() => clickHead(c.key)}
-                className={cn("py-1.5 px-2 cursor-pointer select-none whitespace-nowrap hover:text-foreground", c.left ? "text-left" : "text-right")}
-                aria-sort={sort.key === c.key ? (sort.desc ? "descending" : "ascending") : "none"}>
-                {c.label}{sort.key === c.key ? (sort.desc ? " ▼" : " ▲") : ""}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {sorted.map((r) => (
-            <tr key={r.name} onClick={onRowClick ? () => onRowClick(r) : undefined}
-              className={cn("border-b last:border-0", onRowClick && "cursor-pointer hover:bg-muted/60", activeName === r.name && "bg-muted font-medium")}>
-              {cols.map((c) => (
-                <td key={c.key} className={cn("py-1.5 px-2", c.left ? "text-left" : "text-right whitespace-nowrap")}
-                  style={c.key === "roas14" && r.spend > 0 && r.orders_14d === 0 ? { color: "var(--sig-danger)" } : undefined}>
-                  {c.render(r)}
-                </td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
     </div>
   );
 }
