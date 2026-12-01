@@ -18,7 +18,7 @@ import { readJsonBody } from "@/lib/api-body";
 //                                        originalStale = 줄을 고친 날 중 원본 파일이 있어 「원본 다시 만들기」 표시를 켠 날
 //   POST   /api/sales-match/item      ← {code, warehouse} 품목코드별 출하창고 바꾸기(item/route.ts)
 //   DELETE /api/sales-match?key=…     ← 대시보드에서 넣은 줄만 지운다
-// 인증은 미들웨어(팀 로그인 쿠키 또는 x-ppmi-key). 통계 시트는 읽기만, 매출 원장은 안 건드린다.
+// 인증은 미들웨어(팀 로그인 쿠키 또는 x-ppmi-key). 이 경로는 통계 시트를 읽기만 하고(쓰기는 POST /api/sales-match/products 「새 품목 등록」만), 매출 원장은 안 건드린다.
 export const dynamic = "force-dynamic";
 
 const NO_STORE = { "cache-control": "no-store" };

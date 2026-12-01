@@ -137,6 +137,8 @@ function CodePicker({ matchKey, current, matches, items, onSaved, onCancel }: {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [registering, setRegistering] = useState(false);
+  /** 등록 폼이 닫힌 뒤에도 남길 안내(등록만 됨·이미 있는 코드) */
+  const [notice, setNotice] = useState<string | null>(null);
   const suggested = useMemo(() => suggestCodes(matchKey, matches), [matchKey, matches]);
 
   const list = useMemo(() => {
@@ -158,8 +160,9 @@ function CodePicker({ matchKey, current, matches, items, onSaved, onCancel }: {
   }, [picked, items]);
   const pick = (code: string) => { setPicked(code); setWarehouse(""); };
   /** 등록 폼에서 「이미 있는 코드」·「등록만 됨」일 때: 목록을 다시 읽고 그 코드를 골라 둔다(저장은 사람이 누른다) */
-  const pickFromRegister = (code: string, reload: boolean) => {
+  const pickFromRegister = (code: string, reload: boolean, message?: string) => {
     if (reload) { productCache = null; products.reload(); }
+    setNotice(message ?? null);
     setQ(code);
     pick(code);
     setRegistering(false);
@@ -234,8 +237,8 @@ function CodePicker({ matchKey, current, matches, items, onSaved, onCancel }: {
           {registering && (
             <ProductRegisterForm matchKey={matchKey} products={products.state.items} suggested={suggested} items={items}
               onSaved={(o) => { productCache = null; onSaved(o); }}
-              onPickExisting={(code) => pickFromRegister(code, false)}
-              onRegistered={(code) => pickFromRegister(code, true)}
+              onPickExisting={(code, fromServer) => pickFromRegister(code, !!fromServer, fromServer)}
+              onRegistered={(code, message) => pickFromRegister(code, true, message)}
               onCancel={() => setRegistering(false)} />
           )}
         </>
@@ -243,6 +246,7 @@ function CodePicker({ matchKey, current, matches, items, onSaved, onCancel }: {
       {picked && !registering && (
         <WarehouseField code={picked} current={currentWarehouse} options={options} value={warehouse} onChange={setWarehouse} />
       )}
+      {notice && <p className="text-[11px] rounded px-2 py-1" style={WARN}>{notice}</p>}
       {error && <p className="text-[11px] rounded px-2 py-1" style={DANGER}>저장 못 함: {error}</p>}
       {!registering && <div className="flex items-center gap-2 justify-end">
         <button type="button" onClick={onCancel} className="text-[11px] text-muted-foreground hover:underline">닫기</button>

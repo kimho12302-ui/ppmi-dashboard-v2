@@ -65,8 +65,8 @@ export function ProductRegisterForm({ matchKey, products, suggested, items, onSa
   suggested: string[];
   items: ItemRow[];
   onSaved: (o: SaveOutcome) => void;
-  onPickExisting: (code: string) => void;
-  onRegistered: (code: string) => void;
+  onPickExisting: (code: string, fromServer?: string) => void;
+  onRegistered: (code: string, message: string) => void;
   onCancel: () => void;
 }) {
   const [code, setCode] = useState("");
@@ -107,8 +107,9 @@ export function ProductRegisterForm({ matchKey, products, suggested, items, onSa
     });
     setSaving(false);
     if (r.kind === "saved") onSaved(r.outcome);
-    else if (r.kind === "exists") { setError(r.message); onPickExisting(r.code); }
-    else if (r.kind === "registeredOnly") { setError(r.message); onRegistered(r.code); }
+    // 서버가 알려 준 중복은 화면 목록이 낡은 것이라 목록을 다시 읽게 하고, 안내 문구는 폼이 닫혀도 위(CodePicker)에 남긴다
+    else if (r.kind === "exists") onPickExisting(r.code, r.message);
+    else if (r.kind === "registeredOnly") onRegistered(r.code, r.message);
     else setError(r.message);
   };
 
