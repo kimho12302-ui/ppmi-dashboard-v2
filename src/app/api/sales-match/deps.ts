@@ -2,10 +2,11 @@
 import { SHEET_HEADERS } from "@/lib/sales-entry-core";
 import {
   deleteMatchRow, existingKeys, getMatchRow, getWarehouse, insertIgnoringExisting, isSeeded, listItems, markOriginalStale,
-  patchDb, readProductList, upsertItem, upsertMatchRow,
+  patchDb, readProductList, readProductSheet, readProductSheetRow, upsertItem, upsertMatchRow, writeProductSheetRow,
   type Loaded,
 } from "@/lib/sales-match";
-import { ITEMS_TABLE, MATCH_TABLE, type DbError, type ItemSaveDeps, type SaveMatchDeps, type SeedDeps } from "@/lib/sales-match-core";
+import { ITEMS_TABLE, MATCH_TABLE, saveMatch, type DbError, type ItemSaveDeps, type SaveMatchDeps, type SeedDeps } from "@/lib/sales-match-core";
+import type { RegisterDeps } from "@/lib/sales-product-register";
 
 function flat<T>(r: Loaded<T>): { setupNeeded: boolean; error: DbError | null; data?: T } {
   if (r.setupNeeded) return { setupNeeded: true, error: null };
@@ -39,6 +40,16 @@ export const itemDeps: ItemSaveDeps = {
   listItems,
   upsertItem,
   readProductCodes: readProductList,
+};
+
+/** 「새 품목 등록」(POST /api/sales-match/products). 매칭 저장은 기존 saveMatch 그대로 */
+export const registerDeps: RegisterDeps = {
+  isSeeded: async () => flat(await isSeeded()),
+  readSheet: readProductSheet,
+  readRow: readProductSheetRow,
+  writeRow: writeProductSheetRow,
+  listItems,
+  saveMatch: (body) => saveMatch(saveDeps, body),
 };
 
 export { deleteMatchRow, getMatchRow };

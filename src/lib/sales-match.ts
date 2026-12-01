@@ -5,18 +5,21 @@
 //   POST /api/sales-match/seed       ← 볼트 sales_match.json 처음 옮기기(없는 것만)
 //   GET  /api/sales-match/products   → 통계 시트 「상품 목록」 코드(선택 상자)
 //   POST /api/sales-match/item       ← 「매칭표 보기」 품목코드별 출하창고 바꾸기
-// 통계 시트는 읽기만 한다(readonly 범위). product_sales·daily_sales 는 건드리지 않는다.
+//   POST /api/sales-match/products   ← 「새 품목 등록」: 「상품 목록」 맨 끝 다음 빈 줄에 A~E 한 줄 쓰기(src/lib/sales-product-register.ts)
+// 통계 시트는 「새 품목 등록」의 한 줄 쓰기(writeProductSheetRow)만 하고 나머지는 읽기만 한다. product_sales·daily_sales 는 건드리지 않는다.
 import { google } from "googleapis";
 import { supabase } from "@/lib/supabase";
 import { LINES_TABLE, RUNS_TABLE } from "@/lib/sales-entry-core";
 import {
-  ITEMS_TABLE, MATCH_TABLE, SOURCE_SEED, STATS_SHEET_ID, isMissingColumn, isMissingTable, parseProductList,
+  ITEMS_TABLE, MATCH_TABLE, PRODUCT_LIST_GID, SOURCE_SEED, STATS_SHEET_ID, isMissingColumn, isMissingTable, parseProductList,
   type DbError, type ItemCodeRow, type LineUpdate, type MatchPatchDb, type MatchRow, type PatchLine,
   type ProductListItem, type RunLite, type RunUpdate, type StaleMarkResult,
 } from "@/lib/sales-match-core";
+import { PRODUCT_LIST_LAST_ROW, type ProductSheet } from "@/lib/sales-product-register";
 
 /** /api/upload-sales 와 같은 범위(A 코드, B 카테고리, C 브랜드, D 라인업, E 상품명) */
-const PRODUCT_LIST_RANGE = "상품 목록!A3:E1000";
+const PRODUCT_LIST_TAB = "'상품 목록'";
+const PRODUCT_LIST_RANGE = `${PRODUCT_LIST_TAB}!A3:E${PRODUCT_LIST_LAST_ROW}`;
 const PAGE = 1000; // PostgREST 기본 최대 행
 
 export type Loaded<T> = { setupNeeded: true } | { setupNeeded: false; error: DbError } | { setupNeeded: false; error: null; data: T };
@@ -165,13 +168,54 @@ function parseServiceAccount(raw: string): object {
 
 /** 통계 시트 「상품 목록」 코드. 캐시 없이 매번 읽는다(방금 시트에 넣은 코드를 바로 고를 수 있게) */
 export async function readProductList(): Promise<ProductListItem[]> {
+  const sheets = sheetsClient(false);
+  const res = await sheets.spreadsheets.values.get({ spreadsheetId: STATS_SHEET_ID, range: PRODUCT_LIST_RANGE });
+  return parseProductList(res.data.values ?? []);
+}
+
+/** 시트 연결. 쓰기 범위는 「새 품목 등록」 쓰기에만 쓴다(읽기는 readonly) */
+function sheetsClient(write: boolean) {
   const saKey = process.env.GOOGLE_SA_KEY;
   if (!saKey) throw new Error("GOOGLE_SA_KEY 가 설정되지 않았습니다");
   const auth = new google.auth.GoogleAuth({
     credentials: parseServiceAccount(saKey),
-    scopes: ["https://www.googleapis.com/auth/spreadsheets.readonly"],
+    scopes: [write ? "https://www.googleapis.com/auth/spreadsheets" : "https://www.googleapis.com/auth/spreadsheets.readonly"],
   });
-  const sheets = google.sheets({ version: "v4", auth });
-  const res = await sheets.spreadsheets.values.get({ spreadsheetId: STATS_SHEET_ID, range: PRODUCT_LIST_RANGE });
-  return parseProductList(res.data.values ?? []);
+  return google.sheets({ version: "v4", auth });
+}
+
+const asStrings = (rows: unknown[][] | null | undefined): string[][] => (rows ?? []).map((r) => (r ?? []).map((c) => String(c ?? "")));
+
+/** 「상품 목록」 A1:G 전부 + 탭 행 수(새 줄 위치 계산용). 탭은 gid 로 찾는다 */
+export async function readProductSheet(): Promise<ProductSheet> {
+  const sheets = sheetsClient(false);
+  const [values, meta] = await Promise.all([
+    sheets.spreadsheets.values.get({ spreadsheetId: STATS_SHEET_ID, range: `${PRODUCT_LIST_TAB}!A1:G` }),
+    sheets.spreadsheets.get({ spreadsheetId: STATS_SHEET_ID, fields: "sheets(properties(sheetId,title,gridProperties(rowCount)))" }),
+  ]);
+  const tab = (meta.data.sheets ?? []).find((s) => s.properties?.sheetId === PRODUCT_LIST_GID);
+  const rowCount = tab?.properties?.gridProperties?.rowCount;
+  if (!tab || typeof rowCount !== "number") throw new Error(`「상품 목록」 탭(gid ${PRODUCT_LIST_GID})을 찾지 못했습니다`);
+  if (tab.properties?.title !== "상품 목록") throw new Error(`gid ${PRODUCT_LIST_GID} 탭 이름이 「${tab.properties?.title}」입니다. 「상품 목록」이 아니라 쓰지 않습니다`);
+  return { rows: asStrings(values.data.values as unknown[][]), gridRowCount: rowCount };
+}
+
+/** 「상품 목록」 한 행 A~G */
+export async function readProductSheetRow(row: number): Promise<string[]> {
+  const sheets = sheetsClient(false);
+  const res = await sheets.spreadsheets.values.get({ spreadsheetId: STATS_SHEET_ID, range: `${PRODUCT_LIST_TAB}!A${row}:G${row}` });
+  return asStrings(res.data.values as unknown[][])[0] ?? [];
+}
+
+/** 「상품 목록」 A{row}:E{row} 한 줄만 쓴다. RAW = 「=」로 시작해도 수식이 되지 않고 글자 그대로 */
+export async function writeProductSheetRow(row: number, values: readonly string[]): Promise<void> {
+  if (!Number.isInteger(row) || row < 4 || row > PRODUCT_LIST_LAST_ROW) throw new Error(`쓸 수 없는 행: ${row}`);
+  if (values.length !== 5) throw new Error(`A~E 다섯 칸이어야 합니다(${values.length}칸)`);
+  const sheets = sheetsClient(true);
+  await sheets.spreadsheets.values.update({
+    spreadsheetId: STATS_SHEET_ID,
+    range: `${PRODUCT_LIST_TAB}!A${row}:E${row}`,
+    valueInputOption: "RAW",
+    requestBody: { values: [[...values]] },
+  });
 }

@@ -507,7 +507,7 @@ export async function saveMatch(deps: SaveMatchDeps, body: unknown): Promise<Api
   }
   const product = products.find((p) => p.code === input.code);
   if (!product) {
-    return { status: 400, body: { ok: false, notInProductList: true, error: `상품 목록에 없는 코드: ${input.code}. 통계 시트 「상품 목록」 탭에 먼저 등록하세요` } };
+    return { status: 400, body: { ok: false, notInProductList: true, error: `상품 목록에 없는 코드: ${input.code}. 「코드 넣기」의 「새 품목 등록」으로 먼저 등록하세요` } };
   }
 
   // 창고 검사는 쓰기 전에(409 인데 매칭만 저장되는 반쪽 저장을 막는다)
@@ -592,7 +592,7 @@ export async function saveItemWarehouse(deps: ItemSaveDeps, body: unknown): Prom
     }
     const product = products.find((p) => p.code === code);
     if (!product) {
-      return { status: 400, body: { ok: false, notInProductList: true, error: `상품 목록에 없는 코드: ${code}. 통계 시트 「상품 목록」 탭에 먼저 등록하세요` } };
+      return { status: 400, body: { ok: false, notInProductList: true, error: `상품 목록에 없는 코드: ${code}. 「코드 넣기」의 「새 품목 등록」으로 먼저 등록하세요` } };
     }
     name = product.name || null;
   }

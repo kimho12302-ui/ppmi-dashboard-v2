@@ -4,16 +4,19 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { cn } from "@/lib/utils";
 import { freshFetch } from "@/lib/fresh-fetch";
 import {
-  PRODUCT_LIST_URL, SOURCE_DASHBOARD, WAREHOUSE_CHANGE_HINT, isBlankWarehouse, normKey, suggestCodes, warehouseOptions,
+  PRODUCT_LIST_URL, SOURCE_DASHBOARD, isBlankWarehouse, normKey, suggestCodes, warehouseOptions,
 } from "@/lib/sales-match-core";
 import { ItemWarehousePanel } from "@/components/settings/sales-item-warehouse";
+import { DANGER, OK, WARN, WarehouseField } from "@/components/settings/sales-match-ui";
+import { ProductRegisterForm } from "@/components/settings/sales-product-register-form";
 import { kstMonthDayTime } from "@/lib/date";
 
 // 「자동 판매입력」 카드 안의 판매입력 매칭표 편집 (2026-11-26).
 //   미매칭 상품 줄마다 「코드 넣기」 → 통계 시트 「상품 목록」 코드 중에서 고르기 → 저장하면 보관된 #N/A 줄도 바로 고친다.
+//   목록에 없는 새 상품은 「새 품목 등록」(sales-product-register-form.tsx): 시트 맨 끝에 한 줄 쓰고 같은 흐름으로 저장(2026-12-01).
 //   「매칭표 보기」 → 검색·코드 바꾸기·지우기(대시보드에서 넣은 줄만), 품목코드별 출하창고(sales-item-warehouse.tsx).
 //   고른 코드의 출하창고가 없으면 「코드 넣기」 안에서 창고를 고른다(있는 창고는 보기만, 바꾸기는 「매칭표 보기」에서).
-// API: GET/POST/DELETE /api/sales-match, GET /api/sales-match/products, POST /api/sales-match/item. 규칙 src/lib/sales-match-core.ts.
+// API: GET/POST/DELETE /api/sales-match, GET·POST /api/sales-match/products, POST /api/sales-match/item. 규칙 src/lib/sales-match-core.ts.
 
 export interface MatchItem { key: string; code: string; source: string; note: string | null; updatedAt: string | null }
 /** 출하창고 표 한 줄(GET /api/sales-match items) */
@@ -37,11 +40,10 @@ export interface SaveOutcome {
   warehouse?: string | null;
   /** 줄을 고친 날 중 원본이 있어 「원본 다시 만들기」 표시를 켠 날 */
   originalStale?: string[];
+  /** 「새 품목 등록」으로 통계 시트 「상품 목록」에 쓴 행(등록했을 때만) */
+  registeredRow?: number | null;
 }
 
-const WARN = { background: "var(--sig-warn-surface)", color: "var(--sig-warn)" };
-const DANGER = { background: "var(--sig-danger-surface)", color: "var(--sig-danger)" };
-const OK = { background: "var(--sig-ok-surface)", color: "var(--sig-ok)" };
 const SHOW_MAX = 40;
 const TABLE_PAGE = 50;
 
@@ -119,43 +121,6 @@ export function ProductListLink({ className }: { className?: string }) {
   );
 }
 
-/**
- * 고른 코드의 출하창고. 이미 있으면 보기만(바꾸기는 「매칭표 보기」에서, 실수 방지),
- * 없으면 고르기(출하창고 표에 실제로 쓰인 값만, 많이 쓰인 순. 직접 입력 없음).
- */
-function WarehouseField({ code, current, options, value, onChange }: {
-  code: string;
-  current: string | null;
-  options: string[];
-  value: string;
-  onChange: (v: string) => void;
-}) {
-  if (current) {
-    return (
-      <p className="text-[11px] text-muted-foreground">
-        출하창고 <span className="font-medium text-foreground">{current}</span> · {WAREHOUSE_CHANGE_HINT}
-      </p>
-    );
-  }
-  return (
-    <div className="rounded px-2 py-1.5 space-y-1" style={value ? OK : WARN}>
-      <label className="flex items-center gap-2 flex-wrap text-[11px] font-medium">
-        <span>{code} 출하창고</span>
-        <select value={value} onChange={(e) => onChange(e.target.value)} aria-label={`${code} 출하창고`}
-          className="text-xs px-1.5 py-0.5 rounded border border-border bg-background text-foreground focus:outline-none focus:ring-2 focus:ring-primary/40">
-          <option value="">고르기</option>
-          {options.map((w) => <option key={w} value={w}>{w}</option>)}
-        </select>
-      </label>
-      {!value && (
-        <p className="text-[11px]">
-          이 코드는 출하창고가 없습니다. 고르면 저장 때 같이 넣고 고친 줄에도 씁니다. 안 고르면 고친 줄의 출하창고가 비어 이카운트 올리기 전에 손봐야 합니다.
-        </p>
-      )}
-    </div>
-  );
-}
-
 /** 「상품 목록」 코드 검색 선택 + 저장. 추천 코드(머리표만 다른 기존 매칭)를 맨 위에 둔다 */
 function CodePicker({ matchKey, current, matches, items, onSaved, onCancel }: {
   matchKey: string;
@@ -171,6 +136,7 @@ function CodePicker({ matchKey, current, matches, items, onSaved, onCancel }: {
   const [warehouse, setWarehouse] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [registering, setRegistering] = useState(false);
   const suggested = useMemo(() => suggestCodes(matchKey, matches), [matchKey, matches]);
 
   const list = useMemo(() => {
@@ -191,6 +157,13 @@ function CodePicker({ matchKey, current, matches, items, onSaved, onCancel }: {
     return it && !isBlankWarehouse(it.warehouse) ? it.warehouse : null;
   }, [picked, items]);
   const pick = (code: string) => { setPicked(code); setWarehouse(""); };
+  /** 등록 폼에서 「이미 있는 코드」·「등록만 됨」일 때: 목록을 다시 읽고 그 코드를 골라 둔다(저장은 사람이 누른다) */
+  const pickFromRegister = (code: string, reload: boolean) => {
+    if (reload) { productCache = null; products.reload(); }
+    setQ(code);
+    pick(code);
+    setRegistering(false);
+  };
 
   const save = async () => {
     if (!picked || saving) return;
@@ -251,25 +224,33 @@ function CodePicker({ matchKey, current, matches, items, onSaved, onCancel }: {
               비슷한 상품이 쓰는 코드 {missingSuggest.join(", ")} 는 「상품 목록」에 없어 고를 수 없습니다.
             </p>
           )}
-          <p className="text-[11px] text-muted-foreground">
-            목록에 없는 새 코드는 통계 시트 「상품 목록」 탭(「상품 목록 열기」)에 먼저 등록한 뒤 「목록 다시 읽기」를 누르세요. 여기 없는 코드는 매출 업로드에서 「미등록 품목코드」로 막힙니다.
-          </p>
-          <p className="text-[11px] text-muted-foreground">
-            등록은 맨 아래 줄에 A 품목코드 · B 카테고리 · C 브랜드 · D 라인업 · E 상품명 순서로 넣습니다.
-          </p>
+          {!registering && (
+            <p className="text-[11px] text-muted-foreground">
+              맞는 코드가 목록에 없으면{" "}
+              <button type="button" onClick={() => { setRegistering(true); setPicked(null); }} className="text-primary font-medium hover:underline">새 품목 등록</button>
+              {" "}으로 코드·제품을 넣어 「상품 목록」에 등록하면서 바로 저장합니다. 「상품 목록」에 없는 코드는 매출 업로드에서 「미등록 품목코드」로 막힙니다.
+            </p>
+          )}
+          {registering && (
+            <ProductRegisterForm matchKey={matchKey} products={products.state.items} suggested={suggested} items={items}
+              onSaved={(o) => { productCache = null; onSaved(o); }}
+              onPickExisting={(code) => pickFromRegister(code, false)}
+              onRegistered={(code) => pickFromRegister(code, true)}
+              onCancel={() => setRegistering(false)} />
+          )}
         </>
       )}
-      {picked && (
+      {picked && !registering && (
         <WarehouseField code={picked} current={currentWarehouse} options={options} value={warehouse} onChange={setWarehouse} />
       )}
       {error && <p className="text-[11px] rounded px-2 py-1" style={DANGER}>저장 못 함: {error}</p>}
-      <div className="flex items-center gap-2 justify-end">
+      {!registering && <div className="flex items-center gap-2 justify-end">
         <button type="button" onClick={onCancel} className="text-[11px] text-muted-foreground hover:underline">닫기</button>
         <button type="button" onClick={save} disabled={!picked || saving}
           className="px-2.5 py-1 rounded text-xs font-medium bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed">
           {saving ? "저장 중..." : picked ? `${picked}${!currentWarehouse && warehouse ? ` · ${warehouse}` : ""} 로 저장` : "코드를 고르세요"}
         </button>
-      </div>
+      </div>}
     </div>
   );
 }
@@ -280,6 +261,7 @@ export function SaveOutcomeNote({ outcome, onClose }: { outcome: SaveOutcome; on
     <div className="text-xs rounded px-3 py-2 leading-relaxed" style={outcome.warnings.length ? WARN : OK} role="status">
       <div className="flex items-start justify-between gap-2">
         <p>
+          {outcome.registeredRow ? <>「상품 목록」 {outcome.registeredRow}행에 새 품목 등록. </> : null}
           <span className="font-medium">{outcome.code}</span> 저장{outcome.warehouse ? ` (출하창고 ${outcome.warehouse})` : ""}.{" "}
           {outcome.lines > 0 ? `보관된 판매입력 ${outcome.dates.length}일치 ${outcome.lines}줄 고침 (${outcome.dates.join(", ")})` : "고칠 보관 줄 없음"}
         </p>
