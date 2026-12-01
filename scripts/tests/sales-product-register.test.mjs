@@ -38,8 +38,10 @@ test("입력 검사: 제품 필수, 칸 줄바꿈은 공백, 창고는 열쇠와
   const v = validateRegisterInput({ ...base, lineup: "줄\r\n바꿈" });
   assert.equal(v.ok, true);
   assert.equal(v.value.lineup, "줄 바꿈");
-  assert.equal(validateRegisterInput({ code: "X1", name: "n", warehouse: "위킵" }).ok, false);
-  assert.equal(validateRegisterInput({ code: "X1", name: "n" }).value.key, null);
+  assert.equal(validateRegisterInput({ code: "X1", name: "n", brand: "b", category: "c", warehouse: "위킵" }).ok, false);
+  assert.equal(validateRegisterInput({ code: "X1", name: "n", brand: "b", category: "c" }).value.key, null);
+  assert.equal(validateRegisterInput({ ...base, brand: " " }).ok, false);
+  assert.equal(validateRegisterInput({ ...base, category: "" }).ok, false);
   assert.equal(validateRegisterInput({ ...base, dryRun: "yes" }).ok, false);
 });
 
@@ -131,8 +133,30 @@ test("등록 뒤 매칭 저장이 막히면 registered 를 남기고 목록에�
 
 test("열쇠 없이 등록만", async () => {
   const { deps, calls } = fakeDeps();
-  const r = await registerProduct(deps, { code: "NEW_1", name: "새 상품" });
+  const r = await registerProduct(deps, { code: "NEW_1", name: "새 상품", brand: "메디넥스", category: "밸런스랩" });
   assert.equal(r.status, 200);
+  assert.equal(calls.writes.length, 1);
+  assert.equal(calls.saves.length, 0);
+});
+
+test("시트에 없던 브랜드명은 확인 없으면 쓰지 않고, 확인하면 쓴다", async () => {
+  const a = fakeDeps();
+  const r1 = await registerProduct(a.deps, { ...base, brand: "새브랜드" });
+  assert.equal(r1.status, 409);
+  assert.equal(r1.body.newBrand, true);
+  assert.equal(a.calls.writes.length, 0);
+  const b = fakeDeps();
+  const r2 = await registerProduct(b.deps, { ...base, brand: "새브랜드", newBrandConfirmed: true });
+  assert.equal(r2.status, 200);
+  assert.equal(b.calls.writes.length, 1);
+});
+
+test("쓴 뒤 다시 읽은 값이 다르면(다른 사람이 같은 줄에 씀) 매칭표에 안 넣고 409", async () => {
+  let n = 0;
+  const { deps, calls } = fakeDeps({ rowContent: (row) => (row === 7 ? (n++ === 0 ? [] : ["OTHER", "x"]) : undefined) });
+  const r = await registerProduct(deps, base);
+  assert.equal(r.status, 409);
+  assert.equal(r.body.rowConflict, true);
   assert.equal(calls.writes.length, 1);
   assert.equal(calls.saves.length, 0);
 });

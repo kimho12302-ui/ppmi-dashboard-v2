@@ -2,13 +2,17 @@
 
 import { useMemo, useState } from "react";
 import { warehouseOptions } from "@/lib/sales-match-core";
-import { checkCode, cleanCode, nextGroupCode } from "@/lib/sales-product-register";
+import { NEW_BRAND_WARNING, checkCode, cleanCode, nextGroupCode } from "@/lib/sales-product-register";
 import { DANGER, WARN, WarehouseField } from "@/components/settings/sales-match-ui";
 import type { ItemRow, SaveOutcome } from "@/components/settings/sales-match-editor";
 
 // 「코드 넣기」 안 「새 품목 등록」(2026-12-01 김호 「대시보드에서 등록도 할 수 있으면 좋겠는데」).
 //   품목코드·카테고리·브랜드명·라인업·제품을 넣고 저장하면 통계 시트 「상품 목록」 맨 끝 다음 줄에 A~E 를 쓰고
 //   그 코드로 이 상품을 매칭표에 저장한다(POST /api/sales-match/products). 코드는 사람이 넣는다(추천은 칸 채우기만).
+
+/** 등록 폼 입력값. 「목록 다시 읽기」로 폼이 다시 그려져도 남게 CodePicker 가 쥔다 */
+export interface RegisterDraft { code: string; category: string; brand: string; lineup: string; name: string; warehouse: string; newBrandConfirmed: boolean }
+export const EMPTY_DRAFT: RegisterDraft = { code: "", category: "", brand: "", lineup: "", name: "", warehouse: "", newBrandConfirmed: false };
 
 interface ProductLite { code: string; name: string; brand: string; category?: string; lineup?: string }
 
@@ -59,8 +63,10 @@ function Field({ label, required, children }: { label: string; required?: boolea
  * products = 지금 읽은 「상품 목록」(중복 검사·추천·고르기 목록용), suggested = 비슷한 상품이 쓰는 코드(추천 씨앗).
  * onPickExisting: 이미 있는 코드면 목록에서 그 코드를 고르게 한다. onRegistered: 시트 등록만 되고 매칭이 막혔을 때.
  */
-export function ProductRegisterForm({ matchKey, products, suggested, items, onSaved, onPickExisting, onRegistered, onCancel }: {
+export function ProductRegisterForm({ matchKey, draft, onDraft, products, suggested, items, onSaved, onPickExisting, onRegistered, onCancel }: {
   matchKey: string;
+  draft: RegisterDraft;
+  onDraft: (next: RegisterDraft) => void;
   products: ProductLite[];
   suggested: string[];
   items: ItemRow[];
@@ -69,12 +75,10 @@ export function ProductRegisterForm({ matchKey, products, suggested, items, onSa
   onRegistered: (code: string, message: string) => void;
   onCancel: () => void;
 }) {
-  const [code, setCode] = useState("");
-  const [category, setCategory] = useState("");
-  const [brand, setBrand] = useState("");
-  const [lineup, setLineup] = useState("");
-  const [name, setName] = useState("");
-  const [warehouse, setWarehouse] = useState("");
+  const { code, category, brand, lineup, name, warehouse, newBrandConfirmed } = draft;
+  const set = (patch: Partial<RegisterDraft>) => onDraft({ ...draft, ...patch });
+  const setCode = (v: string) => set({ code: v });
+  const setWarehouse = (v: string) => set({ warehouse: v });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -95,7 +99,10 @@ export function ProductRegisterForm({ matchKey, products, suggested, items, onSa
     return null;
   }, [typed, suggested, codes]);
 
-  const canSave = !!codeCheck?.ok && !existing && name.trim() !== "" && !saving;
+  const brandTrim = brand.trim();
+  const isNewBrand = brandTrim !== "" && !brands.includes(brandTrim);
+  const filled = name.trim() !== "" && brandTrim !== "" && category.trim() !== "";
+  const canSave = !!codeCheck?.ok && !existing && filled && (!isNewBrand || newBrandConfirmed) && !saving;
 
   const save = async () => {
     if (!canSave) return;
@@ -104,6 +111,7 @@ export function ProductRegisterForm({ matchKey, products, suggested, items, onSa
     const r = await postRegister({
       key: matchKey, code: typed, category, brand, lineup, name,
       ...(warehouse ? { warehouse } : {}),
+      ...(isNewBrand && newBrandConfirmed ? { newBrandConfirmed: true } : {}),
     });
     setSaving(false);
     if (r.kind === "saved") onSaved(r.outcome);
@@ -125,21 +133,30 @@ export function ProductRegisterForm({ matchKey, products, suggested, items, onSa
             className={`${inputCls} num`} autoCapitalize="characters" spellCheck={false} />
         </Field>
         <Field label="제품" required>
-          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="예: 큐음식물 과민증 검사" aria-label="제품(상품명)" className={inputCls} />
+          <input value={name} onChange={(e) => set({ name: e.target.value })} placeholder="예: 큐음식물 과민증 검사" aria-label="제품(상품명)" className={inputCls} />
         </Field>
-        <Field label="카테고리">
-          <input value={category} onChange={(e) => setCategory(e.target.value)} list="sales-register-categories" aria-label="카테고리" className={inputCls} />
+        <Field label="카테고리" required>
+          <input value={category} onChange={(e) => set({ category: e.target.value })} list="sales-register-categories" aria-label="카테고리" className={inputCls} />
         </Field>
-        <Field label="브랜드명">
-          <input value={brand} onChange={(e) => setBrand(e.target.value)} list="sales-register-brands" aria-label="브랜드명" className={inputCls} />
+        <Field label="브랜드명" required>
+          <input value={brand} onChange={(e) => set({ brand: e.target.value, newBrandConfirmed: false })} list="sales-register-brands" aria-label="브랜드명" className={inputCls} />
         </Field>
         <Field label="라인업">
-          <input value={lineup} onChange={(e) => setLineup(e.target.value)} placeholder="공구면 공구 진행자 이름" aria-label="라인업" className={inputCls} />
+          <input value={lineup} onChange={(e) => set({ lineup: e.target.value })} placeholder="공구면 공구 진행자 이름" aria-label="라인업" className={inputCls} />
         </Field>
       </div>
       <datalist id="sales-register-categories">{categories.map((c) => <option key={c} value={c} />)}</datalist>
       <datalist id="sales-register-brands">{brands.map((b) => <option key={b} value={b} />)}</datalist>
 
+      {isNewBrand && (
+        <div className="text-[11px] rounded px-2 py-1 space-y-1" style={WARN}>
+          <p>{NEW_BRAND_WARNING}: <span className="font-medium">{brandTrim}</span>. 기존 브랜드면 자동완성 목록에서 고르세요.</p>
+          <label className="flex items-center gap-1.5 font-medium">
+            <input type="checkbox" checked={newBrandConfirmed} onChange={(e) => set({ newBrandConfirmed: e.target.checked })} />
+            새 브랜드명으로 등록합니다
+          </label>
+        </div>
+      )}
       {recommend && (
         <p className="text-[11px] text-muted-foreground">
           같은 계열 다음 번호: <span className="num font-medium text-foreground">{recommend}</span>{" "}
@@ -162,7 +179,7 @@ export function ProductRegisterForm({ matchKey, products, suggested, items, onSa
         <button type="button" onClick={onCancel} className="text-[11px] text-muted-foreground hover:underline">등록 닫기</button>
         <button type="button" onClick={save} disabled={!canSave}
           className="px-2.5 py-1 rounded text-xs font-medium bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed">
-          {saving ? "등록 중..." : codeCheck?.ok && !existing ? `${typed} 등록하고 저장` : "코드와 제품을 넣으세요"}
+          {saving ? "등록 중..." : codeCheck?.ok && !existing && filled ? (isNewBrand && !newBrandConfirmed ? "새 브랜드명 확인 필요" : `${typed} 등록하고 저장`) : "코드·카테고리·브랜드명·제품을 넣으세요"}
         </button>
       </div>
     </div>

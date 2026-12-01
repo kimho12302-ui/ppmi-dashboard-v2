@@ -32,7 +32,13 @@ export interface RegisterInput {
   note: string | null;
   warehouse: string | null;
   dryRun: boolean;
+  /** 시트에 없던 브랜드명을 쓴다고 사람이 따로 확인했는가 */
+  newBrandConfirmed: boolean;
 }
+
+/** 새 브랜드명일 때 화면·오류에 보이는 안내(매출 브랜드 분류에 영향) */
+export const NEW_BRAND_WARNING =
+  "새 브랜드명입니다. 매출 브랜드 분류(upload-sales detectBrand: YSIET 접두 또는 너티·아이언펫 외는 사입)에 영향을 줍니다";
 
 type Checked<T> = { ok: true; value: T } | { ok: false; error: string };
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -72,7 +78,10 @@ export function validateRegisterInput(body: unknown): Checked<RegisterInput> {
     fields[name] = r.value;
   }
   if (!fields.name) return { ok: false, error: "제품(상품명)이 비었습니다" };
+  if (!fields.brand) return { ok: false, error: "브랜드명이 비었습니다" };
+  if (!fields.category) return { ok: false, error: "카테고리가 비었습니다" };
   if (body.dryRun !== undefined && typeof body.dryRun !== "boolean") return { ok: false, error: "dryRun 은 true/false 여야 합니다" };
+  if (body.newBrandConfirmed !== undefined && typeof body.newBrandConfirmed !== "boolean") return { ok: false, error: "newBrandConfirmed 는 true/false 여야 합니다" };
 
   let key: string | null = null;
   let note: string | null = null;
@@ -89,7 +98,7 @@ export function validateRegisterInput(body: unknown): Checked<RegisterInput> {
   } else if (typeof body.warehouse === "string" && body.warehouse.trim() !== "") {
     return { ok: false, error: "출하창고는 매칭열쇠(key)와 함께만 넣습니다" };
   }
-  return { ok: true, value: { code: code.value, ...fields, key, note, warehouse, dryRun: body.dryRun === true } };
+  return { ok: true, value: { code: code.value, ...fields, key, note, warehouse, dryRun: body.dryRun === true, newBrandConfirmed: body.newBrandConfirmed === true } };
 }
 
 const isBlankRow = (row: readonly unknown[] | undefined): boolean => !(row ?? []).some((c) => String(c ?? "").trim() !== "");
@@ -159,6 +168,12 @@ function findExisting(products: readonly ProductListItem[], code: string): Produ
   return products.find((p) => p.code.toUpperCase() === up) ?? null;
 }
 
+/** 시트 「상품 목록」 C열에 이미 있는 브랜드명인가(앞뒤 공백만 무시, 글자 그대로) */
+export function isKnownBrand(products: readonly Pick<ProductListItem, "brand">[], brand: string): boolean {
+  const b = brand.trim();
+  return products.some((p) => p.brand.trim() === b);
+}
+
 /** 창고 검사(시트 쓰기 전). 매칭 저장(saveMatch)과 같은 규칙: 목록 밖 400, 이미 다른 창고면 409 */
 async function checkWarehouse(deps: RegisterDeps, code: string, warehouse: string): Promise<ApiResult | null> {
   const items = await deps.listItems();
@@ -191,12 +206,18 @@ export async function registerProduct(deps: RegisterDeps, body: unknown): Promis
   } catch (e) {
     return fail(502, `통계 시트 「상품 목록」을 못 읽어 등록하지 않았습니다: ${errText(e)}`);
   }
-  const existing = findExisting(parseProductList(sheet.rows.slice(2), 3), input.code);
+  const products = parseProductList(sheet.rows.slice(2), 3);
+  const existing = findExisting(products, input.code);
   if (existing) {
     return fail(409, `${existing.code} 는 「상품 목록」 ${existing.sheetRow}행에 이미 있습니다. 새로 등록하지 말고 목록에서 고르세요`, {
       alreadyExists: true,
       existing: { code: existing.code, name: existing.name, brand: existing.brand, category: existing.category, lineup: existing.lineup },
     });
+  }
+
+  // 시트에 없던 브랜드명은 따로 확인한 뒤에만(브랜드 분류가 사입으로 빠질 수 있다)
+  if (!isKnownBrand(products, input.brand) && !input.newBrandConfirmed) {
+    return fail(409, `${NEW_BRAND_WARNING}: ${input.brand}. 맞으면 「새 브랜드명으로 등록」을 확인하고 다시 저장하세요`, { newBrand: true, brand: input.brand });
   }
 
   if (input.key && input.warehouse) {
@@ -222,11 +243,13 @@ export async function registerProduct(deps: RegisterDeps, body: unknown): Promis
   }
   const registered = { row, values };
 
-  // 쓴 줄이 그대로인지(쓰기 성공 뒤라 실패해도 등록은 된 것으로 알린다)
+  // 쓴 줄이 그대로인지. 다르면 다른 사람이 같은 줄에 쓴 것이라 매칭표에 넣지 않는다
   const warnings: string[] = [];
   try {
     const back = await deps.readRow(row);
-    if (values.some((val, i) => String(back[i] ?? "").trim() !== val)) warnings.push(`${row}행을 다시 읽어 보니 쓴 값과 다릅니다. 시트를 직접 확인하세요`);
+    if (values.some((val, i) => String(back[i] ?? "").trim() !== val)) {
+      return fail(409, `「상품 목록」 ${row}행을 다시 읽어 보니 쓴 값과 다릅니다(다른 사람이 같은 줄에 썼을 수 있음). 매칭표에는 넣지 않았습니다. 시트 ${row}행을 직접 확인하세요`, { rowConflict: true, row });
+    }
   } catch (e) {
     warnings.push(`${row}행 다시 읽기 실패(등록은 됐을 수 있습니다): ${errText(e)}`);
   }

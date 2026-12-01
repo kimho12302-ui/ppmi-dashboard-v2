@@ -8,7 +8,8 @@ import {
 } from "@/lib/sales-match-core";
 import { ItemWarehousePanel } from "@/components/settings/sales-item-warehouse";
 import { DANGER, OK, WARN, WarehouseField } from "@/components/settings/sales-match-ui";
-import { ProductRegisterForm } from "@/components/settings/sales-product-register-form";
+import { cleanCode } from "@/lib/sales-product-register";
+import { EMPTY_DRAFT, ProductRegisterForm, type RegisterDraft } from "@/components/settings/sales-product-register-form";
 import { kstMonthDayTime } from "@/lib/date";
 
 // 「자동 판매입력」 카드 안의 판매입력 매칭표 편집 (2026-11-26).
@@ -139,6 +140,7 @@ function CodePicker({ matchKey, current, matches, items, onSaved, onCancel }: {
   const [registering, setRegistering] = useState(false);
   /** 등록 폼이 닫힌 뒤에도 남길 안내(등록만 됨·이미 있는 코드) */
   const [notice, setNotice] = useState<string | null>(null);
+  const [draft, setDraft] = useState<RegisterDraft>(EMPTY_DRAFT);
   const suggested = useMemo(() => suggestCodes(matchKey, matches), [matchKey, matches]);
 
   const list = useMemo(() => {
@@ -158,13 +160,16 @@ function CodePicker({ matchKey, current, matches, items, onSaved, onCancel }: {
     const it = picked ? items.find((i) => i.code === picked) : undefined;
     return it && !isBlankWarehouse(it.warehouse) ? it.warehouse : null;
   }, [picked, items]);
-  const pick = (code: string) => { setPicked(code); setWarehouse(""); };
+  const pick = (code: string, keepWarehouse = "") => { setPicked(code); setWarehouse(keepWarehouse); };
+  /** 사람이 목록에서 다른 코드를 고르면 등록 안내는 지운다 */
+  const pickByHand = (code: string) => { setNotice(null); pick(code); };
   /** 등록 폼에서 「이미 있는 코드」·「등록만 됨」일 때: 목록을 다시 읽고 그 코드를 골라 둔다(저장은 사람이 누른다) */
   const pickFromRegister = (code: string, reload: boolean, message?: string) => {
     if (reload) { productCache = null; products.reload(); }
     setNotice(message ?? null);
     setQ(code);
-    pick(code);
+    // 등록 폼에서 고른 출하창고는 같은 코드면 이어 쓴다
+    pick(code, code === cleanCode(draft.code) ? draft.warehouse : "");
     setRegistering(false);
   };
 
@@ -203,7 +208,7 @@ function CodePicker({ matchKey, current, matches, items, onSaved, onCancel }: {
               const sel = picked === p.code;
               return (
                 <li key={p.code} role="option" aria-selected={sel}>
-                  <button type="button" onClick={() => pick(p.code)}
+                  <button type="button" onClick={() => pickByHand(p.code)}
                     className={cn("w-full text-left px-2 py-1 text-[11px] flex items-baseline gap-2 hover:bg-muted/60 focus:outline-none focus-visible:bg-muted",
                       sel && "bg-primary/10")}>
                     <span className="num font-medium shrink-0">{p.code}</span>
@@ -230,12 +235,12 @@ function CodePicker({ matchKey, current, matches, items, onSaved, onCancel }: {
           {!registering && (
             <p className="text-[11px] text-muted-foreground">
               맞는 코드가 목록에 없으면{" "}
-              <button type="button" onClick={() => { setRegistering(true); setPicked(null); }} className="text-primary font-medium hover:underline">새 품목 등록</button>
+              <button type="button" onClick={() => { setRegistering(true); setPicked(null); setNotice(null); }} className="text-primary font-medium hover:underline">새 품목 등록</button>
               {" "}으로 코드·제품을 넣어 「상품 목록」에 등록하면서 바로 저장합니다. 「상품 목록」에 없는 코드는 매출 업로드에서 「미등록 품목코드」로 막힙니다.
             </p>
           )}
           {registering && (
-            <ProductRegisterForm matchKey={matchKey} products={products.state.items} suggested={suggested} items={items}
+            <ProductRegisterForm matchKey={matchKey} draft={draft} onDraft={setDraft} products={products.state.items} suggested={suggested} items={items}
               onSaved={(o) => { productCache = null; onSaved(o); }}
               onPickExisting={(code, fromServer) => pickFromRegister(code, !!fromServer, fromServer)}
               onRegistered={(code, message) => pickFromRegister(code, true, message)}
