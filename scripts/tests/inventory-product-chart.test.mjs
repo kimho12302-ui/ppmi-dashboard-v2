@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  buildProductChart, forecastSpan, orderDailyRate, runsOf, stockKind, stockoutInfo, unsellableOf, MIN_STOCK_DAYS, RATE_DAYS, RATE_DAYS_WIDE,
+  buildProductChart, forecastSpan, orderDailyRate, runsOf, stockKind, stockoutInfo, unsellableOf, wekeepSideStock, MIN_STOCK_DAYS, RATE_DAYS, RATE_DAYS_WIDE,
 } from "../../src/lib/inventory-product-chart.ts";
 import { fillDailySeries, RUNWAY_AXIS_DAYS } from "../../src/lib/inventory.ts";
 
@@ -103,12 +103,12 @@ test("발주서 기준 상수: 56일 · 120일 · 10일", () => {
 test("하루 판매: 최근 56일 중 재고 있던 날만 평균(재고 0 이고 출고 0 인 날은 뺌)", () => {
   // 1~20일 전: 재고 10, 출고 2 · 21~56일 전: 재고 0, 출고 0(품절 기간) · 57일 넘게: 재고 50 출고 9(56일에 이미 10일 넘어 안 봄)
   const s = days(TODAY, 180, (i) => (i <= 20 ? { start: 10, shipout: 2 } : i <= 56 ? { start: 0, shipout: 0 } : { start: 50, shipout: 9 }));
-  assert.deepEqual(orderDailyRate(s, TODAY, 0), { rate: 2, days: 20, window: 56 });
+  assert.deepEqual(orderDailyRate(s, TODAY, 0), { rate: 2, days: 20, window: 56, total: 40 });
 });
 
 test("하루 판매: 시작 재고 0 이어도 그날 출고가 있으면 센다(같은 날 입고 후 출고)", () => {
   const s = days(TODAY, 180, (i) => (i <= 12 ? { start: 0, shipout: 3 } : { start: 0, shipout: 0 }));
-  assert.deepEqual(orderDailyRate(s, TODAY, 0), { rate: 3, days: 12, window: 56 });
+  assert.deepEqual(orderDailyRate(s, TODAY, 0), { rate: 3, days: 12, window: 56, total: 36 });
 });
 
 test("하루 판매: 56일 안에 재고 있던 날 10일 미만이면 120일로 넓힘", () => {
@@ -122,7 +122,7 @@ test("하루 판매: 56일 안에 재고 있던 날 10일 미만이면 120일로
 
 test("하루 판매: 120일에도 10일 미만이면 판단 불가, 121일 전 기록은 안 본다", () => {
   const s = days(TODAY, 180, (i) => (i <= 9 || i === 121 ? { start: 5, shipout: 1 } : { start: 0, shipout: 0 }));
-  assert.deepEqual(orderDailyRate(s, TODAY, 0), { rate: null, days: 0, window: null });
+  assert.deepEqual(orderDailyRate(s, TODAY, 0), { rate: null, days: 0, window: null, total: 0 });
   // 오늘(0일 전) 기록은 세지 않는다
   const t = [...days(TODAY, 180, () => ({ start: 0, shipout: 0 })), { date: TODAY, start: 9, shipout: 9 }];
   assert.equal(orderDailyRate(t, TODAY, 0).rate, null);
@@ -131,8 +131,8 @@ test("하루 판매: 120일에도 10일 미만이면 판단 불가, 121일 전 �
 test("하루 판매: 불량만 남은 상품은 못 파는 양을 날마다 빼서 재고 없던 날로 본다(11-30 검수 사례)", () => {
   // 1~40일 전 시작 재고 1(불량 1개), 출고 0 · 41~56일 전 재고 6 출고 1
   const s = days(TODAY, 180, (i) => (i <= 40 ? { start: 1, shipout: 0 } : i <= 56 ? { start: 6, shipout: 1 } : { start: 0, shipout: 0 }));
-  assert.deepEqual(orderDailyRate(s, TODAY, 0), { rate: 16 / 56, days: 56, window: 56 }); // 빼지 않으면 느린 상품처럼 보임
-  assert.deepEqual(orderDailyRate(s, TODAY, 1), { rate: 1, days: 16, window: 56 });
+  assert.deepEqual(orderDailyRate(s, TODAY, 0), { rate: 16 / 56, days: 56, window: 56, total: 16 }); // 빼지 않으면 느린 상품처럼 보임
+  assert.deepEqual(orderDailyRate(s, TODAY, 1), { rate: 1, days: 16, window: 56, total: 16 });
   assert.equal(unsellableOf({ total_stock: 1, available: 0, faulty: 1, reserve: 0 }), 1);
   assert.equal(unsellableOf({ total_stock: 13, available: 10, faulty: 0, reserve: 1 }), 3); // 총재고 − 가용 쪽이 크면 그쪽
   assert.equal(unsellableOf({ total_stock: 10, available: 10, faulty: 2, reserve: 1 }), 3); // 하자 + 유보 쪽이 크면 그쪽
@@ -145,17 +145,55 @@ test("못 파는 양: 너티는 총재고에 쿠팡 재고가 섞여 하자 + �
   assert.equal(unsellableOf({ ...gum, brand: "saip" }), 379); // 사입은 발주서 식 그대로
   // 위킵 시작 재고 300 인 날: 379 를 빼면 재고 없던 날로 빠지지만 10 을 빼면 센다
   const s = days(TODAY, 180, (i) => (i <= 30 ? { start: 300, shipout: 0 } : i <= 56 ? { start: 900, shipout: 10 } : { start: 0, shipout: 0 }));
-  assert.deepEqual(orderDailyRate(s, TODAY, unsellableOf(gum)), { rate: 260 / 56, days: 56, window: 56 });
-  assert.deepEqual(orderDailyRate(s, TODAY, unsellableOf({ ...gum, brand: "saip" })), { rate: 10, days: 26, window: 56 });
+  assert.deepEqual(orderDailyRate(s, TODAY, unsellableOf(gum)), { rate: 260 / 56, days: 56, window: 56, total: 260 });
+  assert.deepEqual(orderDailyRate(s, TODAY, unsellableOf({ ...gum, brand: "saip" })), { rate: 10, days: 26, window: 56, total: 260 });
 });
 
-test("예상 소진: 위킵 가용 ÷ 발주서 하루 판매, 날짜는 오늘 + 남은 날 내림", () => {
-  const r = { rate: 6.25, days: 20, window: 56 };
-  assert.deepEqual(stockoutInfo(53, r, TODAY), { kind: "date", date: "2026-12-10", stock: 53, perDay: 6.25, runway: 8.48, days: 20, window: 56 });
-  assert.deepEqual(stockoutInfo(3, { rate: 5, days: 12, window: 56 }, TODAY).date, TODAY); // 하루 안에 바닥 → 오늘
-  assert.deepEqual(stockoutInfo(0, r, TODAY), { kind: "empty" });
-  assert.deepEqual(stockoutInfo(9, { rate: null, days: 0, window: null }, TODAY), { kind: "unknown" });
-  assert.deepEqual(stockoutInfo(9, { rate: 0, days: 30, window: 56 }, TODAY), { kind: "nosale", days: 30 });
+// 표 행(computeInventory)이 가진 값만 읽는다. 새 계산 없음
+const speed = (o = {}) => ({ from: "2026-10-07", to: "2026-12-01", days: 21, total: 177, perDay: 177 / 21, window: 56, unknown: false, unsellable: 0, series_total: 400, ...o });
+const base = {
+  status: "order", total_stock: 53, available: 53, transit: null, internal: null, coupang: null, coupang_rg: null, coupang_per_day: null,
+  coupang_speed_basis: null, speed: speed(), runway: 53 / (177 / 21), runway_wekeep: 53 / (177 / 21), runway_coupang: null, stockout_date: "2026-12-08",
+};
+
+test("예상 소진: 위킵 쪽이면 위킵 쪽 재고 ÷ 표의 하루 출고(재고 있던 날 평균), 날짜는 표 소진 칸", () => {
+  const s1 = stockoutInfo(base, 28);
+  assert.equal(s1.kind, "date");
+  assert.equal(s1.side, "wekeep");
+  assert.equal(s1.date, "2026-12-08");
+  assert.equal(s1.stock, 53);
+  assert.equal(s1.perDay, 177 / 21);
+  assert.equal(s1.days, 21);
+  assert.equal(s1.window, 56);
+  assert.equal(s1.other, null);
+  assert.equal(stockoutInfo({ ...base, transit: 4, internal: 3 }, 28).stock, 60); // 가용 + 이동 + 내부(판정과 같은 합)
+  assert.equal(wekeepSideStock({ available: 10, transit: 3, internal: null }), 13);
+});
+
+test("예상 소진: 쿠팡 쪽이 짧으면 쿠팡 판매 가능 ÷ 쿠팡 하루 판매(판정과 같은 쪽), 위킵 쪽 사정은 따로", () => {
+  const r = {
+    ...base, total_stock: 1204, available: 825, coupang: 379, coupang_rg: { orderable_active: 379 }, coupang_per_day: 24.2,
+    coupang_speed_basis: "wing30", runway_wekeep: 27.4, runway_coupang: 15.66, runway: 15.66, stockout_date: "2026-12-17",
+  };
+  const s1 = stockoutInfo(r, 28);
+  assert.equal(s1.side, "coupang");
+  assert.equal(s1.stock, 379);
+  assert.equal(s1.perDay, 24.2);
+  assert.equal(s1.basis, "로켓그로스 30일 판매 ÷ 30");
+  assert.equal(s1.date, "2026-12-17");
+  assert.deepEqual(s1.other, { side: "wekeep", runway: 27.4, unknown: false });
+  assert.equal(stockoutInfo({ ...r, runway_wekeep: 15.66 }, 28).side, "coupang"); // 같으면 쿠팡 쪽
+  assert.equal(stockoutInfo({ ...r, coupang_rg: null, coupang_speed_basis: "sales" }, 28).basis, "판매 원장 쿠팡 28일");
+  // 위킵 쪽이 판단 불가(180일 안에 출고는 있었음)면 그렇게 적는다
+  const unk = stockoutInfo({ ...r, runway_wekeep: null, speed: speed({ unknown: true, perDay: 0, days: 0, series_total: 9 }) }, 28);
+  assert.deepEqual(unk.other, { side: "wekeep", runway: null, unknown: true });
+});
+
+test("예상 소진: 재고 0 · 판단 불가 · 출고 0(재고 있던 날 / 180일)", () => {
+  assert.deepEqual(stockoutInfo({ ...base, total_stock: 0, runway: 0, runway_wekeep: 0 }, 28), { kind: "empty" });
+  assert.deepEqual(stockoutInfo({ ...base, status: "unknown", runway: null, runway_wekeep: null, speed: speed({ unknown: true, perDay: 0, days: 0 }) }, 28), { kind: "unknown" });
+  assert.deepEqual(stockoutInfo({ ...base, status: "nomove", runway: null, runway_wekeep: null, speed: speed({ perDay: 0, total: 0 }) }, 28), { kind: "nosale", days: 21, wide: false });
+  assert.deepEqual(stockoutInfo({ ...base, status: "nomove", runway: null, runway_wekeep: null, speed: speed({ unknown: true, perDay: 0, days: 0, series_total: 0 }) }, 28), { kind: "nosale", days: 0, wide: true });
 });
 
 test("바닥 줄 구간 묶기: 이어진 날은 한 구간, 끊기면 새 구간", () => {

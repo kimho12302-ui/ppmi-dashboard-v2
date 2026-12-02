@@ -14,7 +14,7 @@ export function RunwayBar({ row, asOf }: { row: InventoryRow; asOf: string | nul
   const t = row.thresholds;
   const over = row.runway !== null && row.runway > RUNWAY_AXIS_DAYS;
   const arrive = row.incoming?.expected_at && asOf ? daysBetween(asOf, row.incoming.expected_at) : null;
-  const label = row.status === "soldout" ? "0일" : row.runway === null ? (row.status === "excluded" ? "" : "계산 불가") : `${fmt1(row.runway)}일`;
+  const label = row.status === "soldout" ? "0일" : row.runway === null ? (row.status === "excluded" ? "" : row.status === "unknown" ? "판단 불가" : "계산 불가") : `${fmt1(row.runway)}일`;
 
   return (
     <div className="flex items-center gap-2 min-w-0" aria-label={`남은 날 ${label}`}>

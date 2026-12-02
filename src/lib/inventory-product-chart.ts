@@ -8,14 +8,15 @@
 //   - 위킵은 재고도 움직임도 없는 날 행을 안 준다. 그런 날의 막대는 전날 마감을 이어 그린 값이라 「기록 없음(이어 그림)」으로 옅게.
 //   - 「품절(재고 0)」 표시는 위킵이 그날 행을 주고 그 행의 시작 재고가 0 일 때만. 이어 그린 0 은 품절로 칠하지 않는다.
 //
-// 예상 소진 = 발주서와 같은 기준 하나 (2026-12-02 김호 결정).
-//   볼트 settings/collectors/bin/saip_order.py 의 daily_rate() 를 그대로 옮긴 것(orderDailyRate). 스크립트를 고치면 여기도 같이 고친다.
-//   최근 56일 중 「팔 수 있는 재고가 있던 날」(그날 시작 재고 − 지금 못 파는 양 > 0 이거나 그날 출고 > 0)의 출고 평균,
-//   그런 날이 10일 미만이면 120일로 넓히고, 그래도 모자라면 판단 불가. 재고 = 위킵 가용(발주서 stock 과 같음).
+// 예상 소진 = 표 「소진」 칸과 같은 값(row.stockout_date). 하루 출고는 표·카드와 같은 발주서 기준(inventory.ts orderSpeed,
+//   saip_order.py daily_rate 를 옮긴 것, 2026-12-02 김호 「표도 같은 기준으로 맞춰서」). 점선은 위킵 쪽 재고(가용 + 이동 + 내부)를
+//   그 하루 출고로 줄인 선이고, 너티처럼 쿠팡 쪽이 더 짧아 판정된 상품은 글자에 어느 쪽 기준인지 적는다.
 //   발주서는 아직 안 들어온 발주분(오는 중)도 더하지만 그 정보는 DB 에 없어 여기서는 빠진다.
-//   표의 「소진」 칸·상태 판정(computeInventory, 최근 N일 출고 ÷ N)은 이 기준과 다르며 이번에 바꾸지 않았다.
 
 import { addDays, dateRange, forecastLine, type DayPoint, type InventoryRow } from "./inventory";
+
+// 하루 출고 계산은 inventory.ts 한 벌(표·카드·그래프 공용). 여기서는 그대로 다시 내보낸다
+export { MIN_STOCK_DAYS, RATE_DAYS, RATE_DAYS_WIDE, orderDailyRate, unsellableOf, type OrderRate } from "./inventory";
 
 /** 막대 하나의 상태 */
 export type StockKind = "record" | "carried" | "zero";
@@ -90,65 +91,58 @@ export function forecastSpan(periodDays: number, axisMax: number): number {
   return Math.min(axisMax, Math.max(30, periodDays));
 }
 
-// ── 발주서 기준 하루 판매 (saip_order.py 와 같은 숫자) ──
-export const RATE_DAYS = 56;
-export const RATE_DAYS_WIDE = 120;
-export const MIN_STOCK_DAYS = 10;
-
-/**
- * 지금 못 파는 양. 사입 등 = max(0, 총재고 − 가용, 하자 + 유보): 발주서 호출부(saip_order.py farmina·gonative)의 식 그대로.
- * 너티 = 하자 + 유보만(2026-12-02 결정): 재고 화면 총재고에 쿠팡 재고가 들어 있어 총재고 − 가용을 쓰면 쿠팡에서 팔리는 재고가
- * 「못 파는 양」이 된다(껌 379 vs 실제 10). 발주서는 사입만 돌려 이 문제가 없다.
- * 날짜 기록의 하자 입고는 그날 생긴 양이라 남은 불량을 몰라서 지금 값을 날마다 뺀다.
- */
-export function unsellableOf(r: Pick<InventoryRow, "brand" | "total_stock" | "available" | "faulty" | "reserve">): number {
-  const held = (r.faulty || 0) + (r.reserve || 0);
-  if (r.brand === "nutty") return Math.max(0, held);
-  return Math.max(0, (r.total_stock || 0) - (r.available || 0), held);
-}
-
-export interface OrderRate {
-  /** 하루 판매. null = 판단 불가(재고 있던 날이 120일 안에 10일 미만) */
-  rate: number | null;
-  /** 평균에 쓴 「재고 있던 날」 수 */
-  days: number;
-  /** 본 기간(56 또는 120). 판단 불가면 null */
-  window: number | null;
-}
-
-/**
- * saip_order.py daily_rate(s, day, unsellable) 와 같다. series 는 /api/inventory?sku=…&days=180 의 날짜별(빈 날 포함),
- * day 는 오늘(이 날은 빼고 하루 전부터 거꾸로 센다).
- */
-export function orderDailyRate(series: readonly Pick<DayPoint, "date" | "start" | "shipout">[], day: string, unsellable = 0): OrderRate {
-  const byDate = new Map(series.map((x) => [x.date, x]));
-  for (const back of [RATE_DAYS, RATE_DAYS_WIDE]) {
-    const outs: number[] = [];
-    for (let i = 1; i <= back; i += 1) {
-      const x = byDate.get(addDays(day, -i));
-      if (x && (x.start - unsellable > 0 || x.shipout > 0)) outs.push(x.shipout);
-    }
-    if (outs.length >= MIN_STOCK_DAYS) return { rate: outs.reduce((a, b) => a + b, 0) / outs.length, days: outs.length, window: back };
-  }
-  return { rate: null, days: 0, window: null };
-}
-
+export type StockoutSide = "wekeep" | "coupang";
 export type StockoutInfo =
   | { kind: "empty" }
   | { kind: "unknown" }
-  | { kind: "nosale"; days: number }
-  | { kind: "date"; date: string; stock: number; perDay: number; runway: number; days: number; window: number };
+  /** wide = 180일 동안 출고 0(재고 있던 날 셈이 아니라) */
+  | { kind: "nosale"; days: number; wide: boolean }
+  | {
+    kind: "date";
+    /** 표 「소진」 칸과 같은 값 */
+    date: string | null;
+    side: StockoutSide;
+    stock: number;
+    perDay: number;
+    runway: number;
+    /** 위킵 쪽이면 재고 있던 날 수와 본 기간(56·120), 쿠팡 쪽이면 속도 근거 글자 */
+    days: number;
+    window: number | null;
+    basis: string | null;
+    /** 다른 쪽 사정(있으면): 남은 날 또는 위킵 쪽 판단 불가 */
+    other: { side: StockoutSide; runway: number | null; unknown?: boolean } | null;
+  };
+
+type StockoutRow = Pick<InventoryRow,
+  "total_stock" | "available" | "transit" | "internal" | "coupang" | "coupang_rg" | "coupang_per_day" | "coupang_speed_basis"
+  | "speed" | "runway" | "runway_wekeep" | "runway_coupang" | "stockout_date" | "status">;
+
+/** 위킵 쪽 지금 재고 = 가용 + 이동 + 내부(판정과 같은 합) */
+export const wekeepSideStock = (r: Pick<InventoryRow, "available" | "transit" | "internal">) => r.available + (r.transit ?? 0) + (r.internal ?? 0);
 
 /**
- * 그래프 위 「예상 소진」 한 줄. 재고 = 위킵 가용(발주서 stock), 하루 = orderDailyRate.
- * 날짜는 표 「소진」 칸과 같은 방식(오늘 + 남은 날 내림).
+ * 그래프 위 「예상 소진」 한 줄의 재료. 판정(computeInventory)이 고른 쪽을 그대로 따른다:
+ * 쿠팡 쪽 남은 날이 위킵 쪽보다 짧거나 같으면 쿠팡 쪽(판정 이유와 같은 비교), 아니면 위킵 쪽. 새 계산은 없다.
  */
-export function stockoutInfo(available: number, r: OrderRate, asOf: string): StockoutInfo {
-  if (available <= 0) return { kind: "empty" };
-  if (r.rate === null || r.window === null) return { kind: "unknown" };
-  if (r.rate <= 0) return { kind: "nosale", days: r.days };
-  const runway = available / r.rate;
-  return { kind: "date", date: addDays(asOf, Math.floor(runway)), stock: available, perDay: r.rate, runway, days: r.days, window: r.window };
+export function stockoutInfo(r: StockoutRow, coupangWindowDays: number): StockoutInfo {
+  if (r.total_stock <= 0) return { kind: "empty" };
+  if (r.runway === null) return r.status === "unknown" ? { kind: "unknown" } : { kind: "nosale", days: r.speed.days, wide: !!r.speed.unknown };
+  const coupangFirst = r.runway_coupang !== null && (r.runway_wekeep === null || r.runway_coupang <= r.runway_wekeep);
+  if (coupangFirst && r.runway_coupang !== null) {
+    const basis = r.coupang_speed_basis === "wing30" ? "로켓그로스 30일 판매 ÷ 30" : `판매 원장 쿠팡 ${coupangWindowDays}일`;
+    return {
+      kind: "date", date: r.stockout_date, side: "coupang",
+      stock: r.coupang_rg ? r.coupang_rg.orderable_active : (r.coupang ?? 0),
+      perDay: r.coupang_per_day ?? 0, runway: r.runway_coupang, days: 0, window: null, basis,
+      other: { side: "wekeep", runway: r.runway_wekeep, unknown: r.runway_wekeep === null && !!r.speed.unknown && (r.speed.series_total ?? 0) > 0 },
+    };
+  }
+  return {
+    kind: "date", date: r.stockout_date, side: "wekeep",
+    stock: wekeepSideStock(r), perDay: r.speed.perDay, runway: r.runway_wekeep ?? r.runway,
+    days: r.speed.days, window: r.speed.window ?? null, basis: null,
+    other: r.runway_coupang !== null ? { side: "coupang", runway: r.runway_coupang } : null,
+  };
 }
 
 /** 이어진 날짜 구간으로 묶기(바닥 줄을 날마다 하나씩 그리지 않게). pts 는 날짜 순 */

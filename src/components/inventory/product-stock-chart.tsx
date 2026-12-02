@@ -4,16 +4,13 @@
 //   본보기 = 쿠팡 옵션별 「하루 판매와 아침 재고」(coupang-option-chart.tsx). 같은 문법으로 위킵 SKU 를 그린다.
 //   막대 = 그날 시작(아침) 재고. 위킵 행이 없는 날은 전날 마감을 이어 그린 값이라 옅게(이어 그린 0 은 바닥 회색 줄).
 //   바닥 빨간 줄 = 위킵 기록 시작 재고 0 인 날만. 검은 선 = 그날 위킵 출고. ▲ + 파란 띠 = 그날 위킵 입고.
-//   주황 점선 = 오늘부터 위킵 가용에서 하루 판매만큼 줄어드는 예상. 제목 아래 글자 = 예상 소진일.
-//   예상 소진·점선은 발주서(saip_order.py daily_rate)와 같은 기준 하나(2026-12-02 김호). 표 「소진」 칸과는 기준이 다를 수 있다.
+//   주황 점선 = 오늘부터 위킵 쪽 재고에서 하루 출고만큼 줄어드는 예상. 제목 아래 글자 = 표 「소진」 칸과 같은 예상 소진일.
+//   하루 출고는 표·카드와 같은 발주서 기준(saip_order.py daily_rate, 서버 computeInventory 의 row.speed, 2026-12-02 김호).
 // 계산은 src/lib/inventory-product-chart.ts, 원천은 GET /api/inventory?sku=…&days=….
 import { useMemo } from "react";
 import { Bar, CartesianGrid, Cell, ComposedChart, Line, ReferenceArea, ReferenceDot, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { addDays, RUNWAY_AXIS_DAYS, type DayPoint } from "@/lib/inventory";
-import {
-  buildProductChart, forecastSpan, orderDailyRate, runsOf, stockoutInfo, unsellableOf, MIN_STOCK_DAYS, RATE_DAYS, RATE_DAYS_WIDE,
-  type ProductChartPoint, type StockoutInfo,
-} from "@/lib/inventory-product-chart";
+import { addDays, COUPANG_WINDOW_DAYS, MIN_STOCK_DAYS, RATE_DAYS, RATE_DAYS_WIDE, RATE_SERIES_DAYS, RUNWAY_AXIS_DAYS, type DayPoint } from "@/lib/inventory";
+import { buildProductChart, forecastSpan, runsOf, stockoutInfo, wekeepSideStock, type ProductChartPoint } from "@/lib/inventory-product-chart";
 import { activeDotProps, barProps, BAR_RADIUS, gridProps, lineDot, TIP_CARD, tooltipProps, xAxisProps, yAxisProps } from "@/components/charts/chart-style";
 import { fmt1, fmtInt, md, type InventoryRowX } from "./inventory-ui";
 import { ARRIVAL_COLOR, ArrivalMark, EST_OPACITY, FLAG_COLOR, LineSwatch, niceTicks, SOLD_COLOR, STOCK_COLOR, Swatch } from "./stock-chart-parts";
@@ -33,26 +30,22 @@ interface Props {
   row: InventoryRowX;
   asOf: string | null;
   data: DetailResponse | null;
-  /** 발주서 기준 하루 판매용 180일 날짜별(기간 버튼과 따로 한 번). null = 읽는 중, "failed" = 못 읽음 */
-  rateSeries: DayPoint[] | null | "failed";
   failed: boolean;
   days: DetailDaysKey;
   onDays: (d: DetailDaysKey) => void;
 }
 
-export function ProductStockChart({ row, asOf, data, rateSeries, failed, days, onDays }: Props) {
+export function ProductStockChart({ row, asOf, data, failed, days, onDays }: Props) {
   const series = data?.series;
-  const unsellable = unsellableOf(row);
-  // 오늘 = 위킵 재고 날짜(스냅샷). 발주서는 실행한 날을 쓰며 보통 같은 날이다
+  // 오늘 = 위킵 재고 날짜(스냅샷)
   const today = asOf ?? (data?.to ? addDays(data.to, 1) : null);
-  const info = useMemo<StockoutInfo | null>(() => {
-    if (!today || rateSeries === null || rateSeries === "failed") return null;
-    return stockoutInfo(row.available, orderDailyRate(rateSeries, today, unsellable), today);
-  }, [today, rateSeries, unsellable, row.available]);
-  const perDay = info?.kind === "date" ? info.perDay : 0;
+  const info = stockoutInfo(row, COUPANG_WINDOW_DAYS);
+  const wStock = wekeepSideStock(row);
+  // 점선 = 위킵 쪽 재고 ÷ 표와 같은 하루 출고(판단 불가면 0 이라 점선 없음)
+  const perDay = row.speed.unknown ? 0 : row.speed.perDay;
   const points = useMemo<ProductChartPoint[]>(() => buildProductChart(series ?? [], {
-    asOf: today, stock: row.available, perDay, maxDays: forecastSpan(series?.length ?? 0, RUNWAY_AXIS_DAYS),
-  }), [series, today, row.available, perDay]);
+    asOf: today, stock: wStock, perDay, maxDays: forecastSpan(series?.length ?? 0, RUNWAY_AXIS_DAYS),
+  }), [series, today, wStock, perDay]);
   const ticks = useMemo(() => niceTicks(Math.max(0, ...points.map((p) => Math.max(p.stock ?? 0, p.shipout ?? 0, p.forecast ?? 0, p.arrivalY ?? 0)))), [points]);
   const top = ticks[ticks.length - 1];
   const flagH = top * 0.025;
@@ -67,7 +60,7 @@ export function ProductStockChart({ row, asOf, data, rateSeries, failed, days, o
           <p className="text-sm font-semibold">
             하루 출고와 아침 재고 <span className="font-normal text-muted-foreground">({md(data?.from)} ~ {md(data?.to)}, 개 단위)</span>
           </p>
-          <StockoutLine info={info} today={today} loading={rateSeries === null} failed={rateSeries === "failed"} />
+          <StockoutLine info={info} today={today} />
           <Legend forecast={hasForecast} />
         </div>
         <div className="flex gap-1 rounded-md bg-muted p-0.5" role="group" aria-label="그래프 기간">
@@ -109,7 +102,7 @@ export function ProductStockChart({ row, asOf, data, rateSeries, failed, days, o
                   <ReferenceLine x={today} stroke="var(--muted-foreground)" strokeDasharray="3 3"
                     label={{ value: "오늘", fontSize: 10, fill: "var(--muted-foreground)", position: "top" }} />
                 )}
-                {info?.kind === "date" && info.date !== today && dates.has(info.date) && (
+                {info.kind === "date" && info.date && info.date !== today && dates.has(info.date) && (
                   <ReferenceLine x={info.date} stroke={FORECAST_COLOR} strokeOpacity={0.7}
                     label={<ForecastLabel />} />
                 )}
@@ -120,7 +113,7 @@ export function ProductStockChart({ row, asOf, data, rateSeries, failed, days, o
               </ComposedChart>
             </ResponsiveContainer>
           </div>
-          <Notes row={row} unsellable={unsellable} />
+          <Notes row={row} />
         </div>
       )}
     </div>
@@ -137,27 +130,32 @@ function ForecastLabel({ viewBox }: { viewBox?: { x?: number; y?: number } }) {
 
 const PENDING_NOTE = "오는 중인 발주분은 반영 안 됨(발주서는 더하지만 그 정보가 DB 에 없음)";
 
-/** 「예상 소진 12-10 · 재고 53개 ÷ 하루 6.3개(재고 있던 날 20일 평균, 발주서와 같은 기준)」 */
-function StockoutLine({ info, today, loading, failed }: { info: StockoutInfo | null; today: string | null; loading: boolean; failed: boolean }) {
+/** 「예상 소진 12-10 · 위킵 재고 53개 ÷ 하루 6.3개(재고 있던 날 21일 평균, 발주서와 같은 기준) = 남은 8.4일」. 날짜는 표 「소진」 칸 */
+function StockoutLine({ info, today }: { info: ReturnType<typeof stockoutInfo>; today: string | null }) {
   const tail = <span className="block text-[11px] text-muted-foreground">{PENDING_NOTE}</span>;
-  if (failed) return <p className="text-xs" style={{ color: FLAG_COLOR }}>예상 소진: 날짜별 180일을 읽지 못해 계산 못 함</p>;
-  if (loading || !info) return <p className="text-xs text-muted-foreground">예상 소진 계산 중…</p>;
-  if (info.kind === "empty") {
-    return <p className="text-xs font-semibold" style={{ color: FLAG_COLOR }}>지금 재고 0 <span className="font-normal text-muted-foreground">(위킵 가용)</span></p>;
-  }
+  if (info.kind === "empty") return <p className="text-xs font-semibold" style={{ color: FLAG_COLOR }}>지금 재고 0</p>;
   if (info.kind === "unknown") {
     return <p className="text-xs text-muted-foreground">예상 소진: 판단 불가 · 최근 {RATE_DAYS_WIDE}일 중 재고 있던 날이 {MIN_STOCK_DAYS}일 미만(발주서와 같은 기준){tail}</p>;
   }
   if (info.kind === "nosale") {
-    return <p className="text-xs text-muted-foreground">예상 소진: 없음 · 재고 있던 {info.days}일 동안 안 팔림(발주서와 같은 기준){tail}</p>;
+    return <p className="text-xs text-muted-foreground">예상 소진: 없음 · {info.wide ? `최근 ${RATE_SERIES_DAYS}일` : `재고 있던 ${info.days}일 동안`} 위킵 출고 0{tail}</p>;
   }
-  const when = info.date === today ? `오늘(${md(info.date)})` : md(info.date);
-  const widened = info.window !== RATE_DAYS ? `, 최근 ${RATE_DAYS}일로 모자라 ${info.window}일에서` : "";
+  const when = info.date === null ? "-" : info.date === today ? `오늘(${md(info.date)})` : md(info.date);
+  const wk = info.side === "wekeep";
+  const widened = info.window !== null && info.window !== RATE_DAYS ? `, ${RATE_DAYS}일로 모자라 ${info.window}일에서` : "";
+  const other = info.other
+    ? info.other.side === "wekeep"
+      ? info.other.runway !== null ? ` · 위킵 쪽은 남은 ${fmt1(info.other.runway)}일` : info.other.unknown ? " · 위킵 쪽은 판단 불가" : " · 위킵 쪽은 출고 0"
+      : info.other.runway !== null ? ` · 쿠팡 쪽은 남은 ${fmt1(info.other.runway)}일` : ""
+    : "";
   return (
     <p className="text-xs num">
       <b style={{ color: FORECAST_COLOR }}>예상 소진 {when}</b>
       <span className="text-muted-foreground">
-        {" "}· 재고 {fmtInt(info.stock)}개 ÷ 하루 {fmt1(info.perDay)}개(재고 있던 날 {info.days}일 평균{widened}, 발주서와 같은 기준) = 남은 {fmt1(info.runway)}일
+        {wk
+          ? <> · 위킵 재고 {fmtInt(info.stock)}개 ÷ 하루 {fmt1(info.perDay)}개(재고 있던 날 {info.days}일 평균{widened}, 발주서와 같은 기준) = 남은 {fmt1(info.runway)}일</>
+          : <> · 쿠팡 쪽 판매 가능 {fmtInt(info.stock)}개 ÷ 쿠팡 하루 판매 {fmt1(info.perDay)}개({info.basis}) = 남은 {fmt1(info.runway)}일</>}
+        {other}
       </span>
       {tail}
     </p>
@@ -172,7 +170,7 @@ function Legend({ forecast }: { forecast: boolean }) {
       <span><Swatch style={{ background: STOCK_COLOR, opacity: EST_OPACITY }} />기록 없음(전날 마감 이어 그림, 0 이면 회색 줄)</span>
       <span><Swatch style={{ background: FLAG_COLOR, height: 3 }} />재고 0(기록)</span>
       <span style={{ color: ARRIVAL_COLOR }}>▲ 입고 +수량</span>
-      {forecast && <span><LineSwatch color={FORECAST_COLOR} dashed />예상(위킵 가용, 오늘부터)</span>}
+      {forecast && <span><LineSwatch color={FORECAST_COLOR} dashed />예상(위킵 쪽, 오늘부터)</span>}
     </p>
   );
 }
@@ -186,7 +184,7 @@ function Tip({ active, payload }: TipProps) {
       <div className={`${TIP_CARD} num`}>
         <p className="font-semibold text-muted-foreground">{p.date}</p>
         {p.forecast !== null
-          ? <p style={{ color: FORECAST_COLOR }}>예상 재고 {fmtInt(p.forecast)}개 (위킵 가용, 발주서 기준 속도 그대로면)</p>
+          ? <p style={{ color: FORECAST_COLOR }}>예상 재고 {fmtInt(p.forecast)}개 (위킵 쪽, 지금 하루 출고 그대로면)</p>
           : <p>위킵 날짜별 아직 없음</p>}
       </div>
     );
@@ -207,16 +205,18 @@ function Tip({ active, payload }: TipProps) {
   );
 }
 
-function Notes({ row, unsellable }: { row: InventoryRowX; unsellable: number }) {
+function Notes({ row }: { row: InventoryRowX }) {
+  const extra = [row.transit ? `이동 ${fmtInt(row.transit)}` : "", row.internal ? `내부 ${fmtInt(row.internal)}` : ""].filter(Boolean);
   return (
     <p className="px-3 pt-1 text-[11px] text-muted-foreground leading-relaxed">
       막대는 위킵이 날마다 주는 「그날 시작 재고」(아침 재고)입니다. 위킵은 재고도 움직임도 없는 날 행을 안 줘서, 그런 날은 전날 마감 재고를 이어 옅게 그리고
       그 값이 0 이면 바닥에 회색 줄을 둡니다. 빨간 줄은 위킵 기록의 시작 재고가 0 인 날뿐입니다(이어 그린 0 은 품절로 세지 않음).
       검은 선은 그날 위킵 출고, ▲ 는 그날 위킵 입고(보통 다음 날 아침 재고부터 반영)이고, 반품·하자·파손 입고는 툴팁과 아래 표에 있습니다.
-      {" "}예상 소진과 주황 점선은 발주서와 같은 기준입니다. 하루 = 최근 {RATE_DAYS}일 중 팔 수 있는 재고가 있던 날(시작 재고에서 「못 파는 양」 {fmtInt(unsellable)}개를 뺀 값이 0 보다 크거나 그날 출고가 있음)의 출고 평균이고,
-      그런 날이 {MIN_STOCK_DAYS}일 미만이면 {RATE_DAYS_WIDE}일로 넓힙니다. 재고는 위킵 가용이고, 점선은 고른 기간 길이(최소 30일, 최대 {RUNWAY_AXIS_DAYS}일)까지만 그립니다.
-      「못 파는 양」은 발주서 식 그대로 (총재고 − 위킵 가용)과 (하자 + 유보) 중 큰 쪽{row.brand === "nutty" ? "인데, 너티는 총재고에 쿠팡 재고가 들어 있어 하자 + 유보만 씁니다" : ""}.
-      표의 「소진」 칸과 상태 판정은 최근 {row.speed.days}일 출고 ÷ {row.speed.days}일{row.coupang !== null ? "(쿠팡 쪽 포함)" : ""} 기준이라 날짜가 다를 수 있습니다.
+      {" "}하루 출고·예상 소진·주황 점선은 표·카드와 같은 발주서 기준입니다. 하루 = 최근 {RATE_DAYS}일 중 팔 수 있는 재고가 있던 날(시작 재고에서 「못 파는 양」 {fmtInt(row.speed.unsellable ?? 0)}개를 뺀 값이 0 보다 크거나 그날 출고가 있음)의 출고 평균이고,
+      그런 날이 {MIN_STOCK_DAYS}일 미만이면 {RATE_DAYS_WIDE}일로 넓힙니다.
+      「못 파는 양」은 {row.brand === "nutty" ? "하자 + 유보입니다(너티는 총재고에 쿠팡 재고가 들어 있어서)" : "발주서 식 그대로 (총재고 − 위킵 가용)과 (하자 + 유보) 중 큰 쪽입니다"}.
+      점선은 위킵 쪽 재고({extra.length ? `가용 ${fmtInt(row.available)} + ${extra.join(" + ")}` : "위킵 가용"})에서 줄이며, 고른 기간 길이(최소 30일, 최대 {RUNWAY_AXIS_DAYS}일)까지만 그립니다.
+      {extra.length ? " 발주서는 위킵 가용만 씁니다." : ""}
       {row.coupang !== null ? " 쿠팡 재고는 이 그래프에 없습니다(위 「쿠팡 로켓그로스 옵션별」 표와 「쿠팡 옵션별」 보기)." : ""}
     </p>
   );

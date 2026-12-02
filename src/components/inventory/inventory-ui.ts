@@ -15,19 +15,21 @@ export const STATUS_TONE: Record<InvStatus, Tone> = {
   ok: { color: "var(--muted-foreground)", surface: "transparent", border: "transparent" },
   over: { color: "var(--sig-idle)", surface: "var(--sig-idle-surface)", border: "var(--sig-idle-border)" },
   nomove: { color: "var(--sig-idle)", surface: "transparent", border: "var(--sig-idle-border)" },
+  // 판단 불가 = 하루 출고를 못 냄(재고 있던 날 부족). 팔리는 상품일 수 있어 출고 0 과 다르게 주의 색 테두리
+  unknown: { color: "var(--sig-warn)", surface: "transparent", border: "var(--sig-warn-border)" },
   excluded: { color: "var(--muted-foreground)", surface: "transparent", border: "var(--border)" },
 };
 /** 남은 날 막대 채움 색. 정상은 무채색 */
 export const BAR_COLOR: Record<InvStatus, string> = {
   soldout: "var(--sig-danger)", order: "#ea580c", soon: "#ca8a04", restock: "#0891b2", late: "#be123c", incoming: "#2563eb",
-  ok: "rgb(100 116 139 / 0.55)", over: "rgb(100 116 139 / 0.30)", nomove: "transparent", excluded: "rgb(100 116 139 / 0.25)",
+  ok: "rgb(100 116 139 / 0.55)", over: "rgb(100 116 139 / 0.30)", nomove: "transparent", unknown: "transparent", excluded: "rgb(100 116 139 / 0.25)",
 };
 
 export const GROUPS: { key: InvGroup; no: string; title: string; hint: string; open: boolean }[] = [
   { key: "act", no: "①", title: "지금 손댈 것", hint: "입고 지연 맨 위 → 판매 규모 A → B → C 순, 같은 등급은 남은 날 짧은 순(품절 = 0일). 입고 대기는 맨 아래", open: true },
   { key: "ok", no: "②", title: "정상", hint: "곧 발주 기준보다 길고 과재고 기준 이하. 남은 날 짧은 순", open: false },
   { key: "over", no: "③", title: "과재고", hint: "남은 날이 과재고 기준보다 김 = 돈이 묶인 것. 재고 가치 큰 순. C·판매 없음 과재고가 먼저 손볼 대상(A 는 잘 팔리니 덜 문제)", open: true },
-  { key: "nomove", no: "④", title: "출고 0", hint: "기간 안 위킵 출고가 없어 남은 날을 계산할 수 없음. 재고 가치 큰 순", open: true },
+  { key: "nomove", no: "④", title: "출고 0 · 판단 불가", hint: "재고 있던 날 동안 위킵 출고가 없거나(출고 0), 최근 120일 중 재고 있던 날이 10일 미만이라(판단 불가) 남은 날을 계산할 수 없음. 재고 가치 큰 순", open: true },
   { key: "excluded", no: "⑤", title: "판정 제외", hint: "부자재·판촉물, 판매 중지·단종 메모. 숫자만 보이고 판정은 안 함", open: false },
 ];
 

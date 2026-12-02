@@ -5,13 +5,13 @@
 //     막대 = 그날 시작 재고(행 없는 날은 이어 그려 옅게), 검은 선 = 출고, ▲ = 입고, 주황 점선 = 오늘부터 예상, 위에 예상 소진일 글자
 //   맨 아래: 날짜별 원본 표(위킵 날짜별 그대로)
 import { useEffect, useMemo, useState } from "react";
-import { COUPANG_RG_SALES_DAYS, RG_OPTION_SOON_DAYS, compareRgOptions, type DayPoint, type InventoryRow } from "@/lib/inventory";
+import { COUPANG_RG_SALES_DAYS, MIN_STOCK_DAYS, RATE_DAYS, RATE_DAYS_WIDE, RG_OPTION_SOON_DAYS, compareRgOptions, type InventoryRow } from "@/lib/inventory";
 import { coupangSourceLabel, coupangText, fmt1, fmtInt, fmtWon, md, scaleTitle, type InventoryRowX } from "./inventory-ui";
 import { ExpiryLots } from "./expiry-cell";
 import { RgHealthCell, RgInboundCell, RgStatusBadge } from "./coupang-option-table";
 import { ProductStockChart, type DetailDaysKey, type DetailResponse } from "./product-stock-chart";
 
-export function InventoryDetail({ row, asOf, windowDays }: { row: InventoryRowX; asOf: string | null; windowDays: number }) {
+export function InventoryDetail({ row, asOf }: { row: InventoryRowX; asOf: string | null }) {
   const [days, setDays] = useState<DetailDaysKey>("90");
   const [data, setData] = useState<DetailResponse | null>(null);
   const [failed, setFailed] = useState(false);
@@ -27,26 +27,19 @@ export function InventoryDetail({ row, asOf, windowDays }: { row: InventoryRowX;
     return () => { alive = false; };
   }, [row.sku_no, days]);
 
-  // 예상 소진(발주서 기준)은 최근 120일까지 보므로 기간 버튼과 따로 180일을 한 번 읽는다(발주서 스크립트와 같은 요청)
-  const [rateSeries, setRateSeries] = useState<DayPoint[] | null | "failed">(null);
-  useEffect(() => {
-    let alive = true;
-    setRateSeries(null);
-    fetch(`/api/inventory?sku=${encodeURIComponent(row.sku_no)}&days=180`)
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
-      .then((j: DetailResponse) => { if (alive) setRateSeries(j.series ?? "failed"); })
-      .catch(() => { if (alive) setRateSeries("failed"); });
-    return () => { alive = false; };
-  }, [row.sku_no]);
-
   const table = useMemo(() => [...(data?.series ?? [])].reverse(), [data]);
 
   return (
     <div className="space-y-4 p-3 sm:p-4 bg-muted/20 border-t" data-tour="inventory-detail">
       <div className="grid gap-3 sm:grid-cols-3 text-xs">
-        <Fact title="하루 출고 (위킵)">
-          최근 {windowDays}일 위킵 출고 <b className="num">{fmtInt(row.speed.total)}</b>개 ÷ {windowDays}일 = <b className="num">{fmt1(row.speed.perDay)}</b>개/일
-          <span className="block text-muted-foreground">기간 {md(row.speed.from)} ~ {md(row.speed.to)} · 시트 방식 {fmt1(row.sheet_per_day)}개/일 ({row.sheet_basis})</span>
+        <Fact title="하루 출고 (위킵, 발주서와 같은 기준)">
+          {row.speed.unknown
+            ? <>판단 불가: 최근 {RATE_DAYS_WIDE}일 중 재고 있던 날이 {MIN_STOCK_DAYS}일 미만</>
+            : <>재고 있던 날 {row.speed.days}일 위킵 출고 <b className="num">{fmtInt(row.speed.total)}</b>개 ÷ {row.speed.days}일 = <b className="num">{fmt1(row.speed.perDay)}</b>개/일</>}
+          <span className="block text-muted-foreground">
+            최근 {row.speed.window ?? RATE_DAYS}일({md(row.speed.from)} ~ {md(row.speed.to)}) 중 시작 재고 − 못 파는 {fmtInt(row.speed.unsellable ?? 0)}개 &gt; 0 이거나 출고가 있던 날
+            {row.speed.window && row.speed.window !== RATE_DAYS ? ` (${RATE_DAYS}일에 ${MIN_STOCK_DAYS}일 미만이라 넓힘)` : ""} · 시트 방식 {fmt1(row.sheet_per_day)}개/일 ({row.sheet_basis})
+          </span>
         </Fact>
         <Fact title="재고">
           위킵 가용 <b className="num">{fmtInt(row.available)}</b>
@@ -72,7 +65,7 @@ export function InventoryDetail({ row, asOf, windowDays }: { row: InventoryRowX;
 
       {row.coupang_rg && <CoupangOptions row={row} />}
 
-      <ProductStockChart row={row} asOf={asOf} data={data} rateSeries={rateSeries} failed={failed} days={days} onDays={setDays} />
+      <ProductStockChart row={row} asOf={asOf} data={data} failed={failed} days={days} onDays={setDays} />
 
       {data?.series && (
         <div className="rounded-lg border bg-card overflow-hidden">

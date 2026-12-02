@@ -23,7 +23,7 @@ import { loadComponentIndex } from "@/lib/product-components-server";
 import { expandSales, type ComponentIndex } from "@/lib/product-components";
 import { isGongguAggregate, isGongguOutOfDailySales } from "@/lib/gonggu";
 import {
-  addDays, mergeDailyRows, coupangWindowFor, parseWekeepName, SALES_SCALE_DAYS, COUPANG_SALES_LAG_DAYS,
+  addDays, mergeDailyRows, coupangWindowFor, parseWekeepName, SALES_SCALE_DAYS, COUPANG_SALES_LAG_DAYS, RATE_SERIES_DAYS, RATE_SERIES_LEAD,
   type ComputeInput, type SalesScaleInput, type SkuCostRow, type DailyRow, type ManualStockRow, type NoteRow, type OrderRow, type RuleRow,
   type SkuMapRow, type SnapshotRow, type RgInventoryRow, type RgInboundRow, type RgMapRow,
 } from "@/lib/inventory";
@@ -34,8 +34,11 @@ export const INVENTORY_TABLES = [
 ] as const;
 export type InventoryTable = (typeof INVENTORY_TABLES)[number];
 
-/** 하루 출고 기간 최대(28일) + 여유. 이만큼만 날짜별을 읽는다 */
-const SPEED_LOOKBACK_DAYS = 40;
+/**
+ * 하루 출고(발주서 기준, 2026-12-02)가 보는 날짜별 범위: 발주서가 읽는 ?sku=…&days=180 과 같게
+ * 어제부터 180일 + 첫날을 잇는 앞 7일 = 오늘 − 187일부터(RATE_SERIES_DAYS + RATE_SERIES_LEAD)
+ */
+const SPEED_LOOKBACK_DAYS = RATE_SERIES_DAYS + RATE_SERIES_LEAD;
 
 export type SourceMode = "db" | "dev-files";
 

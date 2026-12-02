@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  parseWekeepName, thresholdsFor, mergeDailyRows, shipoutSpeed, fillDailySeries, runwayDays, statusFromRunway,
+  parseWekeepName, thresholdsFor, mergeDailyRows, shipoutSpeed, fillDailySeries, runwayDays, statusFromRunway, orderDailyRate, unsellableOf,
   computeInventory, forecastLine, dailyThrough, DEFAULT_THRESHOLDS, coupangWindowFor, isRealDate, extractSheetCosts, matchSheetCosts,
   gradeByCumulative, buildBrandTabs, inBrandTab, ownSaipTabs, supplierFromName, summarizeCoupangRg,
   rgOptionStatus, rgOptionRunway, pendingRgInbounds, rgOptionAlerts, RG_OPTION_SOON_DAYS,
@@ -208,16 +208,64 @@ test("미래 기준일 손 입력 재고는 쓰지 않는다", () => {
   assert.equal(res.rows[0].runway_coupang, 5);
 });
 
-test("하루 출고 7·14일 기간", () => {
+test("표의 하루 출고 = 발주서 기준(재고 있던 날 평균), 같은 날짜별로 부른 orderDailyRate 와 같고 window 는 안 씀", () => {
+  // 10-13 ~ 11-09 날마다 출고 1(시작 재고 0 이어도 출고 있는 날은 셈) + 11-09 에 13 더 → 28일, 합 41
   const rows = d28("A", 1);
   rows.push(day("2026-11-09", "A", { shipout_qty: 13 }));
   const snapA = [snap("A", "[사입][파미나]a", 70)];
   const w7 = computeInventory({ snapshot: snapA, daily: rows, map: [], window: 7 }).rows[0];
-  assert.equal(w7.speed.from, "2026-11-03");
-  assert.equal(w7.speed.total, 20);
-  const w14 = computeInventory({ snapshot: snapA, daily: rows, map: [], window: 14 }).rows[0];
-  assert.equal(w14.speed.total, 27);
-  assert.equal(w14.speed.days, 14);
+  const w28 = computeInventory({ snapshot: snapA, daily: rows, map: [], window: 28 }).rows[0];
+  assert.deepEqual(w7.speed, w28.speed);
+  assert.equal(w28.speed.days, 28);
+  assert.equal(w28.speed.total, 41);
+  assert.equal(w28.speed.perDay, 41 / 28);
+  assert.equal(w28.speed.window, 56);
+  assert.equal(w28.speed.unknown, false);
+  // 발주서가 읽는 것과 같은 180일 날짜별(어제까지, 앞 7일 행으로 첫날 이음)로 부른 값과 같다
+  const series = fillDailySeries(mergeDailyRows(rows), "2026-05-14", "2026-11-09");
+  const r = orderDailyRate(series, "2026-11-10", unsellableOf({ brand: "saip", total_stock: 70, available: 70, faulty: 0, reserve: 0 }));
+  assert.equal(w28.speed.perDay, r.rate);
+  assert.equal(w28.speed.days, r.days);
+  assert.equal(w28.runway, 70 / (41 / 28));
+});
+
+test("판단 불가: 재고 있던 날 10일 미만이고 180일 안에 출고가 있으면 「판단 불가」(④), 출고가 한 번도 없으면 「출고 0」", () => {
+  const rows = [];
+  for (let i = 0; i < 5; i += 1) rows.push(day(new Date(Date.UTC(2026, 10, 5 + i)).toISOString().slice(0, 10), "U", { center_qty: 9 - i, shipout_qty: 1 }));
+  const res = computeInventory({ snapshot: [snap("U", "[사입][파미나]u", 4), snap("Z", "[사입][파미나]z", 6)], daily: rows, map: [] });
+  const u = res.rows.find((r) => r.sku_no === "U");
+  const z = res.rows.find((r) => r.sku_no === "Z");
+  assert.equal(u.status, "unknown");
+  assert.equal(u.group, "nomove");
+  assert.equal(u.runway, null);
+  assert.equal(u.speed.unknown, true);
+  assert.equal(u.speed.perDay, 0);
+  assert.match(u.reason, /판단 불가/);
+  assert.equal(z.status, "nomove");
+  assert.match(z.reason, /최근 180일 위킵 출고 0/);
+  assert.equal(res.cards.counts.unknown, 1);
+});
+
+test("못 파는 양: 사입은 발주서 식(총재고 − 가용, 하자 + 유보 중 큰 쪽), 너티는 하자 + 유보만(총재고에 쿠팡 재고)", () => {
+  // 위킵 시작 재고 10 인 날 30일(출고 0) + 출고 1 인 날 10일, 쿠팡(손 입력) 40, 하자 2 + 유보 1
+  const mk = (sku) => {
+    const out = [];
+    for (let i = 0; i < 40; i += 1) out.push(day(new Date(Date.UTC(2026, 9, 1 + i)).toISOString().slice(0, 10), sku, { center_qty: 10, shipout_qty: i < 30 ? 0 : 1 }));
+    return out;
+  };
+  const stocks = ["S", "N"].map((sku) => ({ sku_no: sku, location: "coupang", qty: 40, as_of: "2026-11-10" }));
+  const res = computeInventory({
+    snapshot: [snap("S", "[사입][파미나]s", 3, { faulty_qty: 2, reserve_qty: 1 }), snap("N", "너티사운드_냠", 3, { faulty_qty: 2, reserve_qty: 1 })],
+    daily: [...mk("S"), ...mk("N")], map: [{ sku_no: "N", brand: "nutty" }], stocks,
+  });
+  const S = res.rows.find((r) => r.sku_no === "S");
+  const N = res.rows.find((r) => r.sku_no === "N");
+  // 사입: max(43 − 3, 2 + 1) = 40 → 시작 10 − 40 < 0 이라 출고 있던 10일만
+  assert.equal(S.speed.unsellable, 40);
+  assert.deepEqual([S.speed.days, S.speed.total, S.speed.perDay], [10, 10, 1]);
+  // 너티: 2 + 1 = 3 → 40일 모두 재고 있던 날
+  assert.equal(N.speed.unsellable, 3);
+  assert.deepEqual([N.speed.days, N.speed.total, N.speed.perDay], [40, 10, 0.25]);
 });
 
 test("너티 발주 필요 경계 20일(사입은 15일)", () => {
@@ -519,7 +567,7 @@ test("쿠팡 입고 요청: 위킵도 짧으면 그대로 발주 필요, 카드�
   // 위킵 출고 0 이라 위킵 남은 날이 없어도 재고가 있으면 입고 요청
   const quiet = computeInventory({ ...rgBase(), daily: [], coupangRg: { rows, map: rgMap } });
   assert.equal(quiet.rows[0].status, "restock");
-  assert.match(quiet.rows[0].reason, /최근 출고 0/);
+  assert.match(quiet.rows[0].reason, /최근 180일 출고 0/);
 });
 
 test("쿠팡 RG 입고 중: 입고 요청만 한 건(INIT_COMPLETED, 위킵 미출고)은 빼고 따로 둔다", () => {

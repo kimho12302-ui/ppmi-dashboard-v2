@@ -10,9 +10,9 @@ import Link from "next/link";
 import { freshFetch } from "@/lib/fresh-fetch";
 import { kstDate, kstIso, kstMonthDayTime } from "@/lib/date";
 import {
-  BRAND_LABEL, SPEED_WINDOWS, STATUS_LABEL, buildCards, addDays, buildBrandTabs, inBrandTab, ownSaipTabs,
+  BRAND_LABEL, MIN_STOCK_DAYS, RATE_DAYS, RATE_DAYS_WIDE, STATUS_LABEL, buildCards, addDays, buildBrandTabs, inBrandTab, ownSaipTabs,
   ABC_A_SHARE, ABC_B_SHARE, SCALE_LABEL, SCALE_POOL_LABEL, HOLD_QUIET_DAYS, filterByCard, toggleCardFilter,
-  type InvBrand, type InvCardKey, type InvGroup, type InventoryRow, type InvStatus, type SpeedWindow,
+  type InvBrand, type InvCardKey, type InvGroup, type InventoryRow, type InvStatus,
 } from "@/lib/inventory";
 import { RunwayAxis, RunwayBar } from "./runway-bar";
 import { InventoryDetail } from "./inventory-detail";
@@ -27,7 +27,6 @@ import { ExpiryCell, ExpiryInline, expiryMobileText } from "./expiry-cell";
 const COLS = "md:grid-cols-[minmax(0,1.5fr)_56px_72px_60px_80px_68px_minmax(200px,2.1fr)_44px_74px_92px_84px] 2xl:grid-cols-[minmax(0,1.5fr)_56px_72px_60px_80px_68px_minmax(200px,2.1fr)_44px_74px_92px_84px_88px]";
 
 export function InventoryScreen() {
-  const [windowDays, setWindowDays] = useState<SpeedWindow>(28);
   const [data, setData] = useState<InventoryResponse | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -37,14 +36,14 @@ export function InventoryScreen() {
   // 보류(사입 품절·발주 필요 중 C·판매 없음·미상이고 최근 30일 출고 0)는 ① 안에서 접어 둔다. 판정은 그대로
   const [showHold, setShowHold] = useState(false);
   // 카드를 누르면 그 카드 숫자에 든 행만 본다(2026-11-26). 판정은 src/lib/inventory.ts cardMatches 하나로 카드 숫자와 같다.
-  // 브랜드 탭·하루 출고 기간을 바꿔도 유지하고(카드 숫자도 그 범위로 다시 셈), 묶음은 필터 동안 펼친다(원래 접힘 상태는 건드리지 않음)
+  // 브랜드 탭을 바꿔도 유지하고(카드 숫자도 그 범위로 다시 셈), 묶음은 필터 동안 펼친다(원래 접힘 상태는 건드리지 않음)
   const [cardFilter, setCardFilter] = useState<InvCardKey | null>(null);
   const [filterClosed, setFilterClosed] = useState<Partial<Record<InvGroup, boolean>>>({});
   // 「제품별 / 쿠팡 옵션별」 보기(2026-11-27). 쿠팡은 세트 옵션마다 재고·입고·품절이 따로라 옵션 하나에 한 줄로도 본다. 카드는 제품 판정이라 누르면 제품별로 돌아간다
   const [view, setView] = useState<"product" | "options">("product");
   const pickCard = useCallback((k: InvCardKey) => { setCardFilter((f) => toggleCardFilter(f, k)); setFilterClosed({}); setView("product"); }, []);
 
-  // 7·14·28 을 빨리 바꾸면 늦게 온 앞 요청이 뒤 결과를 덮지 않게 앞 요청을 취소한다
+  // 「새로 읽기」를 빨리 누르면 늦게 온 앞 요청이 뒤 결과를 덮지 않게 앞 요청을 취소한다
   const inflight = useRef<AbortController | null>(null);
   const load = useCallback(async (fresh: boolean) => {
     inflight.current?.abort();
@@ -53,7 +52,8 @@ export function InventoryScreen() {
     setLoading(true);
     setFailed(null);
     try {
-      const url = `/api/inventory?window=${windowDays}`;
+      // 하루 출고는 발주서 기준 하나라 기간을 고르지 않는다(2026-12-02). ?window= 는 서버가 받아도 쓰지 않는다
+      const url = "/api/inventory";
       let res = await (fresh ? freshFetch(url, { signal: ctrl.signal }) : fetch(url, { signal: ctrl.signal }));
       let json = await res.json();
       // 배포 직후 5분 캐시에 판매 규모(scale)가 없는 옛 응답이 남아 있으면 캐시를 건너뛰고 다시 읽는다
@@ -69,7 +69,7 @@ export function InventoryScreen() {
     } finally {
       if (inflight.current === ctrl) setLoading(false);
     }
-  }, [windowDays]);
+  }, []);
   useEffect(() => { load(false); return () => inflight.current?.abort(); }, [load]);
 
   const ready = data && !data.setupNeeded ? data : null;
@@ -124,18 +124,15 @@ export function InventoryScreen() {
               ))}
             </div>
             <ViewToggle view={view} onChange={setView} data={ready} />
-            <div data-tour="inventory-window" className="flex items-center gap-1 text-xs">
-              <span className="text-muted-foreground">하루 출고 기간</span>
-              <div className="flex gap-0.5 rounded-md bg-muted p-0.5">
-                {SPEED_WINDOWS.map((w) => (
-                  <button key={w} type="button" onClick={() => setWindowDays(w)} aria-pressed={windowDays === w}
-                    className={`px-2 py-0.5 rounded ${windowDays === w ? "bg-card shadow-sm text-foreground" : "text-muted-foreground"}`}>{w}일</button>
-                ))}
-              </div>
+            {/* 2026-12-02 하루 출고 기간(7·14·28일) 버튼은 뺐다: 하루 출고는 발주서와 같은 기준 하나(재고 있던 날 평균) */}
+            <div data-tour="inventory-window" className="text-xs text-muted-foreground"
+              title={`최근 ${RATE_DAYS}일 중 재고 있던 날의 위킵 출고 평균. 그런 날이 ${MIN_STOCK_DAYS}일 미만이면 ${RATE_DAYS_WIDE}일로 넓히고, 그래도 모자라면 판단 불가`}>
+              하루 출고 = 재고 있던 날 평균(발주서와 같은 기준)
             </div>
           </div>
           <p data-tour="inventory-rule" className="text-[11px] sm:text-xs text-muted-foreground leading-relaxed">
-            하루 출고 = 최근 {ready.window}일({md(ready.window_from)} ~ {md(ready.daily_through)}) 위킵 출고 합 ÷ {ready.window} · 남은 날 = (위킵 가용 + 이동 + 내부) ÷ 하루 출고.
+            하루 출고 = 최근 {RATE_DAYS}일(~ {md(ready.daily_through)}) 중 팔 수 있는 위킵 재고가 있던 날(그날 시작 재고 − 못 파는 양 &gt; 0 이거나 출고가 있던 날)의 출고 평균,
+            그런 날이 {MIN_STOCK_DAYS}일 미만이면 {RATE_DAYS_WIDE}일로 넓히고 그래도 모자라면 「판단 불가」(파미나·고네이티브 발주서와 같은 기준, 못 파는 양 = 사입은 (총재고 − 가용)과 (하자 + 유보) 중 큰 쪽, 너티는 하자 + 유보) · 남은 날 = (위킵 가용 + 이동 + 내부) ÷ 하루 출고.
             너티는 쿠팡 재고 ÷ 쿠팡 하루 판매도 따로 계산해 짧은 쪽으로 판정
             <CoupangRule data={ready} />.
             발주 필요 ≤ 주의 일수(사입 15 · 너티 20) · 곧 발주 ≤ 30 · 과재고 &gt; 60일. 발주를 넣으면 입고 대기.
@@ -179,7 +176,7 @@ export function InventoryScreen() {
                         <Fragment key={r.sku_no}>
                           <Row row={r} asOf={ready.as_of} first={g.key === "act" && i === 0} active={selected === r.sku_no}
                             onClick={() => setSelected((s) => (s === r.sku_no ? null : r.sku_no))} />
-                          {selected === r.sku_no && <InventoryDetail row={r} asOf={ready.as_of} windowDays={ready.window} />}
+                          {selected === r.sku_no && <InventoryDetail row={r} asOf={ready.as_of} />}
                         </Fragment>
                       ))}
                       {list.length === 0 && <p className="px-4 py-3 text-xs text-muted-foreground">보류 말고 손댈 것 없음</p>}
@@ -194,7 +191,7 @@ export function InventoryScreen() {
                             <Fragment key={r.sku_no}>
                               <Row row={r} asOf={ready.as_of} first={false} active={selected === r.sku_no}
                                 onClick={() => setSelected((s) => (s === r.sku_no ? null : r.sku_no))} />
-                              {selected === r.sku_no && <InventoryDetail row={r} asOf={ready.as_of} windowDays={ready.window} />}
+                              {selected === r.sku_no && <InventoryDetail row={r} asOf={ready.as_of} />}
                             </Fragment>
                           ))}
                         </div>
@@ -229,14 +226,14 @@ function SetupNotice({ missing }: { missing: string[] }) {
 function Freshness({ data, loading, onRefresh }: { data: Exclude<InventoryResponse, { setupNeeded: true }>; loading: boolean; onRefresh: () => void }) {
   const today = data.today || kstDate();
   const stale = !data.as_of || data.as_of < addDays(today, -1);
-  // 날짜별 입고·출고는 보통 어제까지. 2일 넘게 밀리면 하루 출고가 옛 기간으로 계산된다
+  // 날짜별 입고·출고는 보통 어제까지. 2일 넘게 밀리면 빈 최근 날이 「출고 0 인 재고 있던 날」로 세져 하루 출고가 낮게 잡힌다
   const dailyStale = !data.daily_through || data.daily_through < addDays(today, -2);
   const readAt = data.read_at ? kstIso(data.read_at).replace("T", " ").slice(0, 16) : "-";
   return (
     <div data-tour="inventory-freshness" className="space-y-2">
       {!stale && dailyStale && (
         <div className="rounded-lg border px-3 py-2 text-sm" style={{ background: "var(--sig-warn-surface)", borderColor: "var(--sig-warn-border)", color: "var(--sig-warn)" }}>
-          날짜별 입고·출고가 {data.daily_through ?? "없음"}까지만 들어와 있습니다. 하루 출고가 그 날까지의 기간으로 계산되어 최근 변화가 빠졌을 수 있습니다.
+          날짜별 입고·출고가 {data.daily_through ?? "없음"}까지만 들어와 있습니다. 그 뒤 날짜가 출고 0 으로 세져 하루 출고가 낮게(남은 날이 길게) 잡혔을 수 있습니다.
         </div>
       )}
       {stale && (
@@ -460,8 +457,8 @@ function Row({ row, asOf, first, active, onClick }: { row: InventoryRowX; asOf: 
         <span className="text-right" style={row.incoming ? { color: "#2563eb" } : undefined}>
           {row.incoming ? `${fmtInt(row.incoming.qty)} · ${md(row.incoming.expected_at)}` : ""}
         </span>
-        <span className="text-right" title={`최근 ${row.speed.days}일 위킵 출고 ${fmtInt(row.speed.total)}개 ÷ ${row.speed.days}일. 시트 방식: ${row.sheet_basis}`}>
-          {fmtSpeed(row.speed.perDay)}
+        <span className="text-right" title={row.speed.unknown ? `판단 불가: 최근 ${RATE_DAYS_WIDE}일 중 재고 있던 날 ${MIN_STOCK_DAYS}일 미만. 시트 방식: ${row.sheet_basis}` : `재고 있던 날 ${row.speed.days}일(최근 ${row.speed.window ?? RATE_DAYS}일 중) 위킵 출고 ${fmtInt(row.speed.total)}개 ÷ ${row.speed.days}일. 시트 방식: ${row.sheet_basis}`}>
+          {row.speed.unknown ? <span className="text-muted-foreground">판단 불가</span> : fmtSpeed(row.speed.perDay)}
           <span className="block text-[10px] text-muted-foreground">시트 {fmtSpeed(row.sheet_per_day)}</span>
         </span>
         <span data-tour={first ? "inventory-bar" : undefined}><RunwayBar row={row} asOf={asOf} /></span>
@@ -476,7 +473,7 @@ function Row({ row, asOf, first, active, onClick }: { row: InventoryRowX; asOf: 
         <div className="flex items-start gap-2">{name}<span className="ml-auto shrink-0 flex items-center gap-1"><ScaleBadge row={row} /><Badge status={row.status} coupangMissing={row.coupang_missing} /></span></div>
         <RunwayBar row={row} asOf={asOf} />
         <p className="num text-[11px] text-muted-foreground">
-          위킵 {fmtInt(row.available)}{both ? `(${fmtDays(row.runway_wekeep)})` : ""}{row.brand === "nutty" || row.coupang !== null ? ` · 쿠팡 ${coupangText(row)}${both ? `(${fmtDays(row.runway_coupang)})` : ""}${coupangSourceLabel(row) ? ` ${coupangSourceLabel(row)}` : ""}` : ""} · 하루 {fmtSpeed(row.speed.perDay)}(시트 {fmtSpeed(row.sheet_per_day)})
+          위킵 {fmtInt(row.available)}{both ? `(${fmtDays(row.runway_wekeep)})` : ""}{row.brand === "nutty" || row.coupang !== null ? ` · 쿠팡 ${coupangText(row)}${both ? `(${fmtDays(row.runway_coupang)})` : ""}${coupangSourceLabel(row) ? ` ${coupangSourceLabel(row)}` : ""}` : ""} · 하루 {row.speed.unknown ? "판단 불가" : fmtSpeed(row.speed.perDay)}(시트 {fmtSpeed(row.sheet_per_day)})
           · 소진 {md(row.stockout_date)} · {row.total_stock <= 0 ? "재고 0" : row.value === null ? "원가 없음" : fmtManWon(row.value)}
           {row.incoming ? ` · 입고 ${fmtInt(row.incoming.qty)}(${md(row.incoming.expected_at)})` : ""}
           {row.scale.basis === "sales" ? ` · 90일 판매 ${fmtManWon(row.scale.value ?? 0)}` : row.scale.basis === "shipout" ? ` · 출고 기준 ${fmtManWon(row.scale.value ?? 0)}` : ""}

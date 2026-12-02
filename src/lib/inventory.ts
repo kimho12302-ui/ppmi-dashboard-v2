@@ -59,7 +59,7 @@ export type InvBrand = "nutty" | "saip" | "ironpet" | "other";
 // scripts/tests/shared-constants.test.mjs 가 BRAND_NAMES 와 글자가 같은지 대조한다(2026-12-01 중복 정리).
 export const BRAND_LABEL: Record<InvBrand, string> = { nutty: "너티", saip: "사입", ironpet: "아이언펫", other: "기타" };
 
-export type InvStatus = "soldout" | "order" | "soon" | "restock" | "late" | "incoming" | "ok" | "over" | "nomove" | "excluded";
+export type InvStatus = "soldout" | "order" | "soon" | "restock" | "late" | "incoming" | "ok" | "over" | "nomove" | "unknown" | "excluded";
 export const STATUS_LABEL: Record<InvStatus, string> = {
   soldout: "품절",
   order: "발주 필요",
@@ -70,6 +70,8 @@ export const STATUS_LABEL: Record<InvStatus, string> = {
   ok: "정상",
   over: "과재고",
   nomove: "출고 0",
+  /** 발주서 기준 하루 판매를 못 냄: 최근 120일 중 재고 있던 날 10일 미만(2026-12-02). ④ 묶음에 둔다 */
+  unknown: "판단 불가",
   excluded: "판정 제외",
 };
 /**
@@ -81,12 +83,12 @@ export type InvGroup = "act" | "hold" | "ok" | "over" | "nomove" | "excluded";
 export const GROUP_ORDER: readonly InvGroup[] = ["act", "hold", "ok", "over", "nomove", "excluded"];
 export const GROUP_OF: Record<InvStatus, InvGroup> = {
   soldout: "act", order: "act", soon: "act", restock: "act", late: "act", incoming: "act",
-  ok: "ok", over: "over", nomove: "nomove", excluded: "excluded",
+  ok: "ok", over: "over", nomove: "nomove", unknown: "nomove", excluded: "excluded",
 };
 /** 판매 규모 등급 순서(정렬용). 등급 없음(null)은 C 와 판매 없음 사이 */
 const GRADE_ORDER: Record<ScaleGrade | "null", number> = { A: 0, B: 1, C: 2, null: 3, none: 4 };
 /** 같은 등급·같은 남은 날일 때 상태 순서 */
-const ACT_ORDER: Record<InvStatus, number> = { late: 0, soldout: 1, order: 2, soon: 3, restock: 4, incoming: 5, ok: 6, over: 7, nomove: 8, excluded: 9 };
+const ACT_ORDER: Record<InvStatus, number> = { late: 0, soldout: 1, order: 2, soon: 3, restock: 4, incoming: 5, ok: 6, over: 7, nomove: 8, unknown: 8, excluded: 9 };
 /** 보류로 보내는 상태와 등급(null = 미상: 출고는 있는데 원가가 없어 금액을 못 셈) */
 export const HOLD_STATUSES: readonly InvStatus[] = ["soldout", "order"];
 export const HOLD_GRADES: readonly (ScaleGrade | null)[] = ["C", "none", null];
@@ -673,7 +675,24 @@ export const inflowOf = (r: DailyRow) => r.shipin_qty + r.return_shipin_qty + r.
 /** 그날 마감 재고 = 시작 + 들어온 것 − 출고 */
 export const endOfDay = (r: DailyRow) => r.center_qty + inflowOf(r) - r.shipout_qty;
 
-export interface SpeedResult { from: string; to: string; days: number; total: number; perDay: number }
+export interface SpeedResult {
+  from: string;
+  to: string;
+  /** 나누는 일수. 표의 하루 출고(orderSpeed)에서는 「재고 있던 날」 수, shipoutSpeed 에서는 기간 일수 */
+  days: number;
+  /** days 동안의 출고 합(total ÷ days = perDay) */
+  total: number;
+  /** 하루 출고. 판단 불가면 0(unknown 으로 구분) */
+  perDay: number;
+  /** 발주서 기준에서 본 기간(56 또는 120). shipoutSpeed 는 없음 */
+  window?: number;
+  /** 발주서 기준으로 하루 판매를 못 냄(120일 중 재고 있던 날 10일 미만) */
+  unknown?: boolean;
+  /** 「재고 있던 날」을 셀 때 시작 재고에서 뺀 지금 못 파는 양 */
+  unsellable?: number;
+  /** 발주서가 읽는 180일(어제까지) 위킵 출고 합. 판단 불가를 「출고 0」과 가를 때 쓴다 */
+  series_total?: number;
+}
 /** 하루 출고 = 기간 출고 합 ÷ 기간 일수. 기간 끝은 to(수집된 마지막 완결일), 행 없는 날은 출고 0 */
 export function shipoutSpeed(rows: readonly DailyRow[], to: string, days: number): SpeedResult {
   const from = addDays(to, -(days - 1));
@@ -713,6 +732,77 @@ export function fillDailySeries(rows: readonly DailyRow[], from: string, to: str
     }
   }
   return out;
+}
+
+// ── 하루 출고 = 발주서와 같은 기준 (2026-12-02 김호 「표도 같은 기준으로 맞춰서 같이 배포해」) ──
+// 볼트 settings/collectors/bin/saip_order.py daily_rate() 를 그대로 옮긴 것. 스크립트를 고치면 여기도 같이 고친다.
+// 최근 56일 중 「팔 수 있는 재고가 있던 날」(그날 시작 재고 − 지금 못 파는 양 > 0 이거나 그날 출고 > 0)의 출고 평균,
+// 그런 날이 10일 미만이면 120일로 넓히고, 그래도 모자라면 판단 불가. 표·카드·상세 그래프가 이 값 하나를 쓴다.
+export const RATE_DAYS = 56;
+export const RATE_DAYS_WIDE = 120;
+export const MIN_STOCK_DAYS = 10;
+/** 발주서는 /api/inventory?sku=…&days=180 을 읽는다: 끝 = 어제, 시작 = 끝 − 179, 첫날 이어 그림은 그 7일 앞 행부터 */
+export const RATE_SERIES_DAYS = 180;
+export const RATE_SERIES_LEAD = 7;
+
+/**
+ * 지금 못 파는 양. 사입 등 = max(0, 총재고 − 가용, 하자 + 유보): 발주서 호출부(saip_order.py farmina·gonative)의 식 그대로.
+ * 너티 = 하자 + 유보만(2026-12-02 결정): 총재고에 쿠팡 재고가 들어 있어 총재고 − 가용을 쓰면 쿠팡에서 팔리는 재고가
+ * 「못 파는 양」이 된다(껌 379 vs 실제 10). 발주서는 사입만 돌려 이 문제가 없다.
+ * 날짜 기록의 하자 입고는 그날 생긴 양이라 남은 불량을 몰라서 지금 값을 날마다 뺀다.
+ */
+export function unsellableOf(r: { brand: InvBrand | string; total_stock: number; available: number; faulty: number; reserve: number }): number {
+  const held = (r.faulty || 0) + (r.reserve || 0);
+  if (r.brand === "nutty") return Math.max(0, held);
+  return Math.max(0, (r.total_stock || 0) - (r.available || 0), held);
+}
+
+export interface OrderRate {
+  /** 하루 판매. null = 판단 불가(재고 있던 날이 120일 안에 10일 미만) */
+  rate: number | null;
+  /** 평균에 쓴 「재고 있던 날」 수 */
+  days: number;
+  /** 본 기간(56 또는 120). 판단 불가면 null */
+  window: number | null;
+  /** 평균에 쓴 날들의 출고 합 */
+  total: number;
+}
+
+/**
+ * saip_order.py daily_rate(s, day, unsellable) 와 같다. series 는 /api/inventory?sku=…&days=180 의 날짜별(빈 날 포함),
+ * day 는 오늘(이 날은 빼고 하루 전부터 거꾸로 센다).
+ */
+export function orderDailyRate(series: readonly Pick<DayPoint, "date" | "start" | "shipout">[], day: string, unsellable = 0): OrderRate {
+  const byDate = new Map(series.map((x) => [x.date, x]));
+  for (const back of [RATE_DAYS, RATE_DAYS_WIDE]) {
+    const outs: number[] = [];
+    for (let i = 1; i <= back; i += 1) {
+      const x = byDate.get(addDays(day, -i));
+      if (x && (x.start - unsellable > 0 || x.shipout > 0)) outs.push(x.shipout);
+    }
+    if (outs.length >= MIN_STOCK_DAYS) {
+      const total = outs.reduce((a, b) => a + b, 0);
+      return { rate: total / outs.length, days: outs.length, window: back, total };
+    }
+  }
+  return { rate: null, days: 0, window: null, total: 0 };
+}
+
+/**
+ * 표의 하루 출고. 발주서가 읽는 것과 같은 180일 날짜별(앞 7일 행으로 첫날을 이어 그림)을 만들어 orderDailyRate 에 넣는다.
+ * rows = 이 SKU 의 위킵 날짜별 원천(합친 것), today = 오늘(KST, 발주서를 돌리는 날)
+ */
+export function orderSpeed(rows: readonly DailyRow[], today: string, unsellable: number): SpeedResult {
+  const to = addDays(today, -1);
+  const from = addDays(to, -(RATE_SERIES_DAYS - 1));
+  const lead = addDays(from, -RATE_SERIES_LEAD);
+  const series = fillDailySeries(rows.filter((r) => r.ymd >= lead), from, to);
+  const r = orderDailyRate(series, today, unsellable);
+  const window = r.window ?? RATE_DAYS_WIDE;
+  return {
+    from: addDays(today, -window), to, days: r.days, total: r.total, perDay: r.rate ?? 0,
+    window, unknown: r.rate === null, unsellable, series_total: series.reduce((a, p) => a + p.shipout, 0),
+  };
 }
 
 /** 남은 날. 속도 0 이면 null(계산 불가) */
@@ -992,7 +1082,14 @@ export function computeInventory(input: ComputeInput): InventoryResult {
     const wekeepSide = available + (transit ?? 0) + (internal ?? 0);
     const total = wekeepSide + (coupang ?? 0);
 
-    const speed = through ? shipoutSpeed(dailyBySku.get(s.sku_no) ?? [], through, window) : { from: "", to: "", days: window, total: 0, perDay: 0 };
+    // 하루 출고 = 발주서 기준(재고 있던 날 56일 평균, 10일 미만이면 120일). 못 파는 양은 총재고(쿠팡 포함)·가용·하자·유보로
+    const unsellable = unsellableOf({ brand, total_stock: total, available, faulty: Number(s.faulty_qty) || 0, reserve: Number(s.reserve_qty) || 0 });
+    const speed = orderSpeed(dailyBySku.get(s.sku_no) ?? [], today, unsellable);
+    /** 위킵 쪽 남은 날이 없을 때 이유(판단 불가 · 출고 0) */
+    // 판단 불가인데 180일 동안 출고가 한 번도 없으면 「출고 0」(안 팔린 것은 확실). 출고가 있었으면 「판단 불가」(팔리는 상품일 수 있음)
+    const unknownSold = !!speed.unknown && (speed.series_total ?? 0) > 0;
+    const wNull = unknownSold ? `위킵 쪽 판단 불가(최근 ${RATE_DAYS_WIDE}일 중 재고 있던 날 ${MIN_STOCK_DAYS}일 미만)`
+      : speed.unknown ? `위킵 쪽은 최근 ${RATE_SERIES_DAYS}일 출고 0` : `위킵 쪽은 재고 있던 ${speed.days}일 동안 출고 0`;
     const sheetPerDay = brand === "nutty"
       ? (s.month_avg_shipout_qty != null ? Number(s.month_avg_shipout_qty) / SHEET_MONTH_DAYS : null)
       : (s.daily_avg_shipout_qty != null ? Number(s.daily_avg_shipout_qty) : null);
@@ -1047,24 +1144,31 @@ export function computeInventory(input: ComputeInput): InventoryResult {
       status = "soldout";
       reason = coupangMissing ? "위킵 품절(쿠팡 미입력): 위킵·이동·내부 재고 0, 쿠팡 재고는 입력되지 않아 모름" : "위킵·쿠팡·이동·내부 재고 합 0";
     }
-    else if (runway === null) { status = "nomove"; reason = `최근 ${window}일 출고 0. 남은 날을 계산할 수 없음${missingNote}`; }
+    else if (runway === null && unknownSold) {
+      status = "unknown";
+      reason = `판단 불가: 최근 ${RATE_DAYS_WIDE}일 중 재고 있던 날이 ${MIN_STOCK_DAYS}일 미만이라 하루 출고를 못 냄(발주서도 사람 판단)${missingNote}`;
+    }
+    else if (runway === null) {
+      status = "nomove";
+      reason = `${speed.unknown ? `최근 ${RATE_SERIES_DAYS}일` : `재고 있던 ${speed.days}일 동안`} 위킵 출고 0. 남은 날을 계산할 수 없음${missingNote}`;
+    }
     else {
       status = statusFromRunway(runway, t);
       const cSide = `쿠팡 쪽(${coupangSource === "wing" ? `WING ${coupangAsOf}` : `손 입력 ${coupangAsOf}`})`;
       const side = runwayC !== null && runwayW !== null ? (runwayC <= runwayW ? cSide : "위킵 쪽") : runwayC !== null ? cSide : "위킵 쪽";
-      reason = `${side} 남은 ${r1(runway)}일 (발주 필요 ≤ ${t.warn} · 곧 발주 ≤ ${t.soon} · 과재고 > ${t.over}, ${t.basis})${missingNote}`;
+      reason = `${side} 남은 ${r1(runway)}일 (발주 필요 ≤ ${t.warn} · 곧 발주 ≤ ${t.soon} · 과재고 > ${t.over}, ${t.basis})${runwayW === null ? ` · ${wNull}` : ""}${missingNote}`;
       const inFlight = (coupangInbound ?? 0) + (rgSku?.inbound_requested ?? 0);
       const restock = isCoupangRestock(status, runwayW, runwayC, wekeepSide, t, { coupang: coupangSellable ?? 0, coupangPerDay: coupangPerDay ?? 0, inFlight });
       if (restock === "covered") {
         // 쿠팡 쪽은 짧지만 이미 보내는 중(입고 중 + 입고 요청)인 수량으로 곧 발주 기준을 넘는다: 같은 요청을 두 번 하지 않게 위킵 쪽으로만 판정
         status = runwayW === null ? "ok" : statusFromRunway(runwayW, t);
         reason = `쿠팡 쪽 남은 ${r1(runwayC ?? 0)}일이나 입고 중·입고 요청 ${inFlight}개 포함하면 ${r1(((coupangSellable ?? 0) + inFlight) / (coupangPerDay || 1))}일: `
-          + `이미 보내는 중이라 위킵 쪽(${runwayW === null ? `재고 ${wekeepSide}개, 최근 출고 0` : `${r1(runwayW)}일`})으로 판정 (${t.basis})`;
+          + `이미 보내는 중이라 위킵 쪽(${runwayW === null ? `재고 ${wekeepSide}개, ${wNull}` : `${r1(runwayW)}일`})으로 판정 (${t.basis})`;
       } else if (restock === "restock") {
         // 쿠팡 쪽만 짧고 위킵에는 넉넉하다: 할 일은 발주가 아니라 위킵 → 쿠팡 입고 요청(2026-11-10 김호 결정)
         const inb = coupangInbound ? ` · 쿠팡 입고 중 ${coupangInbound}개 포함하면 ${r1(runwayCIn ?? 0)}일` : "";
         const req = rgSku?.inbound_requested ? ` · 입고 요청만 하고 위킵 미출고 ${rgSku.inbound_requested}개` : "";
-        reason = `쿠팡 쪽 남은 ${r1(runwayC ?? 0)}일인데 위킵 쪽은 ${runwayW === null ? `재고 ${wekeepSide}개(최근 출고 0)` : `${r1(runwayW)}일치`} 있음: `
+        reason = `쿠팡 쪽 남은 ${r1(runwayC ?? 0)}일인데 위킵 쪽은 ${runwayW === null ? `재고 ${wekeepSide}개(${wNull})` : `${r1(runwayW)}일치`} 있음: `
           + `발주가 아니라 위킵에서 쿠팡으로 입고 요청${inb}${req} (곧 발주 ≤ ${t.soon}, ${t.basis})`;
         status = "restock";
       }
