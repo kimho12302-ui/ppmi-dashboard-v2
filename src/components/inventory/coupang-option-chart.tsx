@@ -9,26 +9,11 @@ import { Bar, Cell, ComposedChart, Line, ReferenceArea, ReferenceDot, Responsive
 import type { RgOptionChart, RgSeriesPoint } from "@/lib/coupang-rg-history";
 import { gridProps, lineDot, tooltipProps, xAxisProps, yAxisProps, activeDotProps, barProps, TIP_CARD, BAR_RADIUS } from "@/components/charts/chart-style";
 import { fmtInt, md } from "./inventory-ui";
-
-const STOCK_COLOR = "rgb(100 116 139 / 0.8)";
-const SOLD_COLOR = "var(--foreground)";
-const ARRIVAL_COLOR = "#2563eb";
-const FLAG_COLOR = "var(--sig-danger)";
-/** 추정 막대 투명도(기록 막대보다 옅게) */
-const EST_OPACITY = 0.35;
+import { ARRIVAL_COLOR, ArrivalMark, EST_OPACITY, FLAG_COLOR, LineSwatch, SOLD_COLOR, STOCK_COLOR, Swatch, niceTicks } from "./stock-chart-parts";
 
 type Unit = "option" | "product";
 interface ChartResponse extends Partial<RgOptionChart> { error?: string; setupNeeded?: boolean }
 interface Point extends RgSeriesPoint { shown: number | null }
-
-/** y축 눈금: 막대·선 중 큰 값 × 1.18(입고 ▲ 글자 자리)까지 1·2·2.5·5 × 10ⁿ 간격 4칸 안팎 */
-function niceTicks(max: number): number[] {
-  const raw = Math.max(10, max * 1.18);
-  const mag = 10 ** Math.floor(Math.log10(raw / 4));
-  const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((x) => raw / x <= 5) ?? 10 * mag;
-  const top = Math.ceil(raw / step) * step;
-  return Array.from({ length: Math.round(top / step) + 1 }, (_, i) => i * step);
-}
 
 export function CoupangOptionChart({ vendorItemId, packQty }: { vendorItemId: string; packQty: number | null }) {
   const [data, setData] = useState<ChartResponse | null>(null);
@@ -106,22 +91,11 @@ export function CoupangOptionChart({ vendorItemId, packQty }: { vendorItemId: st
   );
 }
 
-function ArrivalMark({ cx, cy, text }: { cx?: number; cy?: number; text: string }) {
-  if (cx == null || cy == null) return <g />;
-  const y = cy - 5;
-  return (
-    <g pointerEvents="none">
-      <path d={`M${cx - 5},${y} L${cx + 5},${y} L${cx},${y - 7} Z`} fill={ARRIVAL_COLOR} />
-      <text x={cx} y={y - 10} textAnchor="middle" fontSize={11} fontWeight={600} fill={ARRIVAL_COLOR}>{text}</text>
-    </g>
-  );
-}
-
 function Legend() {
-  const sw = (style: React.CSSProperties) => <span className="inline-block w-3 h-2.5 rounded-sm align-middle mr-1" style={style} />;
+  const sw = (style: React.CSSProperties) => <Swatch style={style} />;
   return (
     <p className="flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-muted-foreground">
-      <span><span className="inline-block w-3 align-middle mr-1 border-t-2" style={{ borderColor: SOLD_COLOR }} />하루 판매</span>
+      <span><LineSwatch color={SOLD_COLOR} />하루 판매</span>
       <span>{sw({ background: STOCK_COLOR })}아침 재고(기록)</span>
       <span>{sw({ background: STOCK_COLOR, opacity: EST_OPACITY })}추정(기록 없는 날·판매중지)</span>
       <span>{sw({ background: FLAG_COLOR, height: 3 })}재고 0 또는 판매중지</span>

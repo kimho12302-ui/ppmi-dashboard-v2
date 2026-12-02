@@ -1,27 +1,18 @@
 "use client";
 
 // 행을 누르면 열리는 상품 하나의 상세 (기획 v2). 그래프는 한 번에 하나.
-//   위: 재고 선(그날 시작 재고) + 오늘 가용에서 하루 출고만큼 줄어드는 예상 소진 점선
-//   아래: 입고(위로) · 출고(아래로) 막대. 기간 전체 날짜를 축에 두고, 움직임이 없는 날은 0
+//   그래프: 「하루 출고와 아침 재고」(product-stock-chart.tsx, 2026-12-02 쿠팡 옵션 그래프와 같은 문법으로 바꿈)
+//     막대 = 그날 시작 재고(행 없는 날은 이어 그려 옅게), 검은 선 = 출고, ▲ = 입고, 주황 점선 = 오늘부터 예상, 위에 예상 소진일 글자
 //   맨 아래: 날짜별 원본 표(위킵 날짜별 그대로)
-// 공용 그래프 스타일(components/charts)은 다른 작업이 바꾸는 중이라 쓰지 않고 이 파일에서 그린다.
 import { useEffect, useMemo, useState } from "react";
-import { Bar, CartesianGrid, ComposedChart, Line, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { COUPANG_RG_SALES_DAYS, RG_OPTION_SOON_DAYS, compareRgOptions, forecastLine, RUNWAY_AXIS_DAYS, type DayPoint, type InventoryRow } from "@/lib/inventory";
+import { COUPANG_RG_SALES_DAYS, RG_OPTION_SOON_DAYS, compareRgOptions, type DayPoint, type InventoryRow } from "@/lib/inventory";
 import { coupangSourceLabel, coupangText, fmt1, fmtInt, fmtWon, md, scaleTitle, type InventoryRowX } from "./inventory-ui";
 import { ExpiryLots } from "./expiry-cell";
 import { RgHealthCell, RgInboundCell, RgStatusBadge } from "./coupang-option-table";
-
-const DAYS = [
-  { key: "30", label: "30일" }, { key: "90", label: "90일" }, { key: "180", label: "180일" }, { key: "all", label: "1월부터" },
-] as const;
-type DaysKey = (typeof DAYS)[number]["key"];
-
-interface DetailResponse { series?: DayPoint[]; from?: string; to?: string; setupNeeded?: boolean; error?: string }
-interface ChartPoint { date: string; stock?: number; forecast?: number; inflow?: number; outflow?: number }
+import { ProductStockChart, type DetailDaysKey, type DetailResponse } from "./product-stock-chart";
 
 export function InventoryDetail({ row, asOf, windowDays }: { row: InventoryRowX; asOf: string | null; windowDays: number }) {
-  const [days, setDays] = useState<DaysKey>("90");
+  const [days, setDays] = useState<DetailDaysKey>("90");
   const [data, setData] = useState<DetailResponse | null>(null);
   const [failed, setFailed] = useState(false);
 
@@ -36,27 +27,17 @@ export function InventoryDetail({ row, asOf, windowDays }: { row: InventoryRowX;
     return () => { alive = false; };
   }, [row.sku_no, days]);
 
-  const perDay = row.speed.perDay + (row.coupang_per_day ?? 0);
-  const chart = useMemo<ChartPoint[]>(() => {
-    const series = data?.series ?? [];
-    const pts: ChartPoint[] = series.map((p) => ({
-      date: p.date, stock: p.start, inflow: p.shipin + p.returned + p.faulty + p.damage, outflow: -p.shipout,
-    }));
-    // 예상 소진: 오늘(스냅샷 날) 가용 + 이동·내부(+ 쿠팡) 에서 시작. 120일 넘게 버티면 120일에서 멈춘다
-    if (asOf && perDay > 0 && row.total_stock > 0) {
-      const f = forecastLine(asOf, row.total_stock, perDay, RUNWAY_AXIS_DAYS);
-      const byDate = new Map(pts.map((p) => [p.date, p]));
-      for (const q of f) {
-        const hit = byDate.get(q.date);
-        if (hit) hit.forecast = q.value;
-        else pts.push({ date: q.date, forecast: q.value });
-      }
-      // 마지막 실측 점과 예상 점선이 이어지게
-      const last = pts.filter((p) => p.stock !== undefined).at(-1);
-      if (last && last.date < asOf) last.forecast = last.stock;
-    }
-    return pts.sort((a, b) => (a.date < b.date ? -1 : 1));
-  }, [data, asOf, perDay, row.total_stock]);
+  // 예상 소진(발주서 기준)은 최근 120일까지 보므로 기간 버튼과 따로 180일을 한 번 읽는다(발주서 스크립트와 같은 요청)
+  const [rateSeries, setRateSeries] = useState<DayPoint[] | null | "failed">(null);
+  useEffect(() => {
+    let alive = true;
+    setRateSeries(null);
+    fetch(`/api/inventory?sku=${encodeURIComponent(row.sku_no)}&days=180`)
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+      .then((j: DetailResponse) => { if (alive) setRateSeries(j.series ?? "failed"); })
+      .catch(() => { if (alive) setRateSeries("failed"); });
+    return () => { alive = false; };
+  }, [row.sku_no]);
 
   const table = useMemo(() => [...(data?.series ?? [])].reverse(), [data]);
 
@@ -91,57 +72,7 @@ export function InventoryDetail({ row, asOf, windowDays }: { row: InventoryRowX;
 
       {row.coupang_rg && <CoupangOptions row={row} />}
 
-      <div className="rounded-lg border bg-card">
-        <div className="flex flex-wrap items-center justify-between gap-2 px-3 pt-3">
-          <div>
-            <p className="text-sm font-semibold">나가고 들어온 것</p>
-            <p className="text-[11px] text-muted-foreground">가로 = 날짜(빠진 날 없음) · 위 = 그날 시작 재고(실선)와 오늘부터 예상 소진(점선) · 아래 = 입고(위로)·출고(아래로)</p>
-          </div>
-          <div className="flex gap-1 rounded-md bg-muted p-0.5" role="group" aria-label="그래프 기간">
-            {DAYS.map((d) => (
-              <button key={d.key} type="button" onClick={() => setDays(d.key)} aria-pressed={days === d.key}
-                className={`px-2 py-0.5 rounded text-xs ${days === d.key ? "bg-card shadow-sm text-foreground" : "text-muted-foreground"}`}>{d.label}</button>
-            ))}
-          </div>
-        </div>
-        {failed && <p className="p-4 text-sm" style={{ color: "var(--sig-danger)" }}>날짜별 재고를 읽지 못했습니다. 못 읽은 것은 0 이 아닙니다.</p>}
-        {data?.setupNeeded && <p className="p-4 text-sm text-muted-foreground">위킵 날짜별 표가 아직 없습니다(SQL 실행 전).</p>}
-        {!data && !failed && <div className="m-3 h-56 rounded bg-muted/40 animate-pulse" />}
-        {data?.series && (
-          <div className="px-1 pb-2">
-            <div className="h-48">
-              <ResponsiveContainer width="100%" height="100%">
-                <ComposedChart data={chart} syncId={`inv-${row.sku_no}`} margin={{ top: 18, right: 12, left: 0, bottom: 0 }}>
-                  <CartesianGrid vertical={false} stroke="var(--border)" strokeDasharray="2 4" />
-                  <XAxis dataKey="date" hide />
-                  <YAxis width={44} tick={{ fontSize: 10, fill: "var(--muted-foreground)" }} allowDecimals={false} />
-                  <Tooltip content={<StockTip />} />
-                  {asOf && <ReferenceLine x={asOf} stroke="var(--muted-foreground)" strokeDasharray="3 3" label={{ value: "오늘", fontSize: 10, fill: "var(--muted-foreground)", position: "top" }} />}
-                  <Line type="stepAfter" dataKey="stock" stroke="var(--foreground)" strokeWidth={1.6} dot={false} isAnimationActive={false} connectNulls={false} />
-                  <Line type="linear" dataKey="forecast" stroke="#ea580c" strokeWidth={1.6} strokeDasharray="5 4" dot={false} isAnimationActive={false} />
-                </ComposedChart>
-              </ResponsiveContainer>
-            </div>
-            <div className="h-28">
-              <ResponsiveContainer width="100%" height="100%">
-                <ComposedChart data={chart} syncId={`inv-${row.sku_no}`} margin={{ top: 4, right: 12, left: 0, bottom: 0 }} stackOffset="sign">
-                  <CartesianGrid vertical={false} stroke="var(--border)" strokeDasharray="2 4" />
-                  <XAxis dataKey="date" tickFormatter={md} tick={{ fontSize: 10, fill: "var(--muted-foreground)" }} minTickGap={24} />
-                  <YAxis width={44} tick={{ fontSize: 10, fill: "var(--muted-foreground)" }} allowDecimals={false} tickFormatter={(v: number) => fmtInt(Math.abs(v))} />
-                  <Tooltip content={<FlowTip />} />
-                  <ReferenceLine y={0} stroke="var(--border)" />
-                  <Bar dataKey="inflow" stackId="f" fill="#2563eb" isAnimationActive={false} />
-                  <Bar dataKey="outflow" stackId="f" fill="rgb(100 116 139 / 0.75)" isAnimationActive={false} />
-                </ComposedChart>
-              </ResponsiveContainer>
-            </div>
-            <p className="px-3 text-[11px] text-muted-foreground">
-              재고 선은 위킵이 매일 주는 「그날 시작 재고」입니다. 위킵은 재고도 움직임도 없는 날 행을 안 줘서, 그런 날은 전날 마감 재고를 이어 그립니다.
-              점선은 지금 재고({fmtInt(row.total_stock)}개)를 하루 {fmt1(perDay)}개씩 쓴다고 본 것이며 120일에서 멈춥니다.
-            </p>
-          </div>
-        )}
-      </div>
+      <ProductStockChart row={row} asOf={asOf} data={data} rateSeries={rateSeries} failed={failed} days={days} onDays={setDays} />
 
       {data?.series && (
         <div className="rounded-lg border bg-card overflow-hidden">
@@ -189,29 +120,6 @@ function Fact({ title, children }: { title: string; children: React.ReactNode })
     <div className="rounded-lg border bg-card p-2.5">
       <p className="text-[11px] font-semibold text-muted-foreground mb-1">{title}</p>
       <div className="leading-relaxed">{children}</div>
-    </div>
-  );
-}
-
-interface TipProps { active?: boolean; payload?: { payload: ChartPoint }[] }
-function StockTip({ active, payload }: TipProps) {
-  const p = payload?.[0]?.payload;
-  if (!active || !p) return null;
-  return (
-    <div className="rounded-md border bg-card px-2 py-1.5 text-xs shadow-sm num">
-      <p className="font-medium">{p.date}</p>
-      {p.stock !== undefined && <p>시작 재고 {fmtInt(p.stock)}</p>}
-      {p.forecast !== undefined && <p style={{ color: "#ea580c" }}>예상 {fmtInt(p.forecast)}</p>}
-    </div>
-  );
-}
-function FlowTip({ active, payload }: TipProps) {
-  const p = payload?.[0]?.payload;
-  if (!active || !p || p.inflow === undefined) return null;
-  return (
-    <div className="rounded-md border bg-card px-2 py-1.5 text-xs shadow-sm num">
-      <p className="font-medium">{p.date}</p>
-      <p>들어옴 {fmtInt(p.inflow)} · 출고 {fmtInt(Math.abs(p.outflow ?? 0))}</p>
     </div>
   );
 }
