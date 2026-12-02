@@ -191,7 +191,7 @@ function Tip({ active, payload }: TipProps) {
   }
   const stock = p.kind === "carried"
     ? `기록 없음: 전날 마감 ${fmtInt(p.stock)}개를 이어 그림 (위킵은 재고도 움직임도 없는 날 행을 안 줌)`
-    : p.kind === "zero" ? "아침 재고 0개 · 품절(위킵 기록)" : `아침 재고 ${fmtInt(p.stock)}개`;
+    : p.kind === "zero" ? ((p.shipout ?? 0) > 0 ? "아침 재고 0개(위킵 기록) · 그날 들어온 것에서 출고" : "아침 재고 0개 · 품절(위킵 기록)") : `아침 재고 ${fmtInt(p.stock)}개`;
   const other = [p.returned ? `반품 +${p.returned}` : "", p.faulty ? `하자 입고 +${p.faulty}` : "", p.damage ? `파손 입고 +${p.damage}` : ""].filter(Boolean).join(" · ");
   return (
     <div className={`${TIP_CARD} num`}>
