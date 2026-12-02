@@ -111,7 +111,7 @@ export function ProductStockChart({ row, asOf, data, rateSeries, failed, days, o
                 )}
                 {info?.kind === "date" && info.date !== today && dates.has(info.date) && (
                   <ReferenceLine x={info.date} stroke={FORECAST_COLOR} strokeOpacity={0.7}
-                    label={{ value: "예상 소진", fontSize: 10, fill: FORECAST_COLOR, position: "insideTopRight" }} />
+                    label={<ForecastLabel />} />
                 )}
                 <Line type="linear" dataKey="shipout" stroke={SOLD_COLOR} strokeWidth={1.8} dot={lineDot(past)} connectNulls={false}
                   isAnimationActive={false} {...activeDotProps} />
@@ -124,6 +124,14 @@ export function ProductStockChart({ row, asOf, data, rateSeries, failed, days, o
         </div>
       )}
     </div>
+  );
+}
+
+/** 「예상 소진」 세로선 글자. 「오늘」(그림 위쪽 바깥)과 겹치지 않게 그림 안쪽으로 한 줄 내려 선 왼쪽에 둔다(375 폭) */
+function ForecastLabel({ viewBox }: { viewBox?: { x?: number; y?: number } }) {
+  if (viewBox?.x == null || viewBox?.y == null) return null;
+  return (
+    <text x={viewBox.x - 3} y={viewBox.y + 22} textAnchor="end" fontSize={10} fill={FORECAST_COLOR} pointerEvents="none">예상 소진</text>
   );
 }
 
@@ -207,7 +215,7 @@ function Notes({ row, unsellable }: { row: InventoryRowX; unsellable: number }) 
       검은 선은 그날 위킵 출고, ▲ 는 그날 위킵 입고(보통 다음 날 아침 재고부터 반영)이고, 반품·하자·파손 입고는 툴팁과 아래 표에 있습니다.
       {" "}예상 소진과 주황 점선은 발주서와 같은 기준입니다. 하루 = 최근 {RATE_DAYS}일 중 팔 수 있는 재고가 있던 날(시작 재고에서 「못 파는 양」 {fmtInt(unsellable)}개를 뺀 값이 0 보다 크거나 그날 출고가 있음)의 출고 평균이고,
       그런 날이 {MIN_STOCK_DAYS}일 미만이면 {RATE_DAYS_WIDE}일로 넓힙니다. 재고는 위킵 가용이고, 점선은 고른 기간 길이(최소 30일, 최대 {RUNWAY_AXIS_DAYS}일)까지만 그립니다.
-      「못 파는 양」은 발주서 식 그대로 (총재고 − 위킵 가용)과 (하자 + 유보) 중 큰 쪽{row.coupang !== null ? "이라 이 상품은 쿠팡 재고가 섞여 실제 불량보다 클 수 있습니다" : ""}.
+      「못 파는 양」은 발주서 식 그대로 (총재고 − 위킵 가용)과 (하자 + 유보) 중 큰 쪽{row.brand === "nutty" ? "인데, 너티는 총재고에 쿠팡 재고가 들어 있어 하자 + 유보만 씁니다" : ""}.
       표의 「소진」 칸과 상태 판정은 최근 {row.speed.days}일 출고 ÷ {row.speed.days}일{row.coupang !== null ? "(쿠팡 쪽 포함)" : ""} 기준이라 날짜가 다를 수 있습니다.
       {row.coupang !== null ? " 쿠팡 재고는 이 그래프에 없습니다(위 「쿠팡 로켓그로스 옵션별」 표와 「쿠팡 옵션별」 보기)." : ""}
     </p>

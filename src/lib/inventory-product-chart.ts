@@ -96,11 +96,15 @@ export const RATE_DAYS_WIDE = 120;
 export const MIN_STOCK_DAYS = 10;
 
 /**
- * 지금 못 파는 양 = max(0, 총재고 − 가용, 하자 + 유보). 발주서 호출부(saip_order.py farmina·gonative)의 식 그대로.
+ * 지금 못 파는 양. 사입 등 = max(0, 총재고 − 가용, 하자 + 유보): 발주서 호출부(saip_order.py farmina·gonative)의 식 그대로.
+ * 너티 = 하자 + 유보만(2026-12-02 결정): 재고 화면 총재고에 쿠팡 재고가 들어 있어 총재고 − 가용을 쓰면 쿠팡에서 팔리는 재고가
+ * 「못 파는 양」이 된다(껌 379 vs 실제 10). 발주서는 사입만 돌려 이 문제가 없다.
  * 날짜 기록의 하자 입고는 그날 생긴 양이라 남은 불량을 몰라서 지금 값을 날마다 뺀다.
  */
-export function unsellableOf(r: Pick<InventoryRow, "total_stock" | "available" | "faulty" | "reserve">): number {
-  return Math.max(0, (r.total_stock || 0) - (r.available || 0), (r.faulty || 0) + (r.reserve || 0));
+export function unsellableOf(r: Pick<InventoryRow, "brand" | "total_stock" | "available" | "faulty" | "reserve">): number {
+  const held = (r.faulty || 0) + (r.reserve || 0);
+  if (r.brand === "nutty") return Math.max(0, held);
+  return Math.max(0, (r.total_stock || 0) - (r.available || 0), held);
 }
 
 export interface OrderRate {

@@ -139,6 +139,16 @@ test("하루 판매: 불량만 남은 상품은 못 파는 양을 날마다 빼�
   assert.equal(unsellableOf({ total_stock: 0, available: 0, faulty: 0, reserve: 0 }), 0);
 });
 
+test("못 파는 양: 너티는 총재고에 쿠팡 재고가 섞여 하자 + 유보만(껌: 총재고 1204 − 가용 825 = 379 아님)", () => {
+  const gum = { brand: "nutty", total_stock: 1204, available: 825, faulty: 7, reserve: 3 };
+  assert.equal(unsellableOf(gum), 10);
+  assert.equal(unsellableOf({ ...gum, brand: "saip" }), 379); // 사입은 발주서 식 그대로
+  // 위킵 시작 재고 300 인 날: 379 를 빼면 재고 없던 날로 빠지지만 10 을 빼면 센다
+  const s = days(TODAY, 180, (i) => (i <= 30 ? { start: 300, shipout: 0 } : i <= 56 ? { start: 900, shipout: 10 } : { start: 0, shipout: 0 }));
+  assert.deepEqual(orderDailyRate(s, TODAY, unsellableOf(gum)), { rate: 260 / 56, days: 56, window: 56 });
+  assert.deepEqual(orderDailyRate(s, TODAY, unsellableOf({ ...gum, brand: "saip" })), { rate: 10, days: 26, window: 56 });
+});
+
 test("예상 소진: 위킵 가용 ÷ 발주서 하루 판매, 날짜는 오늘 + 남은 날 내림", () => {
   const r = { rate: 6.25, days: 20, window: 56 };
   assert.deepEqual(stockoutInfo(53, r, TODAY), { kind: "date", date: "2026-12-10", stock: 53, perDay: 6.25, runway: 8.48, days: 20, window: 56 });
