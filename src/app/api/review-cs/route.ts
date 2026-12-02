@@ -10,6 +10,7 @@
 //   ③ 고객 문의(가림본)가 Vercel 데이터 캐시에 남지 않게
 import { NextRequest, NextResponse } from "next/server";
 import { reviewCsDb, loadAsks, loadKnowledge, loadScreen } from "@/lib/review-cs";
+import { isInternalKnowledgeKey } from "@/lib/review-cs-links";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -31,6 +32,8 @@ export async function GET(req: NextRequest) {
     if (part === "knowledge") {
       const key = req.nextUrl.searchParams.get("key") ?? "";
       if (!key || key.length > 200) return NextResponse.json({ error: "key 가 필요합니다" }, { status: 400, headers: NO_STORE });
+      // 내부 줄(밑줄 시작, 재고 화면용 유통기한 원장 등)은 상품 참고가 아니다. 재고 화면은 /api/inventory 로 본다
+      if (isInternalKnowledgeKey(key)) return NextResponse.json({ error: "상품 참고가 아닌 내부 항목입니다" }, { status: 404, headers: NO_STORE });
       const res = await loadKnowledge(ready.client, key);
       if (res.kind === "setup") return setup(res.why);
       if (res.kind === "error") return failed("knowledge", `${res.error?.code ?? ""} ${res.error?.message ?? ""}`);

@@ -1,5 +1,6 @@
 // 재고 화면 색·숫자 표기 (2026-11-10). 상태 색은 기획 v2: 품절 빨강 · 발주 필요 주황 · 곧 발주 노랑 · 입고 대기 파랑 · 과재고 회색.
 import { ABC_A_SHARE, ABC_B_SHARE, SCALE_LABEL, SCALE_POOL_LABEL, type InvGroup, type InvStatus, type InventoryResult, type InventoryRow, type ScaleGrade } from "@/lib/inventory";
+import type { ExpiryTone, SkuExpiry } from "@/lib/inventory-expiry";
 
 export interface Tone { color: string; surface: string; border: string }
 export const STATUS_TONE: Record<InvStatus, Tone> = {
@@ -73,7 +74,13 @@ export const fmtManWon = (n: number) => (n >= 10000 ? `${Math.round(n / 10000).t
 /** 11-18 처럼 월-일 */
 export const md = (ymd: string | null | undefined) => (ymd ? ymd.slice(5) : "-");
 
-export type InventoryResponse = (InventoryResult & { mode: "db" | "dev-files"; missing: string[]; today: string; scale_error?: string | null; coupang_rg_error?: string | null; setupNeeded?: false })
+/** 응답의 재고 행: 계산 결과 + 유통기한(원장에 없으면 null, 2026-12-02) */
+export type InventoryRowX = InventoryRow & { expiry?: SkuExpiry | null };
+/** 유통기한 원장 요약(/api/inventory). null = 원장 줄이 없거나 관리자 키·표가 없음 */
+export interface ExpiryLedgerInfo { pulled_at: string | null; rows: number; skipped: number; matched: number; unmatched: string[] }
+
+export type InventoryResponse = (Omit<InventoryResult, "rows"> & { rows: InventoryRowX[]; mode: "db" | "dev-files"; missing: string[]; today: string; scale_error?: string | null; coupang_rg_error?: string | null;
+  expiry_ledger?: ExpiryLedgerInfo | null; expiry_error?: string | null; setupNeeded?: false })
   | { setupNeeded: true; mode: "db" | "dev-files"; missing: string[] };
 
 /** 쿠팡 재고 출처 한 마디: 「WING 11-10」(로켓그로스 자동값) · 「손 입력 11-08」. 값이 없으면 null */
@@ -82,3 +89,12 @@ export const coupangSourceLabel = (row: Pick<InventoryRow, "coupang_source" | "c
 /** 쿠팡 칸 글자: 값 · 미입력(너티인데 아무 값도 없음) · -(쿠팡에 이 SKU 옵션이 없음) */
 export const coupangText = (row: Pick<InventoryRow, "coupang" | "coupang_missing">) =>
   row.coupang !== null ? fmtInt(row.coupang) : row.coupang_missing ? "미입력" : "-";
+
+/**
+ * 유통기한 색(2026-12-02). 새 색을 만들지 않고 상태 색을 그대로 쓴다: 지남·3개월 안 임박 = 품절 빨강, 6개월 안 = 발주 필요 주황,
+ * 그 밖 = 정상(기본 글자). 「재확인」 배지는 출고 0 회색(RECHECK_TONE)
+ */
+export const EXPIRY_TONE: Record<ExpiryTone, Tone> = {
+  past: STATUS_TONE.soldout, soon: STATUS_TONE.soldout, warn: STATUS_TONE.order, normal: { ...STATUS_TONE.ok, color: "var(--foreground)" },
+};
+export const RECHECK_TONE: Tone = STATUS_TONE.nomove;

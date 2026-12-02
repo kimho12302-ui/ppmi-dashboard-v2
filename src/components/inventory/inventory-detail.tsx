@@ -8,7 +8,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { Bar, CartesianGrid, ComposedChart, Line, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { COUPANG_RG_SALES_DAYS, RG_OPTION_SOON_DAYS, compareRgOptions, forecastLine, RUNWAY_AXIS_DAYS, type DayPoint, type InventoryRow } from "@/lib/inventory";
-import { coupangSourceLabel, coupangText, fmt1, fmtInt, fmtWon, md, scaleTitle } from "./inventory-ui";
+import { coupangSourceLabel, coupangText, fmt1, fmtInt, fmtWon, md, scaleTitle, type InventoryRowX } from "./inventory-ui";
+import { ExpiryLots } from "./expiry-cell";
 import { RgHealthCell, RgInboundCell, RgStatusBadge } from "./coupang-option-table";
 
 const DAYS = [
@@ -19,7 +20,7 @@ type DaysKey = (typeof DAYS)[number]["key"];
 interface DetailResponse { series?: DayPoint[]; from?: string; to?: string; setupNeeded?: boolean; error?: string }
 interface ChartPoint { date: string; stock?: number; forecast?: number; inflow?: number; outflow?: number }
 
-export function InventoryDetail({ row, asOf, windowDays }: { row: InventoryRow; asOf: string | null; windowDays: number }) {
+export function InventoryDetail({ row, asOf, windowDays }: { row: InventoryRowX; asOf: string | null; windowDays: number }) {
   const [days, setDays] = useState<DaysKey>("90");
   const [data, setData] = useState<DetailResponse | null>(null);
   const [failed, setFailed] = useState(false);
@@ -70,6 +71,7 @@ export function InventoryDetail({ row, asOf, windowDays }: { row: InventoryRow; 
           위킵 가용 <b className="num">{fmtInt(row.available)}</b>
           <OtherStock row={row} />
           <span className="block text-muted-foreground">안전 {fmtInt(row.safe)} · 유보 {fmtInt(row.reserve)} · 하자 {fmtInt(row.faulty)} (판정에 안 씀)</span>
+          {row.expiry && <span className="block mt-1 pt-1 border-t"><span className="font-medium">유통기한</span> <ExpiryLots expiry={row.expiry} /></span>}
         </Fact>
         <Fact title="판정">
           {row.reason}

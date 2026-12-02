@@ -63,6 +63,8 @@ export const DATA_TAGS = [
   "sales_entry_runs", "sales_entry_lines",
   // 판매입력 매칭표 (2026-11-26, docs/sql/2026-11-26-sales-match.sql)
   "sales_match", "sales_item_codes",
+  // 유통기한 원장 한 줄(cs_knowledge `_expiry_ledger`, 2026-12-02). 재고 화면만 이 태그로 읽는다. 표 자체는 관리자 키로만 읽힘
+  "cs_knowledge",
 ] as const;
 export type DataTag = (typeof DATA_TAGS)[number];
 

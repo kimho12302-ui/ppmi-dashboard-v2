@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
 import { kstMonthDayTime } from "@/lib/date";
+import { isInternalKnowledgeKey } from "@/lib/review-cs-links";
 
 // 「리뷰/CS」 탭 4구역 「바로 물어보기」 (2026-12-01). 공구 DM 「바로 고치기」와 같은 구조:
 // 서버는 API 키 없이 질문을 대기열(cs_asks)에 넣고, 회사 PC 일꾼(Claude 구독)이 답을 써서 채운다.
@@ -126,7 +127,8 @@ export function ReviewCsAsk({ initialAsks, knowledge }: { initialAsks: Ask[]; kn
           <select data-tour="reviewcs-ask-product" value={product} onChange={(e) => setProduct(e.target.value)}
             className="rounded-md border bg-background px-2 py-1.5 text-sm max-w-full">
             <option value="">상품 고르기 (선택)</option>
-            {knowledge.map((k) => <option key={k.key} value={k.key}>{k.key}</option>)}
+            {/* 밑줄로 시작하는 내부 줄(유통기한 원장 등)은 상품이 아니다. 서버도 빼서 보내지만 한 번 더 거른다 */}
+            {knowledge.filter((k) => !isInternalKnowledgeKey(k.key)).map((k) => <option key={k.key} value={k.key}>{k.key}</option>)}
           </select>
           <span className="text-[11px] text-muted-foreground">{question.length} / {ASK_MAX}</span>
           <button onClick={submit} disabled={sending || !question.trim()}

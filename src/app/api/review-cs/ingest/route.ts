@@ -9,6 +9,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { cleanupExpired, reviewCsDb } from "@/lib/review-cs";
 import { runIngest, validateIngest } from "@/lib/review-cs-core";
 import { collectorKeyDenied, readJsonBody } from "@/lib/api-body";
+import { revalidateTagsNow } from "@/lib/api-cache";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -26,6 +27,8 @@ export async function POST(req: NextRequest) {
   try {
     const res = await runIngest(ready.db, v.value);
     if (res.status === 200) await cleanupExpired(ready.client, Date.now());
+    // 상품 참고(유통기한 원장 `_expiry_ledger` 포함)를 바꿨으면 재고 화면 캐시(/api/inventory, 태그 cs_knowledge)를 지운다
+    if (res.status === 200 && v.value.knowledge.length) await revalidateTagsNow(["cs_knowledge"]);
     if (res.status === 500) console.error("[review-cs ingest]", res.body.step ?? "", res.body.code ?? "");
     return NextResponse.json(res.body, { status: res.status });
   } catch (e) {

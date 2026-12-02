@@ -8,7 +8,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import Link from "next/link";
 import { freshFetch } from "@/lib/fresh-fetch";
-import { kstDate, kstIso } from "@/lib/date";
+import { kstDate, kstIso, kstMonthDayTime } from "@/lib/date";
 import {
   BRAND_LABEL, SPEED_WINDOWS, STATUS_LABEL, buildCards, addDays, buildBrandTabs, inBrandTab, ownSaipTabs,
   ABC_A_SHARE, ABC_B_SHARE, SCALE_LABEL, SCALE_POOL_LABEL, HOLD_QUIET_DAYS, filterByCard, toggleCardFilter,
@@ -18,11 +18,13 @@ import { RunwayAxis, RunwayBar } from "./runway-bar";
 import { InventoryDetail } from "./inventory-detail";
 import { CoupangOptionTable, RG_OPTION_TONE } from "./coupang-option-table";
 import {
-  GROUPS, SCALE_TONE, STATUS_TONE, coupangSourceLabel, coupangText, fmtInt, fmtManWon, fmtSpeed, fmtWon, md, scaleTitle, type InventoryResponse,
+  GROUPS, SCALE_TONE, STATUS_TONE, coupangSourceLabel, coupangText, fmtInt, fmtManWon, fmtSpeed, fmtWon, md, scaleTitle, type InventoryResponse, type InventoryRowX,
 } from "./inventory-ui";
+import { ExpiryCell, expiryMobileText } from "./expiry-cell";
 
 /** 데스크톱 표 칸 너비 (머리줄과 행이 같은 값을 쓴다) */
-const COLS = "md:grid-cols-[minmax(0,1.5fr)_56px_72px_60px_80px_68px_minmax(200px,2.1fr)_44px_74px_92px_84px]";
+// 맨 끝 칸 = 유통기한(2026-12-02, expiry-cell.tsx)
+const COLS = "md:grid-cols-[minmax(0,1.5fr)_56px_72px_60px_80px_68px_minmax(200px,2.1fr)_44px_74px_92px_84px_88px]";
 
 export function InventoryScreen() {
   const [windowDays, setWindowDays] = useState<SpeedWindow>(28);
@@ -247,11 +249,23 @@ function Freshness({ data, loading, onRefresh }: { data: Exclude<InventoryRespon
         <span>날짜별 입고·출고 <b className="num text-foreground">{data.daily_through ?? "-"}</b>까지</span>
         <span>쿠팡 로켓그로스 <b className="num text-foreground">{data.coupang_rg?.date ?? "없음"}</b>{data.coupang_rg && !data.coupang_rg.fresh ? " (오래됨)" : ""}</span>
         <span>상품 {data.rows.length}개(위킵 SKU)</span>
+        <ExpiryFreshness data={data} />
         <button type="button" onClick={onRefresh} disabled={loading} className="ml-auto px-2 py-0.5 rounded border bg-card hover:bg-muted disabled:opacity-50">
           {loading ? "읽는 중" : "새로 읽기"}
         </button>
       </div>
     </div>
+  );
+}
+
+/** 기준 날짜 줄의 유통기한 원장 시각. 원장이 없으면 「없음」, 못 읽었으면 주황 글씨 */
+function ExpiryFreshness({ data }: { data: Exclude<InventoryResponse, { setupNeeded: true }> }) {
+  if (data.expiry_error) return <span style={{ color: "var(--sig-warn)" }}>{data.expiry_error}</span>;
+  const l = data.expiry_ledger;
+  return (
+    <span title={l?.unmatched.length ? `재고 표에 바코드가 없는 원장 상품 ${l.unmatched.length}개: ${l.unmatched.join(" / ")}` : undefined}>
+      유통기한 원장 <b className="num text-foreground">{l ? kstMonthDayTime(l.pulled_at, "시각 없음") : "없음"}</b>{l ? ` (상품 ${l.matched}개에 붙음)` : ""}
+    </span>
   );
 }
 
@@ -386,6 +400,7 @@ function HeaderRow() {
       <span>상품</span><span className="text-right">위킵</span><span className="text-right">쿠팡</span><span className="text-right">이동·내부</span>
       <span className="text-right">입고 예정</span><span className="text-right">하루 출고</span><RunwayAxis /><span className="text-right">소진일</span>
       <span>상태</span><span className="text-right" title="최근 90일 판매 매출 기준 ABC 등급">판매 규모</span><span className="text-right">재고 가치</span>
+      <span className="text-right" title="구글시트 「CS 문의·리뷰 이력」의 「유통기한원장」 탭. 지금 출고분 기준 가장 빠른 날짜">유통기한</span>
     </div>
   );
 }
@@ -412,7 +427,7 @@ function coupangTitle(row: InventoryRow): string {
 }
 const fmtDays = (n: number | null) => (n === null ? "계산 불가" : `${fmtSpeed(n)}일`);
 
-function Row({ row, asOf, first, active, onClick }: { row: InventoryRow; asOf: string | null; first: boolean; active: boolean; onClick: () => void }) {
+function Row({ row, asOf, first, active, onClick }: { row: InventoryRowX; asOf: string | null; first: boolean; active: boolean; onClick: () => void }) {
   const other = row.transit === null && row.internal === null ? null : (row.transit ?? 0) + (row.internal ?? 0);
   // 너티에 쿠팡 재고가 들어 있으면 위킵 쪽·쿠팡 쪽 남은 날을 둘 다 보인다(판정은 짧은 쪽)
   const both = row.coupang !== null && row.coupang_per_day !== null;
@@ -452,6 +467,7 @@ function Row({ row, asOf, first, active, onClick }: { row: InventoryRow; asOf: s
         <span><Badge status={row.status} coupangMissing={row.coupang_missing} /></span>
         <ScaleCell row={row} />
         <span className="text-right">{row.total_stock <= 0 ? <span className="text-muted-foreground">-</span> : row.value === null ? <span className="text-muted-foreground">원가 없음</span> : fmtWon(row.value)}</span>
+        <ExpiryCell expiry={row.expiry} />
       </div>
       {/* 휴대폰: 세 줄 */}
       <div className="md:hidden space-y-1.5">
@@ -462,6 +478,7 @@ function Row({ row, asOf, first, active, onClick }: { row: InventoryRow; asOf: s
           · 소진 {md(row.stockout_date)} · {row.total_stock <= 0 ? "재고 0" : row.value === null ? "원가 없음" : fmtManWon(row.value)}
           {row.incoming ? ` · 입고 ${fmtInt(row.incoming.qty)}(${md(row.incoming.expected_at)})` : ""}
           {row.scale.basis === "sales" ? ` · 90일 판매 ${fmtManWon(row.scale.value ?? 0)}` : row.scale.basis === "shipout" ? ` · 출고 기준 ${fmtManWon(row.scale.value ?? 0)}` : ""}
+          {expiryMobileText(row.expiry)}
         </p>
       </div>
     </button>

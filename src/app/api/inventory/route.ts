@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
-import { cachedGET } from "@/lib/api-cache";
+import { cachedGET, NO_CACHE_HEADER } from "@/lib/api-cache";
 import { kstDate } from "@/lib/date";
 import { loadInventoryInputs, loadRgOptionHistory, loadSkuDaily } from "@/lib/inventory-server";
 import { buildRgOptionChart } from "@/lib/coupang-rg-history";
+import { loadExpiryLedger } from "@/lib/review-cs";
+import { attachExpiry, unmatchedLedger } from "@/lib/inventory-expiry";
 import { addDays, computeInventory, fillDailySeries, DEFAULT_SPEED_WINDOW, SPEED_WINDOWS, STATUS_LABEL, RG_OPTION_STATUS_LABEL } from "@/lib/inventory";
 
 // 재고 화면(/inventory) 읽기 (2026-11-10). 계산은 src/lib/inventory.ts, 원천 읽기는 src/lib/inventory-server.ts.
@@ -10,6 +12,9 @@ import { addDays, computeInventory, fillDailySeries, DEFAULT_SPEED_WINDOW, SPEED
 //   GET /api/inventory?sku=…&days=90      → 상품 하나 날짜별(상세 그래프). days = 30 · 90 · 180 · all(1월 1일부터)
 //   GET /api/inventory?rg_option=…        → 쿠팡 옵션 하나의 최근 30일 판매·재고(쿠팡 옵션별 표 상세 그래프, 2026-11-30)
 // 위킵 표가 없으면(SQL 실행 전) 200 으로 { setupNeeded: true } 를 준다. 화면이 「SQL 실행 필요」를 띄운다.
+// 유통기한(2026-12-02): 카드·표 응답의 행마다 expiry(src/lib/inventory-expiry.ts SkuExpiry, 원장에 없으면 null)와
+//   expiry_ledger { pulled_at, rows, skipped, matched, unmatched } · expiry_error 를 붙인다. 원장은 cs_knowledge `_expiry_ledger`
+//   (관리자 키로만 읽힘). 키·표가 없으면 조용히 null, 읽기 실패면 expiry_error 와 함께 이번 응답은 캐시하지 않는다.
 
 const DETAIL_DAYS = ["30", "90", "180", "all"] as const;
 const ALL_FROM = "2026-01-01";
@@ -44,14 +49,24 @@ async function getImpl(req: NextRequest) {
 
     const w = Number(sp.get("window"));
     const window = (SPEED_WINDOWS as readonly number[]).includes(w) ? w : DEFAULT_SPEED_WINDOW;
-    const loaded = await loadInventoryInputs(window);
+    const [loaded, expiry] = await Promise.all([loadInventoryInputs(window), loadExpiryLedger()]);
     if (loaded.setupNeeded) {
       return NextResponse.json({ setupNeeded: true, mode: loaded.mode, missing: loaded.missing });
     }
     const result = computeInventory(loaded.input);
+    const today = kstDate();
+    const rows = attachExpiry(result.rows, expiry.ledger, today);
+    const ledger = expiry.ledger;
+    const expiryLedger = ledger ? {
+      pulled_at: ledger.pulled_at, rows: ledger.rows, skipped: ledger.skipped,
+      matched: rows.filter((r) => r.expiry !== null).length, unmatched: unmatchedLedger(result.rows, ledger),
+    } : null;
     // labels: 상태값의 한글 이름. 화면 밖(PC 의 CS 추천 답 재료)에서 같은 이름표를 다시 만들지 않게 같이 보낸다(2026-11-30)
-    return NextResponse.json({ ...result, mode: loaded.mode, missing: loaded.missing, scale_error: loaded.scaleError, coupang_rg_error: loaded.coupangRgError, today: kstDate(),
-      labels: { status: STATUS_LABEL, rg_option_status: RG_OPTION_STATUS_LABEL } });
+    return NextResponse.json({ ...result, rows, mode: loaded.mode, missing: loaded.missing, scale_error: loaded.scaleError, coupang_rg_error: loaded.coupangRgError, today,
+      expiry_ledger: expiryLedger, expiry_error: expiry.error,
+      labels: { status: STATUS_LABEL, rg_option_status: RG_OPTION_STATUS_LABEL } },
+    // 원장을 못 읽은 응답은 5분 캐시에 박히지 않게(일시 오류가 유통기한 「-」로 굳지 않게)
+    expiry.error ? { headers: { [NO_CACHE_HEADER]: "1" } } : undefined);
   } catch (error) {
     console.error("inventory API error:", error);
     // 못 읽은 것을 빈 재고로 내보내지 않는다
@@ -62,6 +77,8 @@ async function getImpl(req: NextRequest) {
 export const GET = cachedGET(
   getImpl,
   ["raw_wekeep_snapshot", "raw_wekeep_daily", "wekeep_sku_map", "inventory_manual_stock", "inventory_orders", "inventory_notes",
-    "inventory_rules", "inventory_costs", "product_sales", "product_components", "raw_coupang_rg_inventory", "coupang_rg_sku_map"],
+    "inventory_rules", "inventory_costs", "product_sales", "product_components", "raw_coupang_rg_inventory", "coupang_rg_sku_map",
+    // 유통기한 원장(cs_knowledge `_expiry_ledger`). PC 가 /api/review-cs/ingest 로 올리면 그 라우트가 이 태그를 지운다
+    "cs_knowledge"],
   ["window", "sku", "days", "rg_option"],
 );

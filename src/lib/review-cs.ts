@@ -9,6 +9,8 @@ import {
   isMissingTable, kstDayStartIso, retentionCutoffs, runClaim, setupReason, shouldRunRetention, sortReviewQueue,
   type DbError, type Outcome, type ReviewCsDb, type Row,
 } from "@/lib/review-cs-core";
+import { isInternalKnowledgeKey } from "@/lib/review-cs-links";
+import { EXPIRY_LEDGER_KEY, parseExpiryLedger, type ExpiryLedger } from "@/lib/inventory-expiry";
 
 export type Ready =
   | { ok: true; db: ReviewCsDb; client: SupabaseClient }
@@ -159,7 +161,8 @@ export async function loadScreen(client: SupabaseClient, nowMs: number): Promise
       reviewQueue: sortReviewQueue(queueRows) as unknown as Row[],
       autoPosted: (auto.data ?? []) as unknown as Row[],
       asks: (asks.data ?? []) as unknown as Row[],
-      knowledge: (know.data ?? []) as { key: string; updated_at: string }[],
+      // 밑줄로 시작하는 내부 줄(재고 화면용 유통기한 원장 등)은 상품 고르기 목록에 안 보인다. key LIKE 의 _ 는 와일드카드라 읽은 뒤 거른다
+      knowledge: ((know.data ?? []) as { key: string; updated_at: string }[]).filter((k) => !isInternalKnowledgeKey(k.key)),
       counts: {
         csOpen: countOf(cCsOpen), csHandled: countOf(cCsHandled), reviewNeeds: countOf(cNeeds), reviewWaiting: countOf(cWaiting),
         viewOnly: countOf(cView), autoPosted: countOf(cAuto), autoReady: countOf(cReady),
@@ -181,6 +184,28 @@ export async function loadKnowledge(client: SupabaseClient, key: string): Promis
   const { data, error } = await client.from(KNOWLEDGE_TABLE).select("key,json,updated_at").eq("key", key).maybeSingle();
   if (error) return setupOr(error);
   return { kind: "ok", data: (data ?? null) as { key: string; json: unknown; updated_at: string } | null };
+}
+
+/**
+ * 재고 화면용 유통기한 원장(cs_knowledge `_expiry_ledger`, 2026-12-02). /api/inventory 가 부른다.
+ * 관리자 키·표·줄이 없으면 조용히 ledger null(재고 화면은 그대로 뜨고 유통기한 칸만 「-」).
+ * 읽기 실패는 error 로 돌려 화면이 「없음」과 「못 읽음」을 가르게 한다. 던지지 않는다.
+ */
+export async function loadExpiryLedger(): Promise<{ ledger: ExpiryLedger | null; error: string | null }> {
+  try {
+    const client = getSupabaseAdmin();
+    if (!client) return { ledger: null, error: null };
+    const res = await loadKnowledge(client, EXPIRY_LEDGER_KEY);
+    if (res.kind === "setup") return { ledger: null, error: null };
+    if (res.kind === "error") {
+      console.error("[inventory expiry]", res.error?.code ?? "", res.error?.message ?? "");
+      return { ledger: null, error: `유통기한 원장을 읽지 못했습니다${res.error?.code ? ` (${res.error.code})` : ""}` };
+    }
+    return { ledger: res.data ? parseExpiryLedger(res.data.json) : null, error: null };
+  } catch (e) {
+    console.error("[inventory expiry]", e instanceof Error ? e.message : String(e));
+    return { ledger: null, error: "유통기한 원장을 읽지 못했습니다" };
+  }
 }
 
 // ── PC 일꾼 할 일 ──
