@@ -265,6 +265,7 @@ function ExpiryFreshness({ data }: { data: Exclude<InventoryResponse, { setupNee
   return (
     <span title={l?.unmatched.length ? `재고 표에 바코드가 없는 원장 상품 ${l.unmatched.length}개: ${l.unmatched.join(" / ")}` : undefined}>
       유통기한 원장 <b className="num text-foreground">{l ? kstMonthDayTime(l.pulled_at, "시각 없음") : "없음"}</b>{l ? ` · 상품 ${l.matched}개에 붙음${l.unmatched.length ? ` · ${l.unmatched.length}개는 재고 표에 없음` : ""}` : ""}
+      {l && l.skipped > 0 && <span style={{ color: "var(--sig-warn)" }}>{` · 날짜를 못 읽은 원장 줄 ${l.skipped}개(시트 「유통기한원장」 확인)`}</span>}
     </span>
   );
 }

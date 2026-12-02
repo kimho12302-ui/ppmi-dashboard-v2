@@ -78,6 +78,13 @@ export function isAfterExisting(location: string | null | undefined): boolean {
   return typeof location === "string" && /기존\s*재고.*먼저/.test(location);
 }
 
+/** 사람이 시트에 적은 날짜를 ISO 로(12-02 검수: 「2027.05.11」·「2027/5/11」·「2027-5-11」이 조용히 버려지던 것). 못 읽으면 원문 그대로 */
+export function normalizeDate(v: string | null): string | null {
+  if (!v) return v;
+  const m = /^(\d{4})[.\/-]\s?(\d{1,2})[.\/-]\s?(\d{1,2})\.?$/.exec(v.trim());
+  return m ? `${m[1]}-${m[2].padStart(2, "0")}-${m[3].padStart(2, "0")}` : v;
+}
+
 const text = (v: unknown): string | null => {
   if (v === null || v === undefined) return null;
   const s = String(v).trim();
@@ -94,12 +101,12 @@ export function parseExpiryLedger(json: unknown): ExpiryLedger {
   for (const raw of list) {
     const r = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : null;
     const key = r ? barcodeKey(r.barcode) : null;
-    const expiry = r ? text(r.expiry) : null;
+    const expiry = r ? normalizeDate(text(r.expiry)) : null;
     if (!r || !key || !isRealDate(expiry)) {
       skipped++;
       continue;
     }
-    const checked = text(r.checked_at);
+    const checked = normalizeDate(text(r.checked_at));
     const location = text(r.location);
     const lot: ExpiryLot = {
       expiry,
@@ -158,11 +165,13 @@ const earliest = (lots: readonly ExpiryLot[]): ExpiryLot | null =>
   lots.reduce<ExpiryLot | null>((best, l) => (!best || l.expiry < best.expiry ? l : best), null);
 
 /** 로트들을 행 하나의 요약으로. 로트가 없으면 null */
-export function summarizeExpiry(lots: readonly ExpiryLot[] | null | undefined, today: string): SkuExpiry | null {
+export function summarizeExpiry(lots: readonly ExpiryLot[] | null | undefined, today: string, available?: number | null): SkuExpiry | null {
   if (!lots || lots.length === 0) return null;
   const sorted = [...lots].sort((a, b) => (a.expiry < b.expiry ? -1 : a.expiry > b.expiry ? 1 : 0));
-  const primary = earliest(sorted.filter((l) => !l.after_existing));
-  const incoming = earliest(sorted.filter((l) => l.after_existing));
+  // 「기존 재고 먼저」인데 위킵 가용이 0이면 기존 재고는 다 나갔다(12-02 검수): 입고분을 지금 출고분으로 올리고, 문구가 낡았으니 재확인
+  const stale = typeof available === "number" && available <= 0 && sorted.some((l) => l.after_existing);
+  const primary = earliest(sorted.filter((l) => stale || !l.after_existing));
+  const incoming = stale ? null : earliest(sorted.filter((l) => l.after_existing));
   const shown = primary ?? incoming;
   return {
     primary,
@@ -170,16 +179,16 @@ export function summarizeExpiry(lots: readonly ExpiryLot[] | null | undefined, t
     lots: sorted,
     tone: primary ? expiryTone(primary.expiry, today) : null,
     months_left: primary ? monthsLeft(primary.expiry, today) : null,
-    recheck: shown ? needsRecheck(shown.checked_at, today) : false,
+    recheck: stale || (shown ? needsRecheck(shown.checked_at, today) : false),
   };
 }
 
 /** 재고 행마다 바코드로 원장을 찾아 expiry 를 붙인다(새 배열·새 객체). 원장이 없으면 전부 null */
-export function attachExpiry<T extends { barcode: string | null }>(rows: readonly T[], ledger: ExpiryLedger | null, today: string):
+export function attachExpiry<T extends { barcode: string | null; available?: number | null }>(rows: readonly T[], ledger: ExpiryLedger | null, today: string):
   (T & { expiry: SkuExpiry | null })[] {
   return rows.map((r) => {
     const key = ledger ? barcodeKey(r.barcode) : null;
-    return { ...r, expiry: key && ledger ? summarizeExpiry(ledger.byBarcode.get(key), today) : null };
+    return { ...r, expiry: key && ledger ? summarizeExpiry(ledger.byBarcode.get(key), today, r.available) : null };
   });
 }
 

@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   addMonths, attachExpiry, barcodeKey, expiryTone, expiryToneText, isAfterExisting, monthsLeft, needsRecheck, parseExpiryLedger,
-  summarizeExpiry, unmatchedLedger, EXPIRY_LEDGER_KEY,
+  summarizeExpiry, unmatchedLedger, EXPIRY_LEDGER_KEY, normalizeDate,
 } from "../../src/lib/inventory-expiry.ts";
 import { isInternalKnowledgeKey } from "../../src/lib/review-cs-links.ts";
 
@@ -130,4 +130,20 @@ test("내부 key(밑줄 시작)는 「바로 물어보기」 상품 목록에서
   assert.equal(isInternalKnowledgeKey(EXPIRY_LEDGER_KEY), true);
   assert.equal(isInternalKnowledgeKey("[스마트스토어] 파미나 N&D 캣 (123)"), false);
   assert.equal(isInternalKnowledgeKey("파미나 N&D 캣"), false);
+});
+
+test("유통기한: 사람이 적은 날짜 형식을 ISO 로 읽는다(12-02)", () => {
+  assert.equal(normalizeDate("2027.05.11"), "2027-05-11");
+  assert.equal(normalizeDate("2027/5/1"), "2027-05-01");
+  assert.equal(normalizeDate("2027-5-11"), "2027-05-11");
+  assert.equal(normalizeDate("27-05-11"), "27-05-11");
+  const led = parseExpiryLedger({ rows: [row({ expiry: "2027.12.15" }), row({ barcode: "1", expiry: "2027-05" })] });
+  assert.equal(led.rows, 1); assert.equal(led.skipped, 1);
+});
+test("유통기한: 기존 재고 먼저 입고분은 가용 0이면 지금 출고분으로 올리고 재확인(12-02)", () => {
+  const lots = parseExpiryLedger({ rows: [row({ location: "입고 예정 · 기존 재고 13개 먼저 출고", checked_at: "2026-12-01" })] }).byBarcode.get("8010276036520");
+  const left = summarizeExpiry(lots, TODAY, 13);
+  assert.equal(left.primary, null); assert.ok(left.incoming);
+  const gone = summarizeExpiry(lots, TODAY, 0);
+  assert.ok(gone.primary); assert.equal(gone.incoming, null); assert.equal(gone.recheck, true);
 });
