@@ -3,6 +3,8 @@
 //   큰 글자 = 지금 출고분 기준 가장 빠른 날짜(색: 지남·임박 빨강, 6개월 안 주황)
 //   회색 보조 = 기존 재고가 먼저 나가는 입고분 「입고분 · 기존 재고 먼저」
 //   「재확인」 회색 배지 = 보이는 날짜의 확인일이 30일 넘었거나 없음
+// 자리: 아주 넓은 화면(2xl)은 표 맨 끝 칸(ExpiryCell), 그보다 좁은 넓은 화면은 상품명 아래 한 줄(ExpiryInline),
+//   휴대폰은 셋째 줄 글자(expiryMobileText). 칸을 늘 두면 1366~1440 화면에서 상품명 칸이 거의 사라진다(2026-12-02 실측 계산).
 // 행 전체가 버튼이라 누를 요소는 넣지 않는다. 로트 전부는 마우스 올림(title)과 상세(ExpiryLots)에.
 import { EXPIRY_RECHECK_DAYS, expiryToneText, lotLine, type SkuExpiry } from "@/lib/inventory-expiry";
 import { EXPIRY_TONE, RECHECK_TONE } from "./inventory-ui";
@@ -16,37 +18,58 @@ export function expiryTitle(e: SkuExpiry): string {
   return [`${head}${recheck}`, ...e.lots.map((l) => `- ${lotLine(l)}`)].join("\n");
 }
 
+const toneColor = (e: SkuExpiry) => (e.tone ? EXPIRY_TONE[e.tone].color : undefined);
+/** 남은 기간 글자 색: 기본(6개월 넘음)은 흐린 글자, 나머지는 날짜와 같은 색 */
+const subColor = (e: SkuExpiry) => (e.tone === "normal" ? "var(--muted-foreground)" : toneColor(e));
+
 function RecheckBadge() {
   return (
-    <span className="inline-block mt-0.5 px-1 rounded text-[10px] whitespace-nowrap border"
+    <span className="inline-block px-1 rounded text-[10px] whitespace-nowrap border"
       style={{ color: RECHECK_TONE.color, background: RECHECK_TONE.surface, borderColor: RECHECK_TONE.border }}>
       재확인
     </span>
   );
 }
 
-/** 넓은 화면 표 칸. 원장에 없으면 「-」 */
+/** 2xl 표 칸. 원장에 없으면 「-」 */
 export function ExpiryCell({ expiry }: { expiry: SkuExpiry | null | undefined }) {
   if (!expiry) return <span className="text-right text-muted-foreground">-</span>;
   const { primary, incoming } = expiry;
-  const tone = expiry.tone ? EXPIRY_TONE[expiry.tone] : null;
   return (
     <span className="text-right" title={expiryTitle(expiry)}>
-      {primary ? (
+      {primary && (
         <>
-          <span className="block whitespace-nowrap font-medium" style={tone ? { color: tone.color } : undefined}>{primary.expiry}</span>
-          <span className="block text-[10px] whitespace-nowrap" style={expiry.tone === "normal" ? { color: "var(--muted-foreground)" } : tone ? { color: tone.color } : undefined}>
-            {expiryToneText(expiry)}
-          </span>
+          <span className="block whitespace-nowrap font-medium" style={{ color: toneColor(expiry) }}>{primary.expiry}</span>
+          <span className="block text-[10px] whitespace-nowrap" style={{ color: subColor(expiry) }}>{expiryToneText(expiry)}</span>
         </>
-      ) : null}
+      )}
       {incoming && (
-        <span className="block text-[10px] text-muted-foreground">
-          {primary ? <span className="whitespace-nowrap">입고분 {incoming.expiry}</span> : <span className="block whitespace-nowrap text-xs">{incoming.expiry}</span>}
-          <span className="block whitespace-nowrap">{primary ? "기존 재고 먼저" : "입고분 · 기존 재고 먼저"}</span>
+        <span className="block text-[10px] text-muted-foreground whitespace-nowrap">
+          {primary ? <span className="block">입고분 {incoming.expiry.slice(2)}</span> : <><span className="block text-xs">{incoming.expiry}</span><span className="block">입고분</span></>}
+          <span className="block">기존 재고 먼저</span>
         </span>
       )}
-      {expiry.recheck && <RecheckBadge />}
+      {expiry.recheck && <span className="block mt-0.5"><RecheckBadge /></span>}
+    </span>
+  );
+}
+
+/** md ~ 2xl 미만: 상품명 아래 한 줄. 원장에 없으면 아무것도 안 그림 */
+export function ExpiryInline({ expiry }: { expiry: SkuExpiry | null | undefined }) {
+  if (!expiry) return null;
+  const { primary, incoming } = expiry;
+  return (
+    // 자르지 않고 줄을 바꾼다: 1366 화면 상품명 칸(약 120px)에서 잘라 쓰면 남은 기간·「기존 재고 먼저」가 안 보였다(2026-12-02 실측)
+    <span className="block text-[11px] leading-tight num" title={expiryTitle(expiry)}>
+      <span className="text-muted-foreground">유통기한 </span>
+      {primary && (
+        <>
+          <span className="font-medium whitespace-nowrap" style={{ color: toneColor(expiry) }}>{primary.expiry}</span>
+          <span style={{ color: subColor(expiry) }}> {expiryToneText(expiry)}</span>
+        </>
+      )}
+      {incoming && <span className="text-muted-foreground">{primary ? " · " : ""}입고분 <span className="whitespace-nowrap">{incoming.expiry}</span> · 기존 재고 먼저</span>}
+      {expiry.recheck && <> <RecheckBadge /></>}
     </span>
   );
 }
@@ -63,11 +86,10 @@ export function expiryMobileText(expiry: SkuExpiry | null | undefined): string {
 
 /** 상세(행을 누르면): 로트 전부 */
 export function ExpiryLots({ expiry }: { expiry: SkuExpiry }) {
-  const tone = expiry.tone ? EXPIRY_TONE[expiry.tone] : null;
   return (
     <span className="block">
       {expiry.primary
-        ? <>지금 출고분 가장 빠른 날짜 <b className="num" style={tone ? { color: tone.color } : undefined}>{expiry.primary.expiry}</b> {expiryToneText(expiry)}</>
+        ? <>지금 출고분 가장 빠른 날짜 <b className="num" style={{ color: toneColor(expiry) }}>{expiry.primary.expiry}</b> {expiryToneText(expiry)}</>
         : <span className="text-muted-foreground">지금 나가는 기존 재고의 유통기한은 모릅니다(선입선출)</span>}
       {expiry.recheck && <> <RecheckBadge /></>}
       {expiry.lots.map((l, i) => (

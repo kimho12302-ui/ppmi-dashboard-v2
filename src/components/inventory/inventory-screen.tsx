@@ -20,11 +20,11 @@ import { CoupangOptionTable, RG_OPTION_TONE } from "./coupang-option-table";
 import {
   GROUPS, SCALE_TONE, STATUS_TONE, coupangSourceLabel, coupangText, fmtInt, fmtManWon, fmtSpeed, fmtWon, md, scaleTitle, type InventoryResponse, type InventoryRowX,
 } from "./inventory-ui";
-import { ExpiryCell, expiryMobileText } from "./expiry-cell";
+import { ExpiryCell, ExpiryInline, expiryMobileText } from "./expiry-cell";
 
 /** 데스크톱 표 칸 너비 (머리줄과 행이 같은 값을 쓴다) */
-// 맨 끝 칸 = 유통기한(2026-12-02, expiry-cell.tsx)
-const COLS = "md:grid-cols-[minmax(0,1.5fr)_56px_72px_60px_80px_68px_minmax(200px,2.1fr)_44px_74px_92px_84px_88px]";
+// 유통기한(2026-12-02, expiry-cell.tsx)은 2xl(1536px~)에서만 맨 끝 칸. 그보다 좁으면 상품명 아래 한 줄(칸을 늘 두면 1366~1440 에서 상품명 칸이 거의 0)
+const COLS = "md:grid-cols-[minmax(0,1.5fr)_56px_72px_60px_80px_68px_minmax(200px,2.1fr)_44px_74px_92px_84px] 2xl:grid-cols-[minmax(0,1.5fr)_56px_72px_60px_80px_68px_minmax(200px,2.1fr)_44px_74px_92px_84px_88px]";
 
 export function InventoryScreen() {
   const [windowDays, setWindowDays] = useState<SpeedWindow>(28);
@@ -264,7 +264,7 @@ function ExpiryFreshness({ data }: { data: Exclude<InventoryResponse, { setupNee
   const l = data.expiry_ledger;
   return (
     <span title={l?.unmatched.length ? `재고 표에 바코드가 없는 원장 상품 ${l.unmatched.length}개: ${l.unmatched.join(" / ")}` : undefined}>
-      유통기한 원장 <b className="num text-foreground">{l ? kstMonthDayTime(l.pulled_at, "시각 없음") : "없음"}</b>{l ? ` (상품 ${l.matched}개에 붙음)` : ""}
+      유통기한 원장 <b className="num text-foreground">{l ? kstMonthDayTime(l.pulled_at, "시각 없음") : "없음"}</b>{l ? ` · 상품 ${l.matched}개에 붙음${l.unmatched.length ? ` · ${l.unmatched.length}개는 재고 표에 없음` : ""}` : ""}
     </span>
   );
 }
@@ -400,7 +400,7 @@ function HeaderRow() {
       <span>상품</span><span className="text-right">위킵</span><span className="text-right">쿠팡</span><span className="text-right">이동·내부</span>
       <span className="text-right">입고 예정</span><span className="text-right">하루 출고</span><RunwayAxis /><span className="text-right">소진일</span>
       <span>상태</span><span className="text-right" title="최근 90일 판매 매출 기준 ABC 등급">판매 규모</span><span className="text-right">재고 가치</span>
-      <span className="text-right" title="구글시트 「CS 문의·리뷰 이력」의 「유통기한원장」 탭. 지금 출고분 기준 가장 빠른 날짜">유통기한</span>
+      <span className="hidden 2xl:block text-right" title="구글시트 「CS 문의·리뷰 이력」의 「유통기한원장」 탭. 지금 출고분 기준 가장 빠른 날짜">유통기한</span>
     </div>
   );
 }
@@ -440,6 +440,7 @@ function Row({ row, asOf, first, active, onClick }: { row: InventoryRowX; asOf: 
           row.held ? (row.last_shipout ? `마지막 출고 ${md(row.last_shipout)}` : "읽은 기간 출고 없음") : null].filter(Boolean).join(" · ") || BRAND_LABEL[row.brand]}
       </span>
       <OptionAlertBadge row={row} />
+      <span className="hidden md:block 2xl:hidden"><ExpiryInline expiry={row.expiry} /></span>
     </span>
   );
   return (
@@ -467,7 +468,7 @@ function Row({ row, asOf, first, active, onClick }: { row: InventoryRowX; asOf: 
         <span><Badge status={row.status} coupangMissing={row.coupang_missing} /></span>
         <ScaleCell row={row} />
         <span className="text-right">{row.total_stock <= 0 ? <span className="text-muted-foreground">-</span> : row.value === null ? <span className="text-muted-foreground">원가 없음</span> : fmtWon(row.value)}</span>
-        <ExpiryCell expiry={row.expiry} />
+        <span className="hidden 2xl:block text-right"><ExpiryCell expiry={row.expiry} /></span>
       </div>
       {/* 휴대폰: 세 줄 */}
       <div className="md:hidden space-y-1.5">
