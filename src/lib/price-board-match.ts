@@ -15,6 +15,7 @@
 // 이 파일은 상대 경로 import 만 쓴다(node 시험이 @/ 별칭을 못 푼다).
 import { parseWekeepName, type InvBrand } from "./inventory";
 import { productKey, type ComponentRow } from "./product-components";
+import { isPromoName } from "./price-board-core";
 
 export type Confidence = "high" | "medium" | "low";
 
@@ -380,8 +381,14 @@ export function tabFromText(brand: string | null | undefined, name: string | nul
   return null;
 }
 
-/** 판매처 상품 한 줄 → 제품·묶음 수 제안. 아무것도 못 찾으면 null */
+/** 판매처 상품 한 줄 → 제품·묶음 수 제안. 아무것도 못 찾으면 null. 이벤트·샘플 상품(이름)은 확신 낮음 */
 export function suggestListing(l: ListingLike, ctx: MatchContext, siblings: readonly ListingLike[] = []): Suggestion | null {
+  const s = suggestListingRaw(l, ctx, siblings);
+  if (!s || !isPromoName(`${l.product_name ?? ""} ${l.option_name ?? ""}`)) return s;
+  return { ...s, confidence: "low", basis: [...s.basis, "이벤트·샘플 상품 → 확인 필요(가격 비교에서 빠짐)"] };
+}
+
+function suggestListingRaw(l: ListingLike, ctx: MatchContext, siblings: readonly ListingLike[] = []): Suggestion | null {
   const title = l.product_name ?? "";
   const opt = l.option_name ?? "";
 

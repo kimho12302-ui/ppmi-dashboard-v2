@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   validateListingRows, dedupeListingRows, diffSnapshots, latestPerColumn, latestPerListing, buildBoard, summarizeRow, validateMapItems,
-  columnKey, discountPct, listingKey, groupForDiff, isOutOfScope, brandGuess, isStaleColumn, saleState, columnRep, SPREAD_ALERT_PCT,
+  columnKey, discountPct, listingKey, groupForDiff, isOutOfScope, brandGuess, isStaleColumn, saleState, columnRep, markPromo, isPromoName, josaIGa, rowSentence, SPREAD_ALERT_PCT,
 } from "../../src/lib/price-board-core.ts";
 import {
   buildCatalog, extractBundle, suggestListing, packedSkuFix, NUTTY_UNITS, nuttyComponentsIn, optionKey, nameScore,
@@ -514,4 +514,49 @@ test("제안: 한 구성 품목 이름에 위킵 SKU 가 여럿(고네이티브 
   assert.equal(s.sku_no, null);
   assert.equal(s.bundle_qty, null);
   assert.equal(s.confidence, "low");
+});
+
+// ── 4차(실제 카탈로그 모의 반영) ──
+test("이벤트·샘플가: 이름(100원딜·샘플·이벤트…)이나 다른 판매처의 10% 미만이면 대표값·경보·마진에서 뺀다", () => {
+  const deal = row({ channel: "cafe24", store: "shop1", sales_type: null, product_id: "d", option_id: "", product_name: "[100원딜⏰] 너티 굿모닝 퓨레", sale_price: 100 });
+  const ss = row({ channel: "smartstore", store: "ironpet", sales_type: null, product_id: "s", option_id: "", sale_price: 6900 });
+  const cp = row({ product_id: "c", sale_price: 5900 });
+  const cheapNoName = row({ channel: "cafe24", store: "shop3", sales_type: null, product_id: "x", option_id: "", product_name: "너티 굿모닝퓨레", sale_price: 500 });
+  const board = buildBoard({ rows: [deal, ss, cp, cheapNoName], maps: [deal, ss, cp, cheapNoName].map((r) => map(r, "굿모닝퓨레", 1, "g")),
+    products: [{ key: "굿모닝퓨레", sku_no: "g", brand: "nutty", supplier: "너티", unit_cost: 3000 }], changes: [], suggest: () => null });
+  const r = board.groups[0].rows[0];
+  assert.equal(r.cells["cafe24:shop1"][0].promo, true);
+  assert.equal(r.cells["cafe24:shop3"][0].promo, true, "다른 판매처 최고 6,900 의 10% 미만");
+  assert.equal(r.cells["cafe24:shop1"][0].margin, null);
+  assert.deepEqual([r.compare.cheap_column, r.compare.dear_column], ["coupang:seller", "smartstore:ironpet"]);
+  assert.equal(r.margin_min, 5900 - 3000, "마진은 대표값 최저 판매가 기준");
+  assert.equal(isPromoName("나우 독 프레쉬 굿 그레이비 스몰 (샘플) 40g"), true);
+  assert.equal(isPromoName("너티 하루루틴 에너젯바"), false);
+  const lowList = markPromo([{ column: "x", product_name: "a", option_name: null, list_price: 25000, sale_price: 100, unit_price: 100, on_sale: true, price_unknown: false }]);
+  assert.equal(lowList[0].promo, true, "정상가의 10% 미만");
+});
+test("진짜 차이(너티몰 정가 25,000 vs 쿠팡 8,900)는 이벤트가 아니라 그대로 경보", () => {
+  const a = row({ channel: "cafe24", store: "shop3", sales_type: null, product_id: "n", option_id: "", sale_price: 25000, list_price: 25000 });
+  const b = row({ product_id: "c", sale_price: 8900, list_price: 25000 });
+  const board = buildBoard({ rows: [a, b], maps: [map(a, "에너젯바", 1), map(b, "에너젯바", 1)], products: [], changes: [], suggest: () => null });
+  const r = board.groups[0].rows[0];
+  assert.equal(r.alert, true);
+  assert.equal(r.compare.diff_pct, 180.9);
+});
+test("제안: 이벤트·샘플 상품은 확신 낮음", () => {
+  const s = suggestListing(listing("[100원딜⏰] 너티 굿모닝 퓨레", null, { channel: "cafe24", store: "shop1", option_id: "e" }), ctx);
+  assert.equal(s.product_key, "굿모닝퓨레");
+  assert.equal(s.confidence, "low");
+  assert.ok(s.basis.some((b) => /이벤트·샘플/.test(b)));
+});
+test("결론 문장 조사: 받침이면 이, 아니면 가", () => {
+  assert.equal(josaIGa("카페24 아이언펫몰"), "이");
+  assert.equal(josaIGa("쿠팡 판매자배송"), "이");
+  assert.equal(josaIGa("쿠팡 로켓그로스"), "가");
+  assert.equal(josaIGa("스마트스토어"), "가");
+  assert.equal(josaIGa("ABC"), "가");
+  const label = (k) => ({ a: "카페24 너티몰", b: "쿠팡 로켓그로스" })[k];
+  const compare = { status: "diff", columns: 2, cheap_column: "b", dear_column: "a", cheap_unit: 8900, dear_unit: 25000, diff_won: 16100, diff_pct: 180.9 };
+  assert.equal(rowSentence({ bundle_qty: 1, compare }, label), "×1 카페24 너티몰이 쿠팡 로켓그로스보다 개당 16,100원(180.9%) 비쌈");
+  assert.equal(rowSentence({ bundle_qty: 1, compare: { ...compare, dear_column: "b", cheap_column: "a" } }, label).startsWith("×1 쿠팡 로켓그로스가"), true);
 });

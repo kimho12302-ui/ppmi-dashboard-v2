@@ -348,6 +348,8 @@ export interface Cell {
   discount_pct: number | null;
   /** 판매가 0원 = 못 읽음(확인 필요). 개당가·마진·비교에서 뺀다 */
   price_unknown: boolean;
+  /** 이벤트·샘플가(이름에 100원딜·샘플·이벤트… 또는 다른 판매처·정상가의 10% 미만). 대표값·경보·마진에서 뺀다 */
+  promo: boolean;
   /** 판매가 ÷ 묶음 수(원, 반올림). 세트·묶음 수 모름·판매가 0원이면 null */
   unit_price: number | null;
   on_sale: boolean;
@@ -467,9 +469,29 @@ export function discountPct(list: number | null, sale: number): number | null {
   return Math.round(((list - sale) / list) * 100);
 }
 
+// ── 이벤트·샘플가 (2026-12-03 실제 카탈로그 모의: 「[100원딜⏰] 너티 굿모닝 퓨레」 100원이 결론 1위 「7,900% 비쌈」을 만듦) ──
+const PROMO_WORDS = /100\s*원\s*딜|\d+\s*원\s*딜|맛보기|샘플|이벤트|프로모션|증정|체험|사은품/;
+/** 이름만 보고 이벤트·샘플 상품인지 */
+export const isPromoName = (text: string | null | undefined): boolean => PROMO_WORDS.test(String(text ?? ""));
+/** 다른 판매처 판매 중 개당가·자기 정상가의 이 비율 미만이면 이벤트·샘플가로 본다 */
+export const PROMO_PRICE_RATIO = 0.1;
+/** 줄 안 칸들에 이벤트·샘플가 표시(새 칸들, 원본 불변) */
+export function markPromo(cells: readonly Cell[]): Cell[] {
+  const byName = cells.map((c) => isPromoName(`${c.product_name ?? ""} ${c.option_name ?? ""}`));
+  return cells.map((c, i) => {
+    if (byName[i]) return { ...c, promo: true, margin: null, margin_pct: null };
+    if (c.price_unknown) return c;
+    const others = cells.filter((o, j) => o.column !== c.column && !byName[j] && o.on_sale && !o.price_unknown && o.unit_price !== null);
+    const ref = others.length ? Math.max(...others.map((o) => o.unit_price!)) : null;
+    const lowVsOthers = ref !== null && c.unit_price !== null && c.unit_price < ref * PROMO_PRICE_RATIO;
+    const lowVsList = c.list_price !== null && c.list_price > 0 && c.sale_price < c.list_price * PROMO_PRICE_RATIO;
+    return lowVsOthers || lowVsList ? { ...c, promo: true, margin: null, margin_pct: null } : c;
+  });
+}
+
 /** 판매처 열 하나의 대표 칸: 판매 중·가격 앎·개당가 있음 중 최저. 쿠팡 로켓그로스는 위너인 칸이 있으면 그중에서 */
 export function columnRep(cells: readonly Cell[]): Cell | null {
-  const live = cells.filter((c) => c.on_sale && !c.price_unknown && c.unit_price !== null && c.unit_price > 0);
+  const live = cells.filter((c) => c.on_sale && !c.price_unknown && !c.promo && c.unit_price !== null && c.unit_price > 0);
   if (!live.length) return null;
   const winners = live.filter((c) => c.item_winner === true);
   const pool = winners.length && live[0].column === "coupang:rocket_growth" ? winners : live;
@@ -563,7 +585,7 @@ export function buildBoard(input: BoardInput): Board {
       listing: key, column: col, channel: r.channel, store: r.store, sales_type: r.sales_type, product_id: r.product_id, option_id: r.option_id,
       product_name: r.product_name, option_name: r.option_name, snap_date: r.snap_date,
       list_price: r.list_price, sale_price: r.sale_price, customer_price: r.customer_price, discount_pct: discountPct(r.list_price, r.sale_price),
-      price_unknown: unknownPrice, unit_price: unit, on_sale: r.on_sale !== false, status: r.status, stock: r.stock, item_winner: r.item_winner, auto_pricing: r.auto_pricing, url: r.url,
+      price_unknown: unknownPrice, promo: false, unit_price: unit, on_sale: r.on_sale !== false, status: r.status, stock: r.stock, item_winner: r.item_winner, auto_pricing: r.auto_pricing, url: r.url,
       margin, margin_pct: margin !== null && r.sale_price > 0 ? Math.round((margin / r.sale_price) * 1000) / 10 : null,
       state: saleState(r), rep: false, flag: null, over_min: null, last_change: lastChange.get(key) ?? null,
     });
@@ -573,16 +595,18 @@ export function buildBoard(input: BoardInput): Board {
     const built: BoardRow[] = [...rows.values()]
       .sort((a, b) => (a.bundle ?? Infinity) - (b.bundle ?? Infinity))
       .map((row) => {
-        const s = summarizeRow(row.cells);
+        const marked = markPromo(row.cells);
+        const s = summarizeRow(marked);
         const cells: Record<string, Cell[]> = {};
-        for (const c of row.cells) {
+        for (const c of marked) {
           const isRep = s.reps.has(c);
           const flag = s.flags.get(c) ?? null;
           const withFlag = { ...c, rep: isRep, flag, over_min: isRep && s.min !== null && flag === "high" ? c.unit_price! - s.min : null };
           cells[c.column] = [...(cells[c.column] ?? []), withFlag].sort(cellOrder);
         }
         const bundleCost = row.bundle && info.unit_cost !== null ? info.unit_cost * row.bundle : null;
-        const liveSale = row.cells.filter((c) => c.on_sale && !c.price_unknown).map((c) => c.sale_price);
+        // 마진은 판매처 대표값(판매 중 최저, 이벤트·샘플가 제외) 중 최저 판매가 기준
+        const liveSale = [...s.reps].map((c) => c.sale_price);
         const minSale = liveSale.length ? Math.min(...liveSale) : null;
         const marginMin = bundleCost !== null && minSale !== null ? minSale - bundleCost : null;
         return {
@@ -617,6 +641,26 @@ const cellOrder = (a: Cell, b: Cell) => Number(b.on_sale) - Number(a.on_sale) ||
 /** 최근 것 먼저 */
 const changeOrder = (a: ChangeRow, b: ChangeRow) =>
   (b.snap_date ?? "").localeCompare(a.snap_date ?? "") || String(b.detected_at ?? "").localeCompare(String(a.detected_at ?? "")) || (b.id ?? 0) - (a.id ?? 0);
+
+// ── 결론 문장 ──
+/** 마지막 글자 받침에 맞는 이/가(「아이언펫몰이」「쿠팡 로켓그로스가」). 한글이 아니면 「가」 */
+export function josaIGa(word: string): string {
+  const ch = word.trim().slice(-1);
+  const code = ch.charCodeAt(0) - 0xac00;
+  if (code < 0 || code > 11171) return "가";
+  return code % 28 === 0 ? "가" : "이";
+}
+export const bundleLabel = (b: number | null) => (b === null ? "세트" : `×${b}`);
+export const pctLabel = (n: number | null | undefined) => (n === null || n === undefined ? "-" : `${n.toLocaleString("ko-KR", { maximumFractionDigits: 1 })}%`);
+const wonText = (n: number | null) => (n === null ? "-" : Math.round(n).toLocaleString("ko-KR"));
+/** 줄 하나의 비교 결론. 비교 대상이 없으면 null */
+export function rowSentence(row: Pick<BoardRow, "bundle_qty" | "compare">, label: (key: string) => string): string | null {
+  const c = row.compare;
+  if (c.status === "none") return null;
+  if (c.status === "same") return `${bundleLabel(row.bundle_qty)} 판매처끼리 개당가 같음`;
+  const dear = label(c.dear_column!);
+  return `${bundleLabel(row.bundle_qty)} ${dear}${josaIGa(dear)} ${label(c.cheap_column!)}보다 개당 ${wonText(c.diff_won)}원(${pctLabel(c.diff_pct)}) 비쌈`;
+}
 
 /** 수집기가 보낸 brand 글자 → 재고 화면 브랜드 */
 export function brandGuess(brand: string | null | undefined): InvBrand {

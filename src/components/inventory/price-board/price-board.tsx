@@ -137,7 +137,9 @@ function Ready({ data, tabKey, own, stock, busy, notice, save, reload }: {
     <div className="space-y-3">
       {/* 결론 3줄: 어느 제품·묶음·판매처가 몇 % 비싼지. 누르면 그 줄로 */}
       <section data-tour="inventory-price-summary" className="rounded-xl border bg-card px-3 sm:px-4 py-2.5 space-y-1">
-        {alerts.length === 0 ? (
+        {groups.length === 0 ? (
+          <p className="text-sm text-muted-foreground">연결된 상품이 없어 아직 비교 전입니다. 아래 「연결 확인 필요」에서 확인하면 비교됩니다.</p>
+        ) : alerts.length === 0 ? (
           <p className="text-sm text-muted-foreground">판매처끼리 개당가가 {SPREAD_ALERT_PCT}% 이상 차이 나는 제품 없음</p>
         ) : (
           <>
@@ -164,7 +166,7 @@ function Ready({ data, tabKey, own, stock, busy, notice, save, reload }: {
           칸의 큰 숫자는 묶음이면 개당가, 낱개면 판매가(판매자 즉시할인을 뺀, 상품 페이지에 보이는 값)입니다. 작은 줄: 판매가·할인율, 정상가(할인 전), 쿠폰까지 뺀 고객가(판매처가 알려 줄 때만).
           판매처끼리 비교는 판매처마다 대표값 하나로만 합니다: 판매 중인 옵션 중 개당가 최저(쿠팡 로켓그로스는 위너인 옵션 우선). 같은 판매처의 다른 옵션·판매 안 하는 옵션은 접혀 있고 비교·색에서 빠집니다.
           판매 중인 판매처가 2곳 미만이면 「비교 대상 없음」. 차이 경보: 최고 대표값이 최저의 {SPREAD_ALERT_PCT}% 이상 비쌈(최저 칸 파랑, 비싼 칸 주황). 개당가 비교는 판매가로만 냅니다(쿠팡만 고객가를 알아서 고객가로 비교하면 쿠팡만 싸게 보임).
-          판매가 0원은 못 읽은 값으로 보고 「0원(확인 필요)」로 보이며 개당가·마진·비교·변경 이력에서 뺍니다. 원가는 설정 &gt; 재고 &gt; 원가 × 묶음 수, 마진 = 판매 중 최저 판매가 − 원가(판매처 수수료·배송비 빼기 전).
+          이름에 100원딜·샘플·이벤트·프로모션·증정 등이 있거나 다른 판매처·정상가의 10% 미만인 칸은 「이벤트·샘플가」로 보이고 대표값·경보·마진에서 빠집니다. 판매가 0원은 못 읽은 값으로 보고 「0원(확인 필요)」로 보이며 개당가·마진·비교·변경 이력에서 뺍니다. 원가는 설정 &gt; 재고 &gt; 원가 × 묶음 수, 마진 = 판매 중 최저 판매가 − 원가(판매처 수수료·배송비 빼기 전).
           가격은 아침 수집이 하루 한 번 쌓고, 전날과 다르면 「바뀐 가격」 이력에 남습니다. 대시보드에서 판매처 가격을 바꾸는 기능은 아직 없습니다.
         </p>
       </FinePrint>
@@ -202,9 +204,9 @@ function Ready({ data, tabKey, own, stock, busy, notice, save, reload }: {
             <span className="inline-flex items-center gap-1"><span className="inline-block h-2.5 w-2.5 rounded-sm border" />판매 안 함(글씨 흐림)</span>
           </span>
         </div>
-        {(hiddenCols.length > 0 || data.out_of_scope > 0) && (
+        {((hiddenCols.length > 0 && groups.length > 0) || data.out_of_scope > 0) && (
           <p className="px-3 sm:px-4 pb-2 text-xs text-muted-foreground">
-            {hiddenCols.length > 0 && <>이 탭에 상품이 없는 판매처 열 숨김: {hiddenCols.map((c) => `${c.label}${c.snap_date ? "" : "(수집 없음)"}`).join(", ")}. </>}
+            {hiddenCols.length > 0 && groups.length > 0 && <>이 탭에 상품이 없는 판매처 열 숨김: {hiddenCols.map((c) => `${c.label}${c.snap_date ? "" : "(수집 없음)"}`).join(", ")}. </>}
             {data.out_of_scope > 0 && <>밸런스랩 스토어 {data.out_of_scope}개 제외(재고 화면 범위 밖).</>}
           </p>
         )}
