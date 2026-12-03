@@ -150,6 +150,8 @@ const HB_LABEL: Record<string, string> = {
   "wekeep-inventory": "위킵 재고 (재고 화면)",
   // 2026-11-10 같은 날. 로컬 수집기 coupang-rg-inventory.mjs --push(WING 로켓그로스 재고현황) → 같은 받는 API
   "coupang-rg-inventory": "쿠팡 로켓그로스 재고 (재고 화면)",
+  // 2026-12-03 볼트 saip_order.py push-orders(파미나·고네이티브 발주서 폴더) → 같은 받는 API. 재고 상세 그래프 「발주 때 예상 vs 실제」
+  "saip-order-lines": "사입 발주 기록 (재고 그래프)",
 };
 
 /**

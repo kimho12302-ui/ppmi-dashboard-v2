@@ -20,8 +20,12 @@ export const WEKEEP_HEARTBEAT = "wekeep-inventory";
 export const COUPANG_RG_SOURCES = ["coupang-rg-inventory", "coupang-rg-sku-map"] as const;
 export const COUPANG_RG_HEARTBEAT = "coupang-rg-inventory";
 
+/** 사입 발주 기록(2026-12-03, 볼트 saip_order.py push-orders → raw_saip_order_lines). 재고 상세 그래프 「발주 때 예상 vs 실제」 재료 */
+export const SAIP_ORDER_SOURCES = ["saip-order-lines"] as const;
+export const SAIP_ORDER_HEARTBEAT = "saip-order-lines";
+
 /** 이 모듈이 받는 수집기 원천 전부. x-ppmi-key(수집기 키)가 있어야 받는다 */
-export const COLLECTOR_SOURCES = [...WEKEEP_SOURCES, ...COUPANG_RG_SOURCES] as const;
+export const COLLECTOR_SOURCES = [...WEKEEP_SOURCES, ...COUPANG_RG_SOURCES, ...SAIP_ORDER_SOURCES] as const;
 export type CollectorSource = (typeof COLLECTOR_SOURCES)[number];
 export const isCollectorSource = (s: unknown): s is CollectorSource => typeof s === "string" && (COLLECTOR_SOURCES as readonly string[]).includes(s);
 
@@ -36,6 +40,10 @@ const SKU_RE = /^[0-9A-Za-z_-]{1,40}$/;
 const isSku = (v: unknown) => typeof v === "string" && SKU_RE.test(v);
 /** 쿠팡 옵션 ID(vendorItemId). int4 를 넘는 수(96117368113)라 DB 는 bigint */
 const isVendorItemId = (v: unknown) => typeof v === "number" && Number.isSafeInteger(v) && v > 0;
+/** 못 이은 발주 줄은 sku_no 가 비어 온다(코드·바코드·이름만) */
+const isSkuOrNull = (v: unknown) => v === null || v === undefined || isSku(v);
+/** 공급사 · 줄 키(파미나 아이템코드, 고네이티브 「치킨 4kg」): 빈 글자 아님, 80자 이하 */
+const isShortText = (v: unknown) => typeof v === "string" && v.trim() !== "" && v.length <= 80;
 
 interface Target {
   table: string;
@@ -53,6 +61,8 @@ interface Target {
   bools?: string[];
   /** 배열(jsonb) */
   arrays?: string[];
+  /** 공용 글자 칸(TEXT_COLS) 말고 이 소스만의 글자 칸(500자 이하) */
+  texts?: string[];
   required: string[];
   allowed: readonly string[];
   heartbeat: string;
@@ -99,6 +109,17 @@ export const TARGET: Record<CollectorSource, Target> = {
     allowed: ["vendor_item_id", "sku_no", "qty", "component", "needs_review", "note"],
     heartbeat: COUPANG_RG_HEARTBEAT, freshness: false,
   },
+  // 사입 발주 줄(발주일 × 공급사 × 줄 키). 볼트가 매번 전체를 같은 read_at 으로 보낸다. 읽는 쪽은 공급사마다 가장 최근 read_at 묶음만 쓴다
+  // (회신 판에서 빠진 줄·병합으로 날짜가 바뀐 옛 줄이 남아도 걸러짐). read_at 필수: 묶음 구분이 이 값이다
+  "saip-order-lines": {
+    table: "raw_saip_order_lines", dateCol: "order_date", onConflict: "supplier,order_date,line_key", keyCols: ["supplier", "order_date", "line_key"],
+    keyChecks: { supplier: isShortText, line_key: isShortText, sku_no: isSkuOrNull },
+    ints: [], positiveInts: ["qty"],
+    texts: ["barcode", "item_code", "item_name", "source_file", "version"],
+    required: ["supplier", "order_date", "line_key", "qty", "source_file", "read_at"],
+    allowed: ["supplier", "order_date", "line_key", "sku_no", "barcode", "item_code", "item_name", "qty", "source_file", "version", "read_at"],
+    heartbeat: SAIP_ORDER_HEARTBEAT, freshness: false,
+  },
 };
 
 function isRealDate(ymd: unknown): ymd is string {
@@ -123,7 +144,7 @@ function rowProblem(t: Target, r: Record<string, unknown>, today: string): strin
     if (d < MIN_DATE) return `너무 이른 날짜(${MIN_DATE} 이전): ${d}`;
   }
   for (const [k, ok] of Object.entries(t.keyChecks)) if (!ok(r[k])) return `${k} 형식 이상: ${String(r[k])}`;
-  for (const k of TEXT_COLS) if (k in r && !isText(r[k])) return `${k} 이 ${NAME_MAX}자 이하 글자가 아님`;
+  for (const k of [...TEXT_COLS, ...(t.texts ?? [])]) if (k in r && !isText(r[k])) return `${k} 이 ${NAME_MAX}자 이하 글자가 아님`;
   if (r.read_at !== undefined && r.read_at !== null && !isTimestamp(r.read_at)) return `read_at 이 시각 형식이 아님: ${String(r.read_at)}`;
   for (const f of t.ints) {
     const v = r[f];

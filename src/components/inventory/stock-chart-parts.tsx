@@ -12,6 +12,8 @@ export const SOLD_COLOR = "var(--foreground)";
 export const ARRIVAL_COLOR = "#2563eb";
 /** 바닥 빨간 줄(재고 0·판매중지) */
 export const FLAG_COLOR = "var(--sig-danger)";
+/** 발주(입고) 때 예상 점선과 ◆(제품별 상세 그래프, 2026-12-03). 오늘부터 예상(주황)과 다른 색 */
+export const PLAN_COLOR = "#7c3aed";
 /** 추정·이어 그린 막대 투명도(기록 막대보다 옅게) */
 export const EST_OPACITY = 0.35;
 
@@ -43,4 +45,10 @@ export function Swatch({ style }: { style: React.CSSProperties }) {
 /** 범례 견본: 선 */
 export function LineSwatch({ color, dashed = false }: { color: string; dashed?: boolean }) {
   return <span className={`inline-block w-3 align-middle mr-1 border-t-2${dashed ? " border-dashed" : ""}`} style={{ borderColor: color }} />;
+}
+
+/** 발주일(입고일) ◆. ReferenceDot shape 로 넣는다(점선 출발 재고 높이) */
+export function PlanMark({ cx, cy }: { cx?: number; cy?: number }) {
+  if (cx == null || cy == null) return <g />;
+  return <path d={`M${cx},${cy - 6} L${cx + 5},${cy} L${cx},${cy + 6} L${cx - 5},${cy} Z`} fill={PLAN_COLOR} stroke="var(--card)" strokeWidth={1} pointerEvents="none" />;
 }

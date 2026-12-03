@@ -6,21 +6,28 @@
 //   바닥 빨간 줄 = 위킵 기록 시작 재고 0 인 날만. 검은 선 = 그날 위킵 출고. ▲ + 파란 띠 = 그날 위킵 입고.
 //   주황 점선 = 오늘부터 위킵 쪽 재고에서 하루 출고만큼 줄어드는 예상. 제목 아래 글자 = 표 「소진」 칸과 같은 예상 소진일.
 //   하루 출고는 표·카드와 같은 발주서 기준(saip_order.py daily_rate, 서버 computeInventory 의 row.speed, 2026-12-02 김호).
+//   보라 ◆ + 점선 = 발주(기록 없는 상품은 입고) 때 예상: 그날 아침 재고에서 그날 기준 하루 출고로 줄어드는 선, 아래 작은 표에 예상 vs 실제
+//   (2026-12-03 김호 「재고 발주 시에 예상 소진량과 실 소진량을 비교해서 볼 수 있으면 좋겠음. 그래프에서」, src/lib/inventory-order-compare.ts).
 // 계산은 src/lib/inventory-product-chart.ts, 원천은 GET /api/inventory?sku=…&days=….
 import { useMemo } from "react";
 import { Bar, CartesianGrid, Cell, ComposedChart, Line, ReferenceArea, ReferenceDot, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { addDays, COUPANG_WINDOW_DAYS, MIN_STOCK_DAYS, RATE_DAYS, RATE_DAYS_WIDE, RATE_SERIES_DAYS, RUNWAY_AXIS_DAYS, type DayPoint } from "@/lib/inventory";
 import { buildProductChart, forecastSpan, runsOf, stockoutInfo, wekeepSideStock, type ProductChartPoint } from "@/lib/inventory-product-chart";
+import { compareView, planLines, type OrderCompare } from "@/lib/inventory-order-compare";
 import { activeDotProps, barProps, BAR_RADIUS, gridProps, lineDot, TIP_CARD, tooltipProps, xAxisProps, yAxisProps } from "@/components/charts/chart-style";
 import { fmt1, fmtInt, md, type InventoryRowX } from "./inventory-ui";
-import { ARRIVAL_COLOR, ArrivalMark, EST_OPACITY, FLAG_COLOR, LineSwatch, niceTicks, SOLD_COLOR, STOCK_COLOR, Swatch } from "./stock-chart-parts";
+import { ARRIVAL_COLOR, ArrivalMark, EST_OPACITY, FLAG_COLOR, LineSwatch, niceTicks, PLAN_COLOR, PlanMark, SOLD_COLOR, STOCK_COLOR, Swatch } from "./stock-chart-parts";
+import { OrderCompareTable } from "./order-compare-table";
 
 export const DETAIL_DAYS = [
   { key: "30", label: "30일" }, { key: "90", label: "90일" }, { key: "180", label: "180일" }, { key: "all", label: "1월부터" },
 ] as const;
 export type DetailDaysKey = (typeof DETAIL_DAYS)[number]["key"];
 
-export interface DetailResponse { series?: DayPoint[]; from?: string; to?: string; setupNeeded?: boolean; error?: string }
+export interface DetailResponse { series?: DayPoint[]; from?: string; to?: string; setupNeeded?: boolean; error?: string; compare?: OrderCompare }
+
+/** 그래프 한 점 + 발주(입고) 때 예상 점선 두 줄(이어지는 구간이 한 선으로 붙지 않게 번갈아 씀) */
+type ChartPoint = ProductChartPoint & { plan0: number | null; plan1: number | null };
 
 const FORECAST_COLOR = "#ea580c";
 /** 이어 그린 날의 재고 0 바닥 줄(품절 기록이 아니라 회색) */
@@ -43,10 +50,14 @@ export function ProductStockChart({ row, asOf, data, failed, days, onDays }: Pro
   const wStock = wekeepSideStock(row);
   // 점선 = 위킵 쪽 재고 ÷ 표와 같은 하루 출고(판단 불가면 0 이라 점선 없음)
   const perDay = row.speed.unknown ? 0 : row.speed.perDay;
-  const points = useMemo<ProductChartPoint[]>(() => buildProductChart(series ?? [], {
-    asOf: today, stock: wStock, perDay, maxDays: forecastSpan(series?.length ?? 0, RUNWAY_AXIS_DAYS),
-  }), [series, today, wStock, perDay]);
-  const ticks = useMemo(() => niceTicks(Math.max(0, ...points.map((p) => Math.max(p.stock ?? 0, p.shipout ?? 0, p.forecast ?? 0, p.arrivalY ?? 0)))), [points]);
+  const view = useMemo(() => compareView(row, data?.compare), [row, data?.compare]);
+  const planRows = useMemo(() => (view.kind === "show" ? view.rows : []), [view]);
+  const points = useMemo<ChartPoint[]>(() => {
+    const base = buildProductChart(series ?? [], { asOf: today, stock: wStock, perDay, maxDays: forecastSpan(series?.length ?? 0, RUNWAY_AXIS_DAYS) });
+    const plan = planLines(planRows);
+    return base.map((p) => ({ ...p, plan0: plan.get(p.date)?.plan0 ?? null, plan1: plan.get(p.date)?.plan1 ?? null }));
+  }, [series, today, wStock, perDay, planRows]);
+  const ticks = useMemo(() => niceTicks(Math.max(0, ...points.map((p) => Math.max(p.stock ?? 0, p.shipout ?? 0, p.forecast ?? 0, p.arrivalY ?? 0, p.plan0 ?? 0, p.plan1 ?? 0)))), [points]);
   const top = ticks[ticks.length - 1];
   const flagH = top * 0.025;
   const dates = useMemo(() => new Set(points.map((p) => p.date)), [points]);
@@ -61,7 +72,7 @@ export function ProductStockChart({ row, asOf, data, failed, days, onDays }: Pro
             하루 출고와 아침 재고 <span className="font-normal text-muted-foreground">({md(data?.from)} ~ {md(data?.to)}, 개 단위)</span>
           </p>
           <StockoutLine info={info} today={today} />
-          <Legend forecast={hasForecast} />
+          <Legend forecast={hasForecast} plan={view.kind === "show" && planRows.length > 0 ? (view.basis === "order" ? "발주" : "입고") : null} />
         </div>
         <div className="flex gap-1 rounded-md bg-muted p-0.5" role="group" aria-label="그래프 기간">
           {DETAIL_DAYS.map((d) => (
@@ -110,9 +121,17 @@ export function ProductStockChart({ row, asOf, data, failed, days, onDays }: Pro
                   isAnimationActive={false} {...activeDotProps} />
                 <Line type="linear" dataKey="forecast" stroke={FORECAST_COLOR} strokeWidth={1.8} strokeDasharray="5 4" dot={false}
                   connectNulls={false} isAnimationActive={false} {...activeDotProps} />
+                {(["plan0", "plan1"] as const).map((k) => (
+                  <Line key={k} type="linear" dataKey={k} stroke={PLAN_COLOR} strokeWidth={1.6} strokeDasharray="2 3" dot={false}
+                    connectNulls={false} isAnimationActive={false} activeDot={false} />
+                ))}
+                {planRows.filter((r) => dates.has(r.date)).map((r) => (
+                  <ReferenceDot key={`p-${r.date}`} x={r.date} y={r.startStock} r={0} ifOverflow="visible" shape={(s: { cx?: number; cy?: number }) => <PlanMark cx={s.cx} cy={s.cy} />} />
+                ))}
               </ComposedChart>
             </ResponsiveContainer>
           </div>
+          <OrderCompareTable view={view} />
           <Notes row={row} />
         </div>
       )}
@@ -162,7 +181,7 @@ function StockoutLine({ info, today }: { info: ReturnType<typeof stockoutInfo>; 
   );
 }
 
-function Legend({ forecast }: { forecast: boolean }) {
+function Legend({ forecast, plan }: { forecast: boolean; plan: string | null }) {
   return (
     <p className="flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-muted-foreground">
       <span><LineSwatch color={SOLD_COLOR} />하루 출고</span>
@@ -171,11 +190,12 @@ function Legend({ forecast }: { forecast: boolean }) {
       <span><Swatch style={{ background: FLAG_COLOR, height: 3 }} />재고 0(기록)</span>
       <span style={{ color: ARRIVAL_COLOR }}>▲ 입고 +수량</span>
       {forecast && <span><LineSwatch color={FORECAST_COLOR} dashed />예상(위킵 쪽, 오늘부터)</span>}
+      {plan && <span style={{ color: PLAN_COLOR }}>◆ {plan}일 · <LineSwatch color={PLAN_COLOR} dashed />{plan} 때 예상(그날 기준 하루 출고)</span>}
     </p>
   );
 }
 
-interface TipProps { active?: boolean; payload?: { payload: ProductChartPoint }[] }
+interface TipProps { active?: boolean; payload?: { payload: ChartPoint }[] }
 function Tip({ active, payload }: TipProps) {
   const p = payload?.[0]?.payload;
   if (!active || !p) return null;
@@ -201,6 +221,7 @@ function Tip({ active, payload }: TipProps) {
       {p.shipin > 0 && <p style={{ color: ARRIVAL_COLOR }}>입고 +{fmtInt(p.shipin)}개 (보통 다음 날 아침 재고부터 반영)</p>}
       {other && <p className="text-muted-foreground">{other}</p>}
       {p.forecast !== null && <p style={{ color: FORECAST_COLOR }}>예상 재고 {fmtInt(p.forecast)}개</p>}
+      <PlanTip p={p} />
     </div>
   );
 }
@@ -220,4 +241,11 @@ function Notes({ row }: { row: InventoryRowX }) {
       {row.coupang !== null ? " 쿠팡 재고는 이 그래프에 없습니다(위 「쿠팡 로켓그로스 옵션별」 표와 「쿠팡 옵션별」 보기)." : ""}
     </p>
   );
+}
+
+/** 툴팁의 「발주 때 예상 재고」(두 구간이 만나는 날은 둘 다) */
+function PlanTip({ p }: { p: ChartPoint }) {
+  const vals = [p.plan0, p.plan1].filter((v): v is number => v !== null);
+  if (!vals.length) return null;
+  return <p style={{ color: PLAN_COLOR }}>◆ 때 예상 재고 {vals.map((v) => `${fmtInt(v)}개`).join(" / ")} (입고는 안 더함)</p>;
 }

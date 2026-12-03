@@ -18,6 +18,7 @@ import { collectorKeyDenied, readJsonBody } from "@/lib/api-body";
 //   볼트 수집기는 lib/push.mjs → lib/dashboard-key.mjs 로 x-ppmi-key 를 붙여 보낸다.
 //   위킵 재고(wekeep-*, 2026-11-10)·쿠팡 로켓그로스 재고(coupang-rg-inventory · coupang-rg-sku-map, 2026-11-10)는
 //   이 라우트에서 한 번 더 x-ppmi-key 를 본다(사람 쿠키로는 못 씀, /api/wekeep-ingest 와 같음).
+//   사입 발주 기록(saip-order-lines → raw_saip_order_lines, 2026-12-03, 볼트 saip_order.py push-orders)도 같은 길이다.
 
 type Source =
   | "cafe24-cart"
@@ -131,4 +132,4 @@ async function postImpl(req: NextRequest) {
 
 // 5분 캐시·쓰기 후 무효화 (src/lib/api-cache.ts)
 export const POST = revalidateAfter(postImpl, ["raw_coupang_keyword", "raw_gfa_campaign", "raw_wekeep_snapshot", "raw_wekeep_daily",
-  "raw_coupang_rg_inventory", "coupang_rg_sku_map", "sync_heartbeat"]);
+  "raw_coupang_rg_inventory", "coupang_rg_sku_map", "raw_saip_order_lines", "sync_heartbeat"]);

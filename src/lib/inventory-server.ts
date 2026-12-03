@@ -27,6 +27,7 @@ import {
   type ComputeInput, type SalesScaleInput, type SkuCostRow, type DailyRow, type ManualStockRow, type NoteRow, type OrderRow, type RuleRow,
   type SkuMapRow, type SnapshotRow, type RgInventoryRow, type RgInboundRow, type RgMapRow,
 } from "@/lib/inventory";
+import { latestBatchLines, type OrderLineRow, type OrdersStatus } from "@/lib/inventory-order-compare";
 
 export const INVENTORY_TABLES = [
   "raw_wekeep_snapshot", "raw_wekeep_daily", "wekeep_sku_map",
@@ -424,4 +425,42 @@ export async function loadSkuList(): Promise<{ mode: SourceMode; snapshot: Snaps
     map: dev && missing.has("wekeep_sku_map") ? devMap(dev) : mapDb,
     missing: [...missing] as InventoryTable[],
   };
+}
+
+// ── 사입 발주 기록 (2026-12-03, 상세 그래프 「발주 때 예상 vs 실제」, docs/sql/2026-12-03-saip-order-lines.sql) ──
+// 원천 = raw_saip_order_lines(볼트 saip_order.py push-orders 가 매번 전체를 보냄). 공급사마다 가장 최근 묶음(read_at)만 쓴다
+// (계산은 src/lib/inventory-order-compare.ts latestBatchLines). 표가 없으면 status "missing", 읽기 실패면 "error"(빈 기록으로 바꾸지 않음).
+// 개발용: INVENTORY_DEV_ORDER_LINES_FILE = push-orders --out 이 만든 json({ rows }). 운영(NODE_ENV=production)에서는 꺼진다.
+const ORDER_LINES_TABLE = "raw_saip_order_lines";
+const ORDER_LINE_COLS = "supplier,order_date,line_key,sku_no,qty,source_file,version,read_at";
+
+function devOrderLines(): OrderLineRow[] | null {
+  if (process.env.NODE_ENV === "production") return null;
+  const p = process.env.INVENTORY_DEV_ORDER_LINES_FILE;
+  if (!p || !existsSync(p)) return null;
+  return readJson<{ rows?: OrderLineRow[] }>(p).rows ?? [];
+}
+
+export async function loadOrderLines(sku: string): Promise<{ status: OrdersStatus; lines: OrderLineRow[] }> {
+  const dev = devOrderLines();
+  if (dev) {
+    const latest: Record<string, string> = {};
+    for (const l of dev) if (!latest[l.supplier] || Date.parse(l.read_at) > Date.parse(latest[l.supplier])) latest[l.supplier] = l.read_at;
+    return { status: "ok", lines: latestBatchLines(dev.filter((l) => l.sku_no === sku), latest) };
+  }
+  const { data, error } = await supabase.from(ORDER_LINES_TABLE).select(ORDER_LINE_COLS).eq("sku_no", sku).order("order_date");
+  if (error) {
+    if (isMissingTable(error)) return { status: "missing", lines: [] };
+    console.error("[inventory] 발주 기록 읽기 실패:", error.message);
+    return { status: "error", lines: [] };
+  }
+  const lines = (data as OrderLineRow[] | null) ?? [];
+  const latest: Record<string, string> = {};
+  for (const sup of [...new Set(lines.map((l) => l.supplier))]) {
+    const top = await supabase.from(ORDER_LINES_TABLE).select("read_at").eq("supplier", sup).order("read_at", { ascending: false }).limit(1);
+    if (top.error) { console.error("[inventory] 발주 기록 최근 묶음 읽기 실패:", top.error.message); return { status: "error", lines: [] }; }
+    const v = (top.data as { read_at: string }[] | null)?.[0]?.read_at;
+    if (v) latest[sup] = v;
+  }
+  return { status: "ok", lines: latestBatchLines(lines, latest) };
 }

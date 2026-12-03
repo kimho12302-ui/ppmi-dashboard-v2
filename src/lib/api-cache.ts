@@ -65,6 +65,8 @@ export const DATA_TAGS = [
   "sales_match", "sales_item_codes",
   // 유통기한 원장 한 줄(cs_knowledge `_expiry_ledger`, 2026-12-02). 재고 화면만 이 태그로 읽는다. 표 자체는 관리자 키로만 읽힘
   "cs_knowledge",
+  // 사입 발주 기록 (2026-12-03, docs/sql/2026-12-03-saip-order-lines.sql). 재고 상세 그래프 「발주 때 예상 vs 실제」
+  "raw_saip_order_lines",
 ] as const;
 export type DataTag = (typeof DATA_TAGS)[number];
 

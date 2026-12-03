@@ -3,6 +3,7 @@
 // 행을 누르면 열리는 상품 하나의 상세 (기획 v2). 그래프는 한 번에 하나.
 //   그래프: 「하루 출고와 아침 재고」(product-stock-chart.tsx, 2026-12-02 쿠팡 옵션 그래프와 같은 문법으로 바꿈)
 //     막대 = 그날 시작 재고(행 없는 날은 이어 그려 옅게), 검은 선 = 출고, ▲ = 입고, 주황 점선 = 오늘부터 예상, 위에 예상 소진일 글자
+//     보라 ◆ + 점선 + 그래프 아래 작은 표 = 발주(입고) 때 예상 vs 실제(2026-12-03, ?compare=1)
 //   맨 아래: 날짜별 원본 표(위킵 날짜별 그대로)
 import { useEffect, useMemo, useState } from "react";
 import { COUPANG_RG_SALES_DAYS, MIN_STOCK_DAYS, RATE_DAYS, RATE_DAYS_WIDE, RG_OPTION_SOON_DAYS, compareRgOptions, type InventoryRow } from "@/lib/inventory";
@@ -15,17 +16,19 @@ export function InventoryDetail({ row, asOf }: { row: InventoryRowX; asOf: strin
   const [days, setDays] = useState<DetailDaysKey>("90");
   const [data, setData] = useState<DetailResponse | null>(null);
   const [failed, setFailed] = useState(false);
+  const unsellable = row.speed.unsellable ?? 0;
 
   useEffect(() => {
     let alive = true;
     setData(null);
     setFailed(false);
-    fetch(`/api/inventory?sku=${encodeURIComponent(row.sku_no)}&days=${days}`)
+    // compare=1: 발주 때 예상 vs 실제(2026-12-03). u = 지금 못 파는 양(예상·실제 하루에서 「재고 있던 날」을 가를 때 표와 같은 값)
+    fetch(`/api/inventory?sku=${encodeURIComponent(row.sku_no)}&days=${days}&compare=1&u=${Math.max(0, Math.floor(unsellable))}`)
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
       .then((j: DetailResponse) => { if (alive) setData(j); })
       .catch(() => { if (alive) setFailed(true); });
     return () => { alive = false; };
-  }, [row.sku_no, days]);
+  }, [row.sku_no, days, unsellable]);
 
   const table = useMemo(() => [...(data?.series ?? [])].reverse(), [data]);
 
