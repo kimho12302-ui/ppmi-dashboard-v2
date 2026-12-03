@@ -1,0 +1,243 @@
+// 재고 화면 「가격」 보기 DB 연결 (2026-12-03). 규칙은 src/lib/price-board-core.ts · price-board-match.ts.
+// 표: docs/sql/2026-12-03-price-board.sql. ★ 이 표 셋(raw_listing_price · listing_map · price_change_log)은 관리자 키로만 만진다.
+//   위킵 매칭표·원가·판매 구성표·쿠팡 RG 매칭표는 기존 화면처럼 익명 키(src/lib/supabase.ts)로 읽는다.
+// 판매처(쿠팡·스마트스토어·카페24)는 여기서 부르지 않는다. 가격은 볼트 수집기가 PC 에서 읽어 /api/raw-ingest 로 보낸다
+//   (쿠팡 공식 API 는 허용 IP 가 PC 라 Vercel 서버에서는 403).
+import "server-only";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { getSupabaseAdmin } from "@/lib/supabase-admin";
+import { supabase } from "@/lib/supabase";
+import { fetchAll } from "@/lib/db";
+import { isMissingTable } from "@/lib/bl-pnl";
+import { addDays } from "@/lib/inventory";
+import { kstDate } from "@/lib/date";
+import { loadComponentRows } from "@/lib/product-components-server";
+import { KEY_MISSING_MESSAGE, WRONG_KEY_MESSAGE, isPermissionDenied } from "@/lib/review-cs-core";
+import {
+  CHANGE_LOOKBACK_DAYS, CHANGE_TABLE, LISTING_TABLE, MAP_TABLE, PRICE_SETUP_MESSAGE, SNAPSHOT_LOOKBACK_DAYS,
+  buildBoard, dedupeListingRows, diffSnapshots, groupForDiff, latestPerStore, listingKey,
+  type Board, type ChangeRow, type ListingRow, type MapItem, type MapRow, type ProductInfo,
+} from "@/lib/price-board-core";
+import { buildCatalog, suggestListing, type CatalogItem, type CatalogSourceRow, type RgMapLike } from "@/lib/price-board-match";
+
+type DbError = { code?: string; message?: string } | null | undefined;
+export type Outcome = { status: number; body: Record<string, unknown> };
+
+const CHUNK = 500;
+const LISTING_COLUMNS = "snap_date,channel,store,sales_type,product_id,option_id,product_name,option_name,list_price,sale_price,customer_price,discount_note,status,on_sale,bundle_qty,stock,item_winner,auto_pricing,seller_code,barcode,url,brand";
+
+/** 표 없음·키 잘못이면 「설정 필요」 사유 */
+function setupWhy(error: DbError): string | null {
+  if (isMissingTable(error as { code?: string })) return PRICE_SETUP_MESSAGE;
+  if (isPermissionDenied(error as { code?: string })) return WRONG_KEY_MESSAGE;
+  return null;
+}
+const failOutcome = (step: string, error: DbError): Outcome => {
+  const why = setupWhy(error);
+  if (why) return { status: 503, body: { ok: false, setupNeeded: true, error: why } };
+  console.error(`[price-board ${step}]`, error?.code ?? "", error?.message ?? "");
+  return { status: 500, body: { ok: false, step, error: `${step} 실패` } };
+};
+/** supabase 가 던진 오류를 DbError 로 */
+const asDbError = (e: unknown): DbError => (e && typeof e === "object" ? (e as DbError) : { message: String(e) });
+
+export function adminOrNull(): SupabaseClient | null {
+  return getSupabaseAdmin();
+}
+
+// ── 적재 ──
+
+/** 숫자 칸이 PostgREST 에서 문자열로 올 수 있어 숫자로 맞춘다 */
+const num = (v: unknown): number | null => (v === null || v === undefined || v === "" ? null : Number(v));
+function normalizeListing(r: Record<string, unknown>): ListingRow {
+  return {
+    ...(r as unknown as ListingRow),
+    option_id: String(r.option_id ?? ""), product_id: String(r.product_id),
+    list_price: num(r.list_price), sale_price: Number(r.sale_price), customer_price: num(r.customer_price),
+    bundle_qty: num(r.bundle_qty), stock: num(r.stock),
+  };
+}
+
+/** 같은 (판매처, 스토어)에서 snap_date 보다 앞선 가장 최근 날짜의 줄 */
+async function previousSnapshot(db: SupabaseClient, channel: string, store: string, snapDate: string): Promise<{ date: string | null; rows: ListingRow[] }> {
+  const { data, error } = await db.from(LISTING_TABLE).select("snap_date").eq("channel", channel).eq("store", store)
+    .lt("snap_date", snapDate).order("snap_date", { ascending: false }).limit(1);
+  if (error) throw error;
+  const date = (data as { snap_date: string }[] | null)?.[0]?.snap_date ?? null;
+  if (!date) return { date: null, rows: [] };
+  const rows = await fetchAll<Record<string, unknown>>(
+    db.from(LISTING_TABLE).select("channel,store,product_id,option_id,list_price,sale_price,customer_price")
+      .eq("channel", channel).eq("store", store).eq("snap_date", date).order("product_id"),
+    "option_id",
+  );
+  return { date, rows: rows.map(normalizeListing) };
+}
+
+/**
+ * 가격 스냅샷 적재(검사는 호출하는 쪽에서 끝냄). 직전 스냅샷과 비교해 바뀐 칸을 이력에 적는다.
+ * 이력 줄은 dedup_key 로 upsert 해 같은 날 다시 보내도 두 번 적히지 않는다.
+ */
+export async function ingestListingPrice(rows: readonly ListingRow[]): Promise<Outcome> {
+  const db = getSupabaseAdmin();
+  if (!db) return { status: 503, body: { ok: false, setupNeeded: true, error: KEY_MISSING_MESSAGE } };
+  const { rows: unique, duplicates } = dedupeListingRows(rows);
+  const collectedAt = new Date().toISOString();
+  const changes: ChangeRow[] = [];
+  const prevDates: Record<string, string | null> = {};
+  try {
+    for (const g of groupForDiff(unique)) {
+      const prev = await previousSnapshot(db, g.channel, g.store, g.snap_date);
+      prevDates[`${g.channel}|${g.store}|${g.snap_date}`] = prev.date;
+      changes.push(...diffSnapshots(prev.rows, g.rows, g.snap_date));
+    }
+  } catch (e) {
+    return failOutcome("직전 스냅샷 읽기", asDbError(e));
+  }
+  let written = 0;
+  for (let i = 0; i < unique.length; i += CHUNK) {
+    const slice = unique.slice(i, i + CHUNK).map((r) => ({ ...r, collected_at: collectedAt }));
+    const { error } = await db.from(LISTING_TABLE).upsert(slice, { onConflict: "snap_date,channel,store,product_id,option_id" });
+    if (error) return failOutcome("가격 저장", error);
+    written += slice.length;
+  }
+  let logged = 0;
+  for (let i = 0; i < changes.length; i += CHUNK) {
+    const slice = changes.slice(i, i + CHUNK);
+    const { error } = await db.from(CHANGE_TABLE).upsert(slice, { onConflict: "dedup_key" });
+    if (error) return failOutcome("변경 이력 저장", error);
+    logged += slice.length;
+  }
+  return { status: 200, body: { ok: true, table: LISTING_TABLE, written, duplicates, changes: logged, previous_dates: prevDates } };
+}
+
+// ── 화면 읽기 ──
+
+interface CostRow { cost_key: string; sku_no: string | null; cost: number | string }
+
+async function readAnon<T>(table: string, select: string, order: string, tie: string | null): Promise<T[]> {
+  try {
+    return await fetchAll<T>(supabase.from(table).select(select).order(order), tie);
+  } catch (error) {
+    if (isMissingTable(error as { code?: string })) return [];
+    throw error;
+  }
+}
+
+/** 위킵 매칭표 + 원가 → 제품 정보(가격판 묶음 이름·브랜드·원가) */
+export function productInfos(catalog: readonly CatalogItem[], costs: readonly CostRow[]): ProductInfo[] {
+  const costBy = new Map<string, number>();
+  for (const c of costs) {
+    const n = Number(c.cost);
+    if (!Number.isFinite(n) || n <= 0) continue;
+    if (c.sku_no) costBy.set(c.sku_no, n);
+    if (c.cost_key && !costBy.has(c.cost_key)) costBy.set(c.cost_key, n);
+  }
+  return catalog.map((c) => ({ key: c.key, sku_no: c.sku_no, brand: c.brand, supplier: c.supplier, unit_cost: costBy.get(c.sku_no) ?? null }));
+}
+
+export type BoardLoad =
+  | { kind: "setup"; why: string }
+  | { kind: "ok"; board: Board; dates: Record<string, string>; catalog: { key: string; sku_no: string; brand: string; supplier: string | null }[]; latest: string | null };
+
+/** 화면 한 번 그릴 값 전부. 재고 계산(187일 출고)은 돌리지 않는다. 하루 출고·남은 날은 화면이 이미 가진 재고 행에서 sku_no 로 붙인다 */
+export async function loadBoard(): Promise<BoardLoad> {
+  const db = getSupabaseAdmin();
+  if (!db) return { kind: "setup", why: KEY_MISSING_MESSAGE };
+
+  const { data: top, error: topErr } = await db.from(LISTING_TABLE).select("snap_date").order("snap_date", { ascending: false }).limit(1);
+  if (topErr) {
+    const why = setupWhy(topErr);
+    if (why) return { kind: "setup", why };
+    throw topErr;
+  }
+  const latest = (top as { snap_date: string }[] | null)?.[0]?.snap_date ?? null;
+  const from = latest ? addDays(latest, -SNAPSHOT_LOOKBACK_DAYS) : kstDate();
+  const changeFrom = addDays(kstDate(), -CHANGE_LOOKBACK_DAYS);
+
+  let loaded;
+  try {
+    loaded = await Promise.all([
+      latest
+        ? fetchAll<Record<string, unknown>>(db.from(LISTING_TABLE).select(LISTING_COLUMNS).gte("snap_date", from)
+          .order("snap_date").order("channel").order("store").order("product_id"), "option_id")
+        : Promise.resolve([]),
+      fetchAll<MapRow>(db.from(MAP_TABLE).select("channel,store,product_id,option_id,product_key,sku_no,bundle_qty,confirmed,note,updated_at,updated_by")
+        .order("channel").order("store").order("product_id"), "option_id"),
+      fetchAll<ChangeRow>(db.from(CHANGE_TABLE).select("id,detected_at,snap_date,channel,store,product_id,option_id,field,before,after,source,note")
+        .gte("snap_date", changeFrom).order("snap_date", { ascending: false }), "id"),
+      readAnon<CatalogSourceRow>("wekeep_sku_map", "sku_no,product_name,product_code,barcode,component,brand,supplier,exclude", "sku_no", null),
+      readAnon<CostRow>("inventory_costs", "cost_key,sku_no,cost", "cost_key", null),
+      loadComponentRows(),
+      readAnon<RgMapLike>("coupang_rg_sku_map", "vendor_item_id,sku_no,qty", "vendor_item_id", "sku_no"),
+    ]);
+  } catch (e) {
+    const why = setupWhy(asDbError(e));
+    if (why) return { kind: "setup", why };
+    throw e;
+  }
+  const [listings, maps, changes, wk, costs, components, rg] = loaded;
+
+  const { rows, dates } = latestPerStore((listings as Record<string, unknown>[]).map(normalizeListing));
+  const catalog = buildCatalog(wk as CatalogSourceRow[]);
+  const ctx = { catalog, components, rgMap: rg as RgMapLike[] };
+  const board = buildBoard({
+    rows,
+    maps: (maps as MapRow[]).map((m) => ({ ...m, option_id: m.option_id ?? "", bundle_qty: num(m.bundle_qty) })),
+    products: productInfos(catalog, costs as CostRow[]),
+    changes: (changes as ChangeRow[]).map((c) => ({ ...c, before: num(c.before), after: num(c.after) })),
+    suggest: (r) => suggestListing(r, ctx, rows),
+  });
+  return {
+    kind: "ok", board, dates, latest,
+    catalog: catalog.map((c) => ({ key: c.key, sku_no: c.sku_no, brand: c.brand, supplier: c.supplier })),
+  };
+}
+
+// ── 연결 쓰기 ──
+
+/** 화면 「확인」·「수정」·「연결 끊기」. 그 상품이 스냅샷에 실제로 있어야 하고, sku_no 는 위킵 매칭표에 있어야 한다 */
+export async function writeMap(items: readonly MapItem[], who: string): Promise<Outcome> {
+  const db = getSupabaseAdmin();
+  if (!db) return { status: 503, body: { ok: false, setupNeeded: true, error: KEY_MISSING_MESSAGE } };
+
+  // 1. 스냅샷에 있는 상품인지(아무 날짜든)
+  const ids = [...new Set(items.map((i) => i.product_id))];
+  const known = new Set<string>();
+  for (let i = 0; i < ids.length; i += 100) {
+    const { data, error } = await db.from(LISTING_TABLE).select("channel,store,product_id,option_id").in("product_id", ids.slice(i, i + 100)).limit(5000);
+    if (error) return failOutcome("상품 확인", error);
+    for (const r of (data ?? []) as { channel: string; store: string; product_id: string; option_id: string }[]) known.add(listingKey(r));
+  }
+  const missing = items.filter((i) => !known.has(listingKey(i)));
+  if (missing.length) return { status: 400, body: { ok: false, error: `가격 스냅샷에 없는 상품 ${missing.length}개`, details: missing.slice(0, 10).map(listingKey) } };
+
+  // 2. 위킵 SKU 확인. SKU 가 있으면 제품 이름은 위킵 쪽 이름으로 맞춘다(같은 제품이 두 이름으로 갈라지지 않게)
+  let catalog: CatalogItem[] = [];
+  try {
+    catalog = buildCatalog(await readAnon<CatalogSourceRow>("wekeep_sku_map", "sku_no,product_name,product_code,barcode,component,brand,supplier,exclude", "sku_no", null));
+  } catch (e) {
+    return failOutcome("위킵 매칭표 읽기", asDbError(e));
+  }
+  const bySku = new Map(catalog.map((c) => [c.sku_no, c]));
+  const badSku = items.filter((i) => !i.remove && i.sku_no && !bySku.has(i.sku_no));
+  if (badSku.length) return { status: 400, body: { ok: false, error: `위킵 매칭표에 없는 SKU ${badSku.length}개`, details: badSku.slice(0, 10).map((i) => i.sku_no) } };
+
+  const now = new Date().toISOString();
+  const upserts = items.filter((i) => !i.remove).map((i) => ({
+    channel: i.channel, store: i.store, product_id: i.product_id, option_id: i.option_id,
+    product_key: i.sku_no ? bySku.get(i.sku_no)!.key : i.product_key, sku_no: i.sku_no, bundle_qty: i.bundle_qty,
+    confirmed: true, note: i.note, updated_at: now, updated_by: who,
+  }));
+  for (let i = 0; i < upserts.length; i += CHUNK) {
+    const { error } = await db.from(MAP_TABLE).upsert(upserts.slice(i, i + CHUNK), { onConflict: "channel,store,product_id,option_id" });
+    if (error) return failOutcome("연결 저장", error);
+  }
+  let removed = 0;
+  for (const r of items.filter((i) => i.remove)) {
+    const { error, count } = await db.from(MAP_TABLE).delete({ count: "exact" })
+      .eq("channel", r.channel).eq("store", r.store).eq("product_id", r.product_id).eq("option_id", r.option_id);
+    if (error) return failOutcome("연결 끊기", error);
+    removed += count ?? 0;
+  }
+  return { status: 200, body: { ok: true, saved: upserts.length, removed } };
+}

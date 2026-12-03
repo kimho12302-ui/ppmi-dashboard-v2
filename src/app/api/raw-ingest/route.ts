@@ -5,6 +5,8 @@ import { ingestWekeep, isCollectorSource, COLLECTOR_SOURCES } from "@/lib/wekeep
 import { kstDate } from "@/lib/date";
 import { refreshDateBatches } from "@/lib/coupang-keyword-range";
 import { collectorKeyDenied, readJsonBody } from "@/lib/api-body";
+import { validateListingRows } from "@/lib/price-board-core";
+import { ingestListingPrice } from "@/lib/price-board";
 
 // 원천(raw) 수집 값을 받는 자리. 2026-09-17 신설.
 //
@@ -19,6 +21,8 @@ import { collectorKeyDenied, readJsonBody } from "@/lib/api-body";
 //   위킵 재고(wekeep-*, 2026-11-10)·쿠팡 로켓그로스 재고(coupang-rg-inventory · coupang-rg-sku-map, 2026-11-10)는
 //   이 라우트에서 한 번 더 x-ppmi-key 를 본다(사람 쿠키로는 못 씀, /api/wekeep-ingest 와 같음).
 //   사입 발주 기록(saip-order-lines → raw_saip_order_lines, 2026-12-03, 볼트 saip_order.py push-orders)도 같은 길이다.
+//   판매처 가격 스냅샷(listing-price → raw_listing_price, 2026-12-03, 재고 화면 「가격」 보기)도 x-ppmi-key 만 받는다.
+//   이 표는 RLS 로 잠겨 있어 관리자 키(SUPABASE_SERVICE_ROLE_KEY)로 쓴다. 검사·중복 정리·바뀐 가격 이력은 src/lib/price-board*.ts.
 
 type Source =
   | "cafe24-cart"
@@ -90,10 +94,20 @@ async function postImpl(req: NextRequest) {
     return NextResponse.json(res.body, { status: res.status });
   }
 
+  // 2026-12-03 판매처 가격(재고 화면 「가격」 보기). 사람 쿠키로는 못 쓴다. 한 줄이라도 틀리면 400 과 사유(앞 20개)
+  if (body.source === "listing-price") {
+    const denied = collectorKeyDenied(req, false);
+    if (denied) return denied;
+    const v = validateListingRows(body.rows);
+    if (!v.ok) return NextResponse.json({ error: v.error, details: v.details }, { status: 400 });
+    const res = await ingestListingPrice(v.value);
+    return NextResponse.json(res.body, { status: res.status });
+  }
+
   const source = body.source as Source | undefined;
   if (!source || !(source in TARGET)) {
     return NextResponse.json(
-      { error: `모르는 source: ${String(body.source)}`, allowed: [...Object.keys(TARGET), ...COLLECTOR_SOURCES] },
+      { error: `모르는 source: ${String(body.source)}`, allowed: [...Object.keys(TARGET), ...COLLECTOR_SOURCES, "listing-price"] },
       { status: 400 }
     );
   }

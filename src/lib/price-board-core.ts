@@ -1,0 +1,565 @@
+// 재고 화면 「가격」 보기 규칙 (2026-12-03). 순수 함수만 둔다(API·화면·시험이 같이 쓴다. 상대 경로 import 만).
+//   기획: 볼트 Work/PPMI/projects/마케팅-대시보드/판매가-관리판-기획-2026-12-03.md 4·5·7절
+//   「★ 12-03 김호 확정: 같은 제품을 묶어서 같이 봐야 가격 비교 및 조정이 가능」 → 제품 × 묶음 수 행 × 판매처 열 × 개당가
+//   표: docs/sql/2026-12-03-price-board.sql. DB 연결: src/lib/price-board.ts. 연결 제안: src/lib/price-board-match.ts
+//
+// 가격 세 층(기획 5절). 칸에 따로 보이고 섞지 않는다.
+//   정상가 list_price(할인 전) · 판매가 sale_price(판매자 즉시할인 뺀 값, 상품 페이지에 보이는 값) · 고객가 customer_price(쿠폰까지 뺀 값, 알 때만)
+// ★ 개당가와 판매처 간 차이 경보는 판매가(sale_price) ÷ 묶음 수 하나로만 낸다. 쿠팡만 고객가(쿠폰가)를 알아서
+//   고객가로 비교하면 쿠팡만 싸게 보인다. 고객가는 판매가와 다를 때 칸에 작게 보인다.
+// ★ 최저·최고·차이 경보는 판매 중(on_sale !== false)인 칸만으로 낸다. 판매중지 옵션에 세워 둔 가격(50,000 등)이 가짜 경보를 낸다.
+
+import type { InvBrand } from "./inventory";
+import type { Confidence, Suggestion } from "./price-board-match";
+
+export const LISTING_TABLE = "raw_listing_price";
+export const MAP_TABLE = "listing_map";
+export const CHANGE_TABLE = "price_change_log";
+export const PRICE_SETUP_MESSAGE = "표 없음, SQL 실행 필요 (docs/sql/2026-12-03-price-board.sql)";
+
+export const CHANNELS = ["smartstore", "coupang", "cafe24"] as const;
+export type Channel = (typeof CHANNELS)[number];
+export const SALES_TYPES = ["normal", "seller", "rocket_growth"] as const;
+export type SalesType = (typeof SALES_TYPES)[number];
+export const PRICE_FIELDS = ["list_price", "sale_price", "customer_price"] as const;
+export type PriceField = (typeof PRICE_FIELDS)[number];
+export const PRICE_FIELD_LABEL: Record<PriceField, string> = { list_price: "정상가", sale_price: "판매가", customer_price: "고객가" };
+
+/** 판매처 간 개당가 차이 경보 기준(%). 최저 개당가 대비 */
+export const SPREAD_ALERT_PCT = 15;
+/** 한 요청에 받는 줄 수 상한 */
+export const INGEST_MAX_ROWS = 5000;
+/** 화면이 읽는 스냅샷 기간: 전체 최신 날짜에서 이만큼 앞까지 안에서 (판매처, 스토어)별 최신 날짜를 고른다 */
+export const SNAPSHOT_LOOKBACK_DAYS = 14;
+/** 화면 이력 기간 */
+export const CHANGE_LOOKBACK_DAYS = 180;
+/** 범위 밖 스토어(밸런스랩은 재고 화면에 없다, 기획 3절) */
+export const OUT_OF_SCOPE_STORES: readonly string[] = ["smartstore:balancelab"];
+
+/** raw_listing_price 한 줄(계약: 볼트 Work/세션로그/2026-12-03-판매가-관리판-구축.md 「적재 한 줄 형식」) */
+export interface ListingRow {
+  snap_date: string;
+  channel: Channel;
+  store: string;
+  sales_type: SalesType | null;
+  product_id: string;
+  option_id: string;
+  product_name: string | null;
+  option_name: string | null;
+  list_price: number | null;
+  sale_price: number;
+  customer_price: number | null;
+  discount_note: string | null;
+  status: string | null;
+  on_sale: boolean | null;
+  bundle_qty: number | null;
+  stock: number | null;
+  item_winner: boolean | null;
+  auto_pricing: boolean | null;
+  seller_code: string | null;
+  barcode: string | null;
+  url: string | null;
+  brand: string | null;
+}
+
+export interface MapRow {
+  channel: string;
+  store: string;
+  product_id: string;
+  option_id: string;
+  product_key: string;
+  sku_no: string | null;
+  bundle_qty: number | null;
+  confirmed: boolean;
+  note?: string | null;
+  updated_at?: string | null;
+  updated_by?: string | null;
+}
+
+export interface ChangeRow {
+  id?: number;
+  detected_at?: string;
+  snap_date: string;
+  channel: string;
+  store: string;
+  product_id: string;
+  option_id: string;
+  field: PriceField;
+  before: number | null;
+  after: number | null;
+  source: "detected" | "dashboard";
+  note?: string | null;
+  dedup_key?: string | null;
+}
+
+export type Validated<T> = { ok: true; value: T } | { ok: false; error: string; details: string[] };
+
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+const MAX_TEXT = 300;
+
+/** 판매처 상품 하나의 키(판매처|스토어|상품|옵션) */
+export const listingKey = (r: { channel: string; store: string; product_id: string; option_id: string }) =>
+  `${r.channel}|${r.store}|${r.product_id}|${r.option_id}`;
+
+// ── 적재 검사 ──
+function validDate(s: unknown): s is string {
+  if (typeof s !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  const d = new Date(`${s}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
+}
+/** 문자열 또는 숫자 → 공백 뗀 문자열. 빈 값이면 null */
+function idText(v: unknown): string | null {
+  if (typeof v === "number" && Number.isFinite(v)) return String(v);
+  if (typeof v !== "string") return null;
+  const t = v.trim();
+  return t && t.length <= 64 ? t : null;
+}
+function optText(v: unknown): string | null | undefined {
+  if (v === null || v === undefined) return null;
+  if (typeof v !== "string") return undefined;
+  const t = v.trim();
+  return t ? t.slice(0, MAX_TEXT) : null;
+}
+/** 0 이상 유한 수 또는 null. 그 밖은 undefined(오류) */
+function money(v: unknown): number | null | undefined {
+  if (v === null || v === undefined) return null;
+  if (typeof v !== "number" || !Number.isFinite(v) || v < 0 || v > 100_000_000) return undefined;
+  return v;
+}
+function optInt(v: unknown, min: number, max: number): number | null | undefined {
+  if (v === null || v === undefined) return null;
+  if (typeof v !== "number" || !Number.isInteger(v) || v < min || v > max) return undefined;
+  return v;
+}
+function optBool(v: unknown): boolean | null | undefined {
+  if (v === null || v === undefined) return null;
+  return typeof v === "boolean" ? v : undefined;
+}
+
+/** 한 줄 검사. 받는 칸은 허용 목록으로만 고른다(모르는 칸은 버린다) */
+export function validateListingRow(raw: unknown, i: number): Validated<ListingRow> {
+  const fail = (why: string): Validated<ListingRow> => ({ ok: false, error: `${i}번 줄: ${why}`, details: [] });
+  if (!isObj(raw)) return fail("객체가 아님");
+  if (!validDate(raw.snap_date)) return fail("snap_date 는 YYYY-MM-DD");
+  if (!CHANNELS.includes(raw.channel as Channel)) return fail(`channel 은 ${CHANNELS.join("|")}`);
+  const store = idText(raw.store);
+  if (!store) return fail("store 가 비었음");
+  const product_id = idText(raw.product_id);
+  if (!product_id) return fail("product_id 가 비었음");
+  const option_id = raw.option_id === null || raw.option_id === undefined || raw.option_id === "" ? "" : idText(raw.option_id);
+  if (option_id === null) return fail("option_id 는 문자열·숫자(없으면 빈 문자열)");
+  const sales_type = raw.sales_type === null || raw.sales_type === undefined ? null : raw.sales_type;
+  if (sales_type !== null && !SALES_TYPES.includes(sales_type as SalesType)) return fail(`sales_type 은 ${SALES_TYPES.join("|")} 또는 null`);
+  const sale_price = money(raw.sale_price);
+  if (sale_price === null || sale_price === undefined) return fail("sale_price 는 0 이상 숫자(필수)");
+  const list_price = money(raw.list_price);
+  if (list_price === undefined) return fail("list_price 는 0 이상 숫자 또는 null");
+  const customer_price = money(raw.customer_price);
+  if (customer_price === undefined) return fail("customer_price 는 0 이상 숫자 또는 null");
+  const bundle_qty = optInt(raw.bundle_qty, 1, 999);
+  if (bundle_qty === undefined) return fail("bundle_qty 는 1~999 정수 또는 null");
+  const stock = optInt(raw.stock, -1_000_000, 10_000_000);
+  if (stock === undefined) return fail("stock 은 정수 또는 null");
+  const on_sale = optBool(raw.on_sale);
+  const item_winner = optBool(raw.item_winner);
+  const auto_pricing = optBool(raw.auto_pricing);
+  if (on_sale === undefined || item_winner === undefined || auto_pricing === undefined) return fail("on_sale·item_winner·auto_pricing 은 true/false/null");
+  const texts = ["product_name", "option_name", "discount_note", "status", "seller_code", "barcode", "url", "brand"] as const;
+  const t: Record<(typeof texts)[number], string | null> = {} as Record<(typeof texts)[number], string | null>;
+  for (const k of texts) {
+    const v = optText(raw[k]);
+    if (v === undefined) return fail(`${k} 는 문자열 또는 null`);
+    t[k] = v;
+  }
+  if (t.url && !/^https:\/\//.test(t.url)) return fail("url 은 https:// 로 시작");
+  return {
+    ok: true,
+    value: {
+      snap_date: raw.snap_date, channel: raw.channel as Channel, store, sales_type: sales_type as SalesType | null, product_id, option_id,
+      product_name: t.product_name, option_name: t.option_name, list_price, sale_price, customer_price, discount_note: t.discount_note,
+      status: t.status, on_sale, bundle_qty, stock, item_winner, auto_pricing, seller_code: t.seller_code, barcode: t.barcode, url: t.url, brand: t.brand,
+    },
+  };
+}
+
+/** 적재 본문의 rows 검사. 한 줄이라도 틀리면 전부 거절(조용히 일부만 넣지 않는다). 사유는 앞 20개 */
+export function validateListingRows(rows: unknown): Validated<ListingRow[]> {
+  if (!Array.isArray(rows)) return { ok: false, error: "rows 가 배열이 아닙니다", details: [] };
+  // 0건은 성공이 아니라 실패(못 읽은 것과 없는 것을 여기서 가를 수 없다. raw-ingest 공통 규칙)
+  if (rows.length === 0) return { ok: false, error: "rows 가 비었습니다", details: [] };
+  if (rows.length > INGEST_MAX_ROWS) return { ok: false, error: `한 번에 ${INGEST_MAX_ROWS}줄까지`, details: [] };
+  const out: ListingRow[] = [];
+  const errors: string[] = [];
+  rows.forEach((r, i) => {
+    const v = validateListingRow(r, i);
+    if (v.ok) out.push(v.value);
+    else errors.push(v.error);
+  });
+  if (errors.length) return { ok: false, error: `잘못된 줄 ${errors.length}개`, details: errors.slice(0, 20) };
+  return { ok: true, value: out };
+}
+
+/** 같은 기본키(날짜·판매처·스토어·상품·옵션)가 한 요청에 두 번 오면 뒤 줄이 이긴다(upsert 가 통째로 실패하지 않게) */
+export function dedupeListingRows(rows: readonly ListingRow[]): { rows: ListingRow[]; duplicates: number } {
+  const by = new Map<string, ListingRow>();
+  for (const r of rows) by.set(`${r.snap_date}|${listingKey(r)}`, r);
+  return { rows: [...by.values()], duplicates: rows.length - by.size };
+}
+
+// ── 바뀐 가격 감지 ──
+type PriceLike = Pick<ListingRow, "channel" | "store" | "product_id" | "option_id" | "list_price" | "sale_price" | "customer_price">;
+
+/**
+ * 직전 스냅샷과 이번 스냅샷 → 바뀐 칸 이력 줄(source detected).
+ *   - 직전에 없던 상품(새 상품·첫 적재)은 적지 않는다
+ *   - 한쪽이 null 이면 바뀐 것이 아니다(못 읽은 것)
+ *   - dedup_key 로 같은 날 다시 적재해도 줄이 두 배가 되지 않는다
+ */
+export function diffSnapshots(prev: readonly PriceLike[], curr: readonly PriceLike[], snapDate: string): ChangeRow[] {
+  const before = new Map(prev.map((r) => [listingKey(r), r]));
+  const out: ChangeRow[] = [];
+  for (const c of curr) {
+    const p = before.get(listingKey(c));
+    if (!p) continue;
+    for (const f of PRICE_FIELDS) {
+      const a = p[f] === null || p[f] === undefined ? null : Number(p[f]);
+      const b = c[f] === null || c[f] === undefined ? null : Number(c[f]);
+      if (a === null || b === null || a === b) continue;
+      out.push({
+        snap_date: snapDate, channel: c.channel, store: c.store, product_id: c.product_id, option_id: c.option_id,
+        field: f, before: a, after: b, source: "detected", dedup_key: `detected|${snapDate}|${listingKey(c)}|${f}`,
+      });
+    }
+  }
+  return out;
+}
+
+/** 적재 줄을 (판매처, 스토어, 날짜) 묶음으로 가른다. 직전 스냅샷은 묶음마다 따로 찾는다 */
+export function groupForDiff(rows: readonly ListingRow[]): { channel: Channel; store: string; snap_date: string; rows: ListingRow[] }[] {
+  const by = new Map<string, { channel: Channel; store: string; snap_date: string; rows: ListingRow[] }>();
+  for (const r of rows) {
+    const k = `${r.channel}|${r.store}|${r.snap_date}`;
+    const g = by.get(k) ?? { channel: r.channel, store: r.store, snap_date: r.snap_date, rows: [] };
+    g.rows.push(r);
+    by.set(k, g);
+  }
+  return [...by.values()];
+}
+
+// ── 판매처 열 ──
+export interface Column { key: string; label: string; channel: string; store: string; sales_type: string | null; snap_date: string | null }
+const COLUMN_ORDER: readonly { key: string; label: string }[] = [
+  { key: "smartstore:ironpet", label: "스마트스토어" },
+  { key: "coupang:seller", label: "쿠팡 판매자배송" },
+  { key: "coupang:rocket_growth", label: "쿠팡 로켓그로스" },
+  { key: "cafe24:shop1", label: "카페24 아이언펫몰" },
+  { key: "cafe24:shop3", label: "카페24 너티몰" },
+];
+/** 열 키. 쿠팡은 업체코드가 하나라 판매 방식으로, 나머지는 스토어로 가른다 */
+export function columnKey(r: { channel: string; store: string; sales_type?: string | null }): string {
+  if (r.channel === "coupang") return `coupang:${r.sales_type === "rocket_growth" ? "rocket_growth" : "seller"}`;
+  return `${r.channel}:${r.store}`;
+}
+export function columnLabel(key: string): string {
+  return COLUMN_ORDER.find((c) => c.key === key)?.label ?? key.replace(":", " ");
+}
+const columnRank = (key: string) => {
+  const i = COLUMN_ORDER.findIndex((c) => c.key === key);
+  return i < 0 ? COLUMN_ORDER.length : i;
+};
+export const isOutOfScope = (r: { channel: string; store: string }) => OUT_OF_SCOPE_STORES.includes(`${r.channel}:${r.store}`);
+
+/** (판매처, 스토어)별 최신 날짜의 줄만. 한 판매처 수집이 빠진 날 그 열이 통째로 사라지지 않게 판매처마다 고른다 */
+export function latestPerStore<T extends { channel: string; store: string; snap_date: string }>(rows: readonly T[]): { rows: T[]; dates: Record<string, string> } {
+  const latest = new Map<string, string>();
+  for (const r of rows) {
+    const k = `${r.channel}|${r.store}`;
+    if ((latest.get(k) ?? "") < r.snap_date) latest.set(k, r.snap_date);
+  }
+  return { rows: rows.filter((r) => latest.get(`${r.channel}|${r.store}`) === r.snap_date), dates: Object.fromEntries(latest) };
+}
+
+// ── 표 만들기 ──
+/** 제품 하나(위킵 SKU) 정보 */
+export interface ProductInfo { key: string; sku_no: string | null; brand: InvBrand; supplier: string | null; unit_cost: number | null }
+
+export interface Cell {
+  listing: string;
+  column: string;
+  channel: string;
+  store: string;
+  sales_type: string | null;
+  product_id: string;
+  option_id: string;
+  product_name: string | null;
+  option_name: string | null;
+  snap_date: string;
+  list_price: number | null;
+  sale_price: number;
+  customer_price: number | null;
+  /** 정상가 대비 판매가 할인율(%, 정수). 정상가가 없거나 판매가 이하가 아니면 null */
+  discount_pct: number | null;
+  /** 판매가 ÷ 묶음 수(원, 반올림). 세트·묶음 수 모름이면 null */
+  unit_price: number | null;
+  on_sale: boolean;
+  status: string | null;
+  stock: number | null;
+  item_winner: boolean | null;
+  auto_pricing: boolean | null;
+  url: string | null;
+  /** 원가 × 묶음 수 대비 남는 돈(수수료 빼기 전). 원가·묶음 수를 모르면 null */
+  margin: number | null;
+  margin_pct: number | null;
+  /** 차이 경보 줄에서 이 칸이 최저면 low, 최저보다 기준 넘게 비싸면 high */
+  flag: "low" | "high" | null;
+  last_change: ChangeRow | null;
+}
+export interface BoardRow {
+  /** null = 섞음 세트 */
+  bundle_qty: number | null;
+  cells: Record<string, Cell[]>;
+  min_unit: number | null;
+  max_unit: number | null;
+  spread_pct: number | null;
+  alert: boolean;
+  /** 원가 × 묶음 수 */
+  bundle_cost: number | null;
+  /** 판매 중 최저 판매가 기준 마진(수수료 빼기 전) */
+  margin_min: number | null;
+  margin_min_pct: number | null;
+  changes: ChangeRow[];
+}
+export interface BoardGroup {
+  product_key: string;
+  sku_no: string | null;
+  brand: InvBrand;
+  supplier: string | null;
+  unit_cost: number | null;
+  min_unit: number | null;
+  max_unit: number | null;
+  spread_pct: number | null;
+  alert: boolean;
+  rows: BoardRow[];
+}
+export interface UnmatchedListing {
+  listing: string;
+  column: string;
+  channel: string;
+  store: string;
+  product_id: string;
+  option_id: string;
+  product_name: string | null;
+  option_name: string | null;
+  sale_price: number;
+  list_price: number | null;
+  on_sale: boolean;
+  url: string | null;
+  brand: string | null;
+  /** 연결표에 있지만 확인 안 한 줄이면 그 값 */
+  pending: MapRow | null;
+  suggested: Suggestion | null;
+}
+export interface BoardInput {
+  rows: readonly ListingRow[];
+  maps: readonly MapRow[];
+  products: readonly ProductInfo[];
+  changes: readonly ChangeRow[];
+  suggest: (row: ListingRow) => Suggestion | null;
+}
+export interface Board {
+  columns: Column[];
+  groups: BoardGroup[];
+  unmatched: UnmatchedListing[];
+  out_of_scope: number;
+}
+
+const round = (n: number) => Math.round(n);
+const pct = (a: number, b: number) => (b > 0 ? Math.round(((a - b) / b) * 1000) / 10 : null);
+
+export function discountPct(list: number | null, sale: number): number | null {
+  if (list === null || !(list > 0) || sale > list) return null;
+  return Math.round(((list - sale) / list) * 100);
+}
+
+/** 한 줄 요약: 판매 중 칸만으로 최저·최고 개당가, 차이 %, 경보, 칸 표시 */
+export function summarizeRow(cells: readonly Cell[], threshold = SPREAD_ALERT_PCT): { min: number | null; max: number | null; spread: number | null; alert: boolean; flags: Map<Cell, "low" | "high"> } {
+  const live = cells.filter((c) => c.on_sale && c.unit_price !== null && c.unit_price > 0);
+  const flags = new Map<Cell, "low" | "high">();
+  if (!live.length) return { min: null, max: null, spread: null, alert: false, flags };
+  const min = Math.min(...live.map((c) => c.unit_price!));
+  const max = Math.max(...live.map((c) => c.unit_price!));
+  const spread = pct(max, min);
+  // 같은 판매처 칸끼리의 차이(정상 상품 ↔ 옛 상품)는 경보로 치지 않는다. 판매처가 둘 이상일 때만
+  const columns = new Set(live.map((c) => c.column));
+  const alert = columns.size > 1 && spread !== null && spread >= threshold;
+  if (alert) {
+    for (const c of live) {
+      if (c.unit_price === min) flags.set(c, "low");
+      else if (c.unit_price! >= min * (1 + threshold / 100)) flags.set(c, "high");
+    }
+  }
+  return { min, max, spread, alert, flags };
+}
+
+/** 스냅샷 + 연결표 + 제품 정보 → 제품 묶음 표 */
+export function buildBoard(input: BoardInput): Board {
+  const mapBy = new Map(input.maps.map((m) => [listingKey(m), m]));
+  const productBy = new Map(input.products.map((p) => [p.key, p]));
+  const productBySku = new Map(input.products.filter((p) => p.sku_no).map((p) => [p.sku_no!, p]));
+  const lastChange = new Map<string, ChangeRow>();
+  const changesBy = new Map<string, ChangeRow[]>();
+  for (const c of [...input.changes].sort(changeOrder)) {
+    const k = listingKey(c);
+    if (!lastChange.has(k)) lastChange.set(k, c);
+    changesBy.set(k, [...(changesBy.get(k) ?? []), c]);
+  }
+  const columns = new Map<string, Column>();
+  const groups = new Map<string, { info: ProductInfo; rows: Map<string, { bundle: number | null; cells: Cell[]; keys: string[] }> }>();
+  const unmatched: UnmatchedListing[] = [];
+  let outOfScope = 0;
+
+  for (const r of input.rows) {
+    if (isOutOfScope(r)) { outOfScope += 1; continue; }
+    const col = columnKey(r);
+    if (!columns.has(col)) columns.set(col, { key: col, label: columnLabel(col), channel: r.channel, store: r.store, sales_type: r.channel === "coupang" ? r.sales_type : null, snap_date: r.snap_date });
+    const colInfo = columns.get(col)!;
+    if (colInfo.snap_date === null || colInfo.snap_date < r.snap_date) colInfo.snap_date = r.snap_date;
+    const key = listingKey(r);
+    const m = mapBy.get(key);
+    if (!m || !m.confirmed) {
+      unmatched.push({
+        listing: key, column: col, channel: r.channel, store: r.store, product_id: r.product_id, option_id: r.option_id,
+        product_name: r.product_name, option_name: r.option_name, sale_price: r.sale_price, list_price: r.list_price,
+        on_sale: r.on_sale !== false, url: r.url, brand: r.brand, pending: m ?? null, suggested: input.suggest(r),
+      });
+      continue;
+    }
+    const info = (m.sku_no && productBySku.get(m.sku_no)) || productBy.get(m.product_key)
+      || { key: m.product_key, sku_no: m.sku_no, brand: brandGuess(r.brand), supplier: null, unit_cost: null };
+    const gk = info.key;
+    const g = groups.get(gk) ?? { info, rows: new Map() };
+    groups.set(gk, g);
+    const bundle = m.bundle_qty ?? null;
+    const rk = bundle === null ? "set" : String(bundle);
+    const row = g.rows.get(rk) ?? { bundle, cells: [], keys: [] };
+    g.rows.set(rk, row);
+    const unit = bundle ? round(r.sale_price / bundle) : null;
+    const cost = bundle && info.unit_cost !== null ? info.unit_cost * bundle : null;
+    const margin = cost !== null ? r.sale_price - cost : null;
+    row.keys.push(key);
+    row.cells.push({
+      listing: key, column: col, channel: r.channel, store: r.store, sales_type: r.sales_type, product_id: r.product_id, option_id: r.option_id,
+      product_name: r.product_name, option_name: r.option_name, snap_date: r.snap_date,
+      list_price: r.list_price, sale_price: r.sale_price, customer_price: r.customer_price, discount_pct: discountPct(r.list_price, r.sale_price),
+      unit_price: unit, on_sale: r.on_sale !== false, status: r.status, stock: r.stock, item_winner: r.item_winner, auto_pricing: r.auto_pricing, url: r.url,
+      margin, margin_pct: margin !== null && r.sale_price > 0 ? Math.round((margin / r.sale_price) * 1000) / 10 : null,
+      flag: null, last_change: lastChange.get(key) ?? null,
+    });
+  }
+
+  const outGroups: BoardGroup[] = [...groups.values()].map(({ info, rows }) => {
+    const built: BoardRow[] = [...rows.values()]
+      .sort((a, b) => (a.bundle ?? Infinity) - (b.bundle ?? Infinity))
+      .map((row) => {
+        const s = summarizeRow(row.cells);
+        const cells: Record<string, Cell[]> = {};
+        for (const c of row.cells) {
+          const withFlag = { ...c, flag: s.flags.get(c) ?? null };
+          cells[c.column] = [...(cells[c.column] ?? []), withFlag].sort(cellOrder);
+        }
+        const bundleCost = row.bundle && info.unit_cost !== null ? info.unit_cost * row.bundle : null;
+        const liveSale = row.cells.filter((c) => c.on_sale).map((c) => c.sale_price);
+        const minSale = liveSale.length ? Math.min(...liveSale) : null;
+        const marginMin = bundleCost !== null && minSale !== null ? minSale - bundleCost : null;
+        return {
+          bundle_qty: row.bundle, cells, min_unit: s.min, max_unit: s.max, spread_pct: s.spread, alert: s.alert, bundle_cost: bundleCost,
+          margin_min: marginMin, margin_min_pct: marginMin !== null && minSale ? Math.round((marginMin / minSale) * 1000) / 10 : null,
+          changes: row.keys.flatMap((k) => changesBy.get(k) ?? []).sort(changeOrder).slice(0, 50),
+        };
+      });
+    const units = built.flatMap((r) => [r.min_unit, r.max_unit]).filter((n): n is number => n !== null);
+    const min = units.length ? Math.min(...units) : null;
+    const max = units.length ? Math.max(...units) : null;
+    return {
+      product_key: info.key, sku_no: info.sku_no, brand: info.brand, supplier: info.supplier, unit_cost: info.unit_cost,
+      min_unit: min, max_unit: max, spread_pct: min !== null && max !== null ? pct(max, min) : null, alert: built.some((r) => r.alert), rows: built,
+    };
+  }).sort(groupOrder);
+
+  return {
+    columns: [...columns.values()].sort((a, b) => columnRank(a.key) - columnRank(b.key) || (a.key < b.key ? -1 : 1)),
+    groups: outGroups,
+    unmatched: unmatched.sort((a, b) => columnRank(a.column) - columnRank(b.column) || String(a.product_name).localeCompare(String(b.product_name), "ko") || (a.listing < b.listing ? -1 : 1)),
+    out_of_scope: outOfScope,
+  };
+}
+
+const BRAND_RANK: Record<InvBrand, number> = { nutty: 0, saip: 1, ironpet: 2, other: 3 };
+const groupOrder = (a: BoardGroup, b: BoardGroup) =>
+  BRAND_RANK[a.brand] - BRAND_RANK[b.brand] || String(a.supplier ?? "").localeCompare(String(b.supplier ?? ""), "ko") || a.product_key.localeCompare(b.product_key, "ko");
+/** 판매 중 칸 먼저, 그다음 개당가 낮은 순 */
+const cellOrder = (a: Cell, b: Cell) => Number(b.on_sale) - Number(a.on_sale) || a.sale_price - b.sale_price || (a.listing < b.listing ? -1 : 1);
+/** 최근 것 먼저 */
+const changeOrder = (a: ChangeRow, b: ChangeRow) =>
+  (b.snap_date ?? "").localeCompare(a.snap_date ?? "") || String(b.detected_at ?? "").localeCompare(String(a.detected_at ?? "")) || (b.id ?? 0) - (a.id ?? 0);
+
+/** 수집기가 보낸 brand 글자 → 재고 화면 브랜드 */
+export function brandGuess(brand: string | null | undefined): InvBrand {
+  const b = String(brand ?? "").trim();
+  if (b === "너티" || b === "nutty") return "nutty";
+  if (b === "아이언펫" || b === "ironpet") return "ironpet";
+  if (b === "사입" || b === "saip") return "saip";
+  return "other";
+}
+
+// ── 연결 쓰기 검사 (POST /api/price-board/map) ──
+export const MAP_MAX_ITEMS = 300;
+export interface MapItem {
+  channel: Channel;
+  store: string;
+  product_id: string;
+  option_id: string;
+  remove: boolean;
+  product_key: string | null;
+  sku_no: string | null;
+  bundle_qty: number | null;
+  note: string | null;
+}
+export function validateMapItems(body: unknown): Validated<MapItem[]> {
+  if (!isObj(body) || !Array.isArray(body.items)) return { ok: false, error: "본문은 { items: [...] }", details: [] };
+  if (body.items.length === 0) return { ok: false, error: "items 가 비었습니다", details: [] };
+  if (body.items.length > MAP_MAX_ITEMS) return { ok: false, error: `한 번에 ${MAP_MAX_ITEMS}개까지`, details: [] };
+  const out: MapItem[] = [];
+  const errors: string[] = [];
+  const seen = new Set<string>();
+  body.items.forEach((raw, i) => {
+    const fail = (why: string) => errors.push(`${i}번: ${why}`);
+    if (!isObj(raw)) return fail("객체가 아님");
+    if (!CHANNELS.includes(raw.channel as Channel)) return fail("channel 이 틀림");
+    const store = idText(raw.store);
+    const product_id = idText(raw.product_id);
+    const option_id = raw.option_id === "" || raw.option_id === null || raw.option_id === undefined ? "" : idText(raw.option_id);
+    if (!store || !product_id || option_id === null) return fail("store·product_id·option_id 가 틀림");
+    const key = listingKey({ channel: raw.channel as string, store, product_id, option_id });
+    if (seen.has(key)) return fail("같은 상품이 두 번");
+    seen.add(key);
+    if (raw.remove === true) {
+      out.push({ channel: raw.channel as Channel, store, product_id, option_id, remove: true, product_key: null, sku_no: null, bundle_qty: null, note: null });
+      return;
+    }
+    const product_key = typeof raw.product_key === "string" ? raw.product_key.replace(/\s+/g, " ").trim() : "";
+    if (!product_key || product_key.length > 80) return fail("product_key 는 1~80자");
+    const bundle = optInt(raw.bundle_qty, 1, 999);
+    if (bundle === undefined) return fail("bundle_qty 는 1~999 정수 또는 null(세트)");
+    const sku = raw.sku_no === null || raw.sku_no === undefined || raw.sku_no === "" ? null : idText(raw.sku_no);
+    if (sku === null && raw.sku_no !== null && raw.sku_no !== undefined && raw.sku_no !== "") return fail("sku_no 가 틀림");
+    const note = optText(raw.note);
+    if (note === undefined) return fail("note 는 문자열");
+    out.push({ channel: raw.channel as Channel, store, product_id, option_id, remove: false, product_key, sku_no: sku, bundle_qty: bundle, note: note ? note.slice(0, 200) : null });
+  });
+  if (errors.length) return { ok: false, error: `잘못된 항목 ${errors.length}개`, details: errors.slice(0, 20) };
+  return { ok: true, value: out };
+}
+
+/** 확인 버튼 「확신 높음 모두」에 들어갈 제안들 */
+export const isBulkConfirmable = (u: Pick<UnmatchedListing, "suggested">): boolean => !!u.suggested && u.suggested.confidence === ("high" satisfies Confidence);

@@ -1,0 +1,273 @@
+// npm test  (= node --test scripts/tests/*.test.mjs)
+// 재고 화면 「가격」 보기 규칙(src/lib/price-board-core.ts · price-board-match.ts)을 시험한다.
+// 판매처 상품명은 2026-12-03 수집 실측(볼트 Work/PPMI/projects/마케팅-대시보드/판매가-관리판/수집-2026-12-03/)에서 그대로 옮겼다.
+// 위킵 매칭표·판매 구성표·쿠팡 RG 매칭표는 같은 날 DB 일부(fixtures/price-board-catalog.json).
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import {
+  validateListingRows, dedupeListingRows, diffSnapshots, latestPerStore, buildBoard, summarizeRow, validateMapItems,
+  columnKey, discountPct, listingKey, groupForDiff, isOutOfScope, brandGuess, SPREAD_ALERT_PCT,
+} from "../../src/lib/price-board-core.ts";
+import { buildCatalog, extractBundle, suggestListing, NUTTY_UNITS, nuttyComponentsIn, optionKey, nameScore } from "../../src/lib/price-board-match.ts";
+
+const fx = JSON.parse(readFileSync(new URL("./fixtures/price-board-catalog.json", import.meta.url), "utf8"));
+const catalog = buildCatalog(fx.wekeep_sku_map);
+const ctx = { catalog, components: fx.product_components, rgMap: fx.coupang_rg_sku_map };
+
+/** 계약 한 줄 */
+const row = (over = {}) => ({
+  snap_date: "2026-12-03", channel: "coupang", store: "A01490552", sales_type: "seller", product_id: "100", option_id: "200",
+  product_name: "상품", option_name: null, list_price: 10000, sale_price: 9000, customer_price: null, discount_note: null,
+  status: "SALE", on_sale: true, bundle_qty: null, stock: 5, item_winner: null, auto_pricing: null, seller_code: null, barcode: null,
+  url: null, brand: "너티", ...over,
+});
+const listing = (product_name, option_name, over = {}) => ({ channel: "coupang", store: "A01490552", product_id: "1", option_id: "x", product_name, option_name, brand: "너티", ...over });
+
+// ── 묶음 수 ──
+test("묶음 수: 제목 [N세트]와 옵션 낱개 환산이 같으면 확신 높음", () => {
+  const b = extractBundle("[2세트] 너티 사운드 냠~", "16개 고구마 20g", NUTTY_UNITS["냠 단호박"]);
+  assert.equal(b.qty, 2);
+  assert.equal(b.confidence, "high");
+  assert.equal(b.conflict, false);
+});
+test("묶음 수: 낱개 수 × 낱개 무게를 박스 수로(에너젯바 15개입)", () => {
+  assert.equal(extractBundle("너티 하루루틴 에너젯바", "15개 닭가슴살 11g", NUTTY_UNITS["에너젯바"]).qty, 1);
+  assert.equal(extractBundle("너티 하루루틴 에너젯바", "45개 닭가슴살 11g", NUTTY_UNITS["에너젯바"]).qty, 3);
+  assert.equal(extractBundle("[3개입] 너티 하루루틴 에너젯바", "닭가슴살 11g 45개", NUTTY_UNITS["에너젯바"]).qty, 3);
+});
+test("묶음 수: 박스 무게와 같은 옵션은 개수 그대로([3세트] 냠 (X) · 3개 160g)", () => {
+  const b = extractBundle("[3세트] 너티 사운드 냠~ (X)", "3개 고구마 160g", NUTTY_UNITS["냠 단호박"], 24);
+  assert.equal(b.qty, 3);
+  assert.equal(b.conflict, false, "수집기 묶음 24(틀린 속성값)는 힌트라 충돌로 안 본다");
+});
+test("묶음 수: 스마트스토어 「…15개입 330g, 2개」는 끝 개수와 총무게가 맞아 2", () => {
+  const b = extractBundle("수제간식 닭가슴살 에너젯바 15개입 330g, 2개", null, NUTTY_UNITS["에너젯바"]);
+  assert.equal(b.qty, 2);
+  assert.equal(b.confidence, "high");
+});
+test("묶음 수: 제목이 「로켓배송 중단 (X)」이면 옵션 「2박스」로", () => {
+  assert.equal(extractBundle("로켓배송 중단 (X)", "2박스 덴탈껌 225g", NUTTY_UNITS["스트레스제로껌"]).qty, 2);
+});
+test("묶음 수: 제목 [2박스]와 옵션 1개 × 165g 이 어긋나면 확인 필요(확신 낮음)", () => {
+  const b = extractBundle("[2박스] 너티 하루루틴 에너젯바 (X)", "1개 닭가슴살 165g", NUTTY_UNITS["에너젯바"]);
+  assert.equal(b.conflict, true);
+  assert.equal(b.confidence, "low");
+  assert.equal(b.qty, 2, "제목을 따른다");
+});
+test("묶음 수: 같은 품목 1+1 = 2, 표시 없음 = 1", () => {
+  assert.equal(extractBundle("[1+1] 너티 하루루틴 굿모닝퓨레", null, NUTTY_UNITS["굿모닝퓨레"]).qty, 2);
+  const one = extractBundle("고네이티브 스몰브리드 청어 12kg", null, null);
+  assert.equal(one.qty, 1);
+  assert.equal(one.confidence, "medium");
+});
+test("묶음 수: 옵션 「칩(바삭)3개」처럼 무게 없이 개수만", () => {
+  assert.equal(extractBundle("S 너티 사운드 시리즈", "칩(바삭)3개", NUTTY_UNITS["바삭 닭가슴살"]).qty, 3);
+});
+
+// ── 제품 제안 ──
+test("제안: 너티 별칭(이름에 「너티」가 없어도) 노견 간식 → 냠 ×3", () => {
+  const s = suggestListing(listing("부드러운 노견 간식 부드러운 수제 영양간식 8개입 고구마+단호박, 480g, 3개", null, { channel: "smartstore", store: "ironpet", brand: null }), ctx);
+  assert.equal(s.product_key, "냠 단호박");
+  assert.equal(s.bundle_qty, 3);
+  assert.equal(s.sku_no, "51556448638685");
+});
+test("제안: 스마트스토어 에너젯바 15개입 330g, 2개 → 에너젯바 ×2", () => {
+  const s = suggestListing(listing("수제간식 닭가슴살 에너젯바 15개입 330g, 2개", null, { channel: "smartstore", store: "ironpet" }), ctx);
+  assert.equal(s.product_key, "에너젯바");
+  assert.equal(s.bundle_qty, 2);
+});
+test("제안: 냠+바삭 섞음 세트는 묶음 수 없음(세트)", () => {
+  const s = suggestListing(listing("[1+1] 너티 사운드 냠 바삭 세트 160+80g", "2세트 고구마/닭가슴살 240g", { option_id: "nope" }), ctx);
+  assert.equal(s.bundle_qty, null);
+  assert.equal(s.sku_no, null);
+});
+test("제안: 맛보기 세트는 네 품목 이름이 다 있어도 한 SKU", () => {
+  assert.deepEqual(nuttyComponentsIn("[맛보기 샘플] 너티 4가지 구성 세트 (냠+퓨레+에너젯바+제로껌)"), ["4종 맛보기 세트"]);
+});
+test("제안: 게더 샘플은 고네이티브로 붙지 않는다(모델명 칸이 틀려도 이름 우선)", () => {
+  const s = suggestListing(listing("게더 앤드레스 밸리 50g + 비건 프리에이커 치킨 50g", null, { channel: "smartstore", store: "ironpet", brand: null }), ctx);
+  assert.ok(s, "제안이 있어야 한다");
+  assert.match(s.product_key, /게더/);
+});
+test("제안: 개·고양이가 다르면 붙지 않고, 맛만 다른 상품(청어 ↔ 대구)도 붙지 않는다", () => {
+  const cat = catalog.find((c) => c.key === "오션 캣 청어 오렌지 5kg");
+  assert.equal(nameScore("파미나 N&D 오션 캣 대구 오렌지 5kg", cat) < 0.8, true);
+  const dog = catalog.find((c) => c.key === "오션 독 대구&오렌지 미니알갱이 100g");
+  assert.equal(nameScore("파미나 N&D 오션 캣 대구&오렌지 미니 알갱이 100g", dog), 0);
+});
+test("제안: 쿠팡 로켓그로스는 매칭표, 판매자배송은 같은 상품·같은 옵션명 형제의 매칭표", () => {
+  const rg = { channel: "coupang", store: "A01490552", product_id: "16398441523", option_id: "96117368113", product_name: "[2박스] 너티 하루루틴 스트레스제로껌", option_name: "2개 덴탈껌 225g", brand: "너티" };
+  const seller = { ...rg, option_id: "999", option_name: "덴탈껌 2개 225g" };
+  const a = suggestListing(rg, ctx);
+  assert.equal(a.product_key, "스트레스제로껌");
+  assert.equal(a.bundle_qty, 2);
+  assert.equal(a.confidence, "high");
+  const b = suggestListing(seller, ctx, [rg, seller]);
+  assert.equal(b.bundle_qty, 2);
+  assert.equal(b.confidence, "medium");
+  assert.equal(optionKey("80g 1개 닭가슴살"), optionKey("1개 닭가슴살 80g"));
+});
+test("제안: 판매자코드는 보조. 이름과 다른 SKU 를 가리키면 이름을 따르고 확신 낮음", () => {
+  const s = suggestListing(listing("너티 하루루틴 굿모닝퓨레", "1개 연어 180g", { option_id: "no-rg", seller_code: "P00000CV" }), ctx);
+  assert.equal(s.product_key, "굿모닝퓨레");
+  assert.equal(s.confidence, "low");
+  const byCode = suggestListing(listing("이름 없는 상품", null, { option_id: "no-rg", seller_code: "P00000CV_3", brand: null }), ctx);
+  assert.equal(byCode.product_key, "스트레스제로껌");
+});
+test("제안: 판매 구성표보다 긴 이름 「2개입」에 잘못 붙지 않는다(옵션 45개 = 3)", () => {
+  const s = suggestListing(listing("너티 하루루틴 에너젯바", "45개 닭가슴살 11g", { option_id: "no-rg" }), ctx);
+  assert.equal(s.product_key, "에너젯바");
+  assert.equal(s.bundle_qty, 3);
+});
+test("제안: 아무것도 못 찾으면 null", () => {
+  assert.equal(suggestListing(listing("신규 회원 4만원 웰컴 쿠폰팩!", null, { channel: "cafe24", store: "shop1", brand: null }), ctx), null);
+});
+
+// ── 적재 검사 ──
+test("적재 검사: 정상 줄, option_id null → 빈 문자열, 모르는 칸은 버림", () => {
+  const v = validateListingRows([{ ...row({ option_id: null, list_price: null }), hacker: "x" }]);
+  assert.equal(v.ok, true);
+  assert.equal(v.value[0].option_id, "");
+  assert.equal(v.value[0].list_price, null);
+  assert.equal("hacker" in v.value[0], false);
+});
+test("적재 검사: 숫자 상품번호는 문자열로", () => {
+  const v = validateListingRows([row({ product_id: 16398441523, option_id: 96117368113 })]);
+  assert.equal(v.value[0].product_id, "16398441523");
+  assert.equal(v.value[0].option_id, "96117368113");
+});
+test("적재 검사: 한 줄이라도 틀리면 전부 거절하고 사유", () => {
+  const v = validateListingRows([row(), row({ sale_price: null }), row({ channel: "naver" }), row({ snap_date: "2026-02-30" }), row({ url: "http://x" }), row({ sale_price: -1 }), row({ on_sale: "Y" })]);
+  assert.equal(v.ok, false);
+  assert.equal(v.details.length, 6);
+  assert.match(v.details[0], /^1번 줄: sale_price/);
+  assert.equal(validateListingRows([]).ok, false);
+  assert.equal(validateListingRows("x").ok, false);
+});
+test("중복 정리: 같은 기본키는 뒤 줄이 이긴다", () => {
+  const d = dedupeListingRows([row({ sale_price: 1 }), row({ sale_price: 2 }), row({ option_id: "201" })]);
+  assert.equal(d.duplicates, 1);
+  assert.equal(d.rows.length, 2);
+  assert.equal(d.rows.find((r) => r.option_id === "200").sale_price, 2);
+});
+test("적재 묶음: (판매처, 스토어, 날짜)별", () => {
+  const g = groupForDiff([row(), row({ option_id: "2" }), row({ channel: "cafe24", store: "shop1" }), row({ snap_date: "2026-12-02" })]);
+  assert.equal(g.length, 3);
+});
+
+// ── 바뀐 가격 ──
+test("변경 감지: 바뀐 칸만, 새 상품·null 은 아님, dedup_key 고정", () => {
+  const prev = [row({ sale_price: 9000, list_price: 10000, customer_price: null }), row({ option_id: "300", sale_price: 5000 })];
+  const curr = [row({ sale_price: 8500, list_price: 10000, customer_price: 8000 }), row({ option_id: "300", sale_price: 5000, list_price: null }), row({ option_id: "new" })];
+  const ch = diffSnapshots(prev, curr, "2026-12-03");
+  assert.equal(ch.length, 1);
+  assert.deepEqual({ field: ch[0].field, before: ch[0].before, after: ch[0].after, source: ch[0].source }, { field: "sale_price", before: 9000, after: 8500, source: "detected" });
+  assert.equal(ch[0].dedup_key, "detected|2026-12-03|coupang|A01490552|100|200|sale_price");
+  assert.deepEqual(diffSnapshots(prev, curr, "2026-12-03").map((c) => c.dedup_key), ch.map((c) => c.dedup_key), "같은 날 다시 적재해도 같은 키");
+  assert.equal(diffSnapshots([], curr, "2026-12-03").length, 0, "첫 적재는 이력 없음");
+});
+
+// ── 표 ──
+test("판매처별 최신 날짜: 한 판매처가 빠진 날에도 그 판매처 옛 날짜를 쓴다", () => {
+  const r = latestPerStore([row({ snap_date: "2026-12-02" }), row({ snap_date: "2026-12-03" }), row({ channel: "cafe24", store: "shop1", snap_date: "2026-12-01" })]);
+  assert.equal(r.rows.length, 2);
+  assert.deepEqual(r.dates, { "coupang|A01490552": "2026-12-03", "cafe24|shop1": "2026-12-01" });
+});
+test("열 키·할인율·범위 밖·브랜드", () => {
+  assert.equal(columnKey({ channel: "coupang", store: "A01490552", sales_type: "rocket_growth" }), "coupang:rocket_growth");
+  assert.equal(columnKey({ channel: "coupang", store: "A01490552", sales_type: null }), "coupang:seller");
+  assert.equal(columnKey({ channel: "cafe24", store: "shop3" }), "cafe24:shop3");
+  assert.equal(discountPct(25000, 8900), 64);
+  assert.equal(discountPct(null, 8900), null);
+  assert.equal(discountPct(8000, 8900), null);
+  assert.equal(isOutOfScope({ channel: "smartstore", store: "balancelab" }), true);
+  assert.equal(brandGuess("너티"), "nutty");
+});
+
+const map = (r, product_key, bundle_qty, sku_no = null, confirmed = true) =>
+  ({ channel: r.channel, store: r.store, product_id: r.product_id, option_id: r.option_id, product_key, sku_no, bundle_qty, confirmed });
+
+test("표: 에너젯바 3개 묶음 개당가(기획 예시 5,610 ~ 9,333)와 차이 경보·마진", () => {
+  const rg = row({ sales_type: "rocket_growth", product_id: "e", option_id: "rg3", sale_price: 16830 });
+  const ss = row({ channel: "smartstore", store: "ironpet", sales_type: null, product_id: "s3", option_id: "", sale_price: 28000 });
+  const stopped = row({ sales_type: "seller", product_id: "e", option_id: "old", sale_price: 75000, on_sale: false });
+  const one = row({ channel: "cafe24", store: "shop1", sales_type: null, product_id: "c1", option_id: "", sale_price: 12500 });
+  const balancelab = row({ channel: "smartstore", store: "balancelab", product_id: "b", option_id: "" });
+  const unknown = row({ product_id: "u", option_id: "u1", product_name: "너티 하루루틴 에너젯바", option_name: "30개 닭가슴살 11g" });
+  const board = buildBoard({
+    rows: [rg, ss, stopped, one, balancelab, unknown],
+    maps: [map(rg, "에너젯바", 3, "09474258740421"), map(ss, "에너젯바", 3, "09474258740421"), map(stopped, "에너젯바", 3, "09474258740421"), map(one, "에너젯바", 1, "09474258740421")],
+    products: [{ key: "에너젯바", sku_no: "09474258740421", brand: "nutty", supplier: "너티", unit_cost: 3000 }],
+    changes: [{ snap_date: "2026-12-03", channel: "coupang", store: "A01490552", product_id: "e", option_id: "rg3", field: "sale_price", before: 18900, after: 16830, source: "detected" }],
+    suggest: (r) => suggestListing(r, ctx),
+  });
+  assert.equal(board.out_of_scope, 1);
+  assert.deepEqual(board.columns.map((c) => c.key), ["smartstore:ironpet", "coupang:seller", "coupang:rocket_growth", "cafe24:shop1"]);
+  const g = board.groups[0];
+  assert.equal(g.product_key, "에너젯바");
+  assert.deepEqual(g.rows.map((r) => r.bundle_qty), [1, 3]);
+  const three = g.rows[1];
+  assert.equal(three.cells["coupang:rocket_growth"][0].unit_price, 5610);
+  assert.equal(three.cells["smartstore:ironpet"][0].unit_price, 9333);
+  assert.equal(three.min_unit, 5610);
+  assert.equal(three.max_unit, 9333, "판매중지 75,000 은 최고값에 안 들어간다");
+  assert.equal(three.alert, true);
+  assert.equal(three.cells["coupang:rocket_growth"][0].flag, "low");
+  assert.equal(three.cells["smartstore:ironpet"][0].flag, "high");
+  assert.equal(three.cells["coupang:seller"][0].flag, null);
+  assert.equal(three.bundle_cost, 9000);
+  assert.equal(three.margin_min, 16830 - 9000);
+  assert.equal(three.cells["coupang:rocket_growth"][0].last_change.after, 16830);
+  assert.equal(three.changes.length, 1);
+  assert.equal(g.rows[0].alert, false, "판매처 하나뿐이면 경보 없음");
+  assert.equal(board.unmatched.length, 1);
+  assert.equal(board.unmatched[0].suggested.product_key, "에너젯바");
+  assert.equal(board.unmatched[0].suggested.bundle_qty, 2);
+});
+test("표: 확인 안 한 연결(confirmed=false)은 연결 확인 필요로, 세트 줄은 맨 아래", () => {
+  const a = row({ product_id: "a" });
+  const b = row({ product_id: "b" });
+  const set = row({ product_id: "s", sale_price: 16900 });
+  const board = buildBoard({
+    rows: [a, b, set], maps: [map(a, "냠 단호박", 2), map(b, "냠 단호박", 1, null, false), map(set, "냠 단호박", null)],
+    products: [], changes: [], suggest: () => null,
+  });
+  assert.deepEqual(board.groups[0].rows.map((r) => r.bundle_qty), [2, null]);
+  assert.equal(board.groups[0].rows[1].cells["coupang:seller"][0].unit_price, null);
+  assert.equal(board.unmatched.length, 1);
+  assert.equal(board.unmatched[0].pending.confirmed, false);
+});
+test("줄 요약: 같은 판매처 칸끼리 차이는 경보 아님", () => {
+  const c = (column, unit_price, on_sale = true) => ({ column, unit_price, on_sale });
+  assert.equal(summarizeRow([c("x", 100), c("x", 200)]).alert, false);
+  assert.equal(summarizeRow([c("x", 100), c("y", 100 * (1 + SPREAD_ALERT_PCT / 100))]).alert, true);
+  assert.equal(summarizeRow([c("x", 100), c("y", 114)]).alert, false);
+  assert.equal(summarizeRow([c("x", 100, false), c("y", 200)]).alert, false);
+});
+
+// ── 연결 쓰기 검사 ──
+test("연결 쓰기 검사: 확인·세트·끊기, 잘못된 값", () => {
+  const ok = validateMapItems({ items: [
+    { channel: "coupang", store: "A01490552", product_id: 1, option_id: 2, product_key: "  에너젯바 ", sku_no: "09474258740421", bundle_qty: 3 },
+    { channel: "smartstore", store: "ironpet", product_id: "9", option_id: null, product_key: "냠 바삭 세트", sku_no: null, bundle_qty: null },
+    { channel: "cafe24", store: "shop1", product_id: "5", option_id: "", remove: true },
+  ] });
+  assert.equal(ok.ok, true);
+  assert.equal(ok.value[0].product_key, "에너젯바");
+  assert.equal(ok.value[0].option_id, "2");
+  assert.equal(ok.value[1].bundle_qty, null);
+  assert.equal(ok.value[2].remove, true);
+  const bad = validateMapItems({ items: [
+    { channel: "x", store: "s", product_id: "1", product_key: "a", bundle_qty: 1 },
+    { channel: "coupang", store: "s", product_id: "1", option_id: "", product_key: "", bundle_qty: 1 },
+    { channel: "coupang", store: "s", product_id: "2", option_id: "", product_key: "a", bundle_qty: 0 },
+    { channel: "coupang", store: "s", product_id: "3", option_id: "", product_key: "a", bundle_qty: 1 },
+    { channel: "coupang", store: "s", product_id: "3", option_id: "", product_key: "a", bundle_qty: 1 },
+  ] });
+  assert.equal(bad.ok, false);
+  assert.equal(bad.details.length, 4);
+  assert.equal(validateMapItems({ items: [] }).ok, false);
+  assert.equal(validateMapItems(null).ok, false);
+  assert.equal(listingKey({ channel: "a", store: "b", product_id: "c", option_id: "" }), "a|b|c|");
+});

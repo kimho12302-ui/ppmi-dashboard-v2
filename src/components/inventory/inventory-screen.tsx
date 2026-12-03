@@ -22,6 +22,7 @@ import {
 } from "./inventory-ui";
 import { ExpiryCell, ExpiryInline, expiryMobileText } from "./expiry-cell";
 import { ProductName } from "./product-name";
+import { PriceBoard } from "./price-board/price-board";
 import { FinePrint } from "@/components/ui/fine-print";
 
 /** 데스크톱 표 칸 너비 (머리줄과 행이 같은 값을 쓴다) */
@@ -45,7 +46,8 @@ export function InventoryScreen() {
   const [cardFilter, setCardFilter] = useState<InvCardKey | null>(null);
   const [filterClosed, setFilterClosed] = useState<Partial<Record<InvGroup, boolean>>>({});
   // 「제품별 / 쿠팡 옵션별」 보기(2026-11-27). 쿠팡은 세트 옵션마다 재고·입고·품절이 따로라 옵션 하나에 한 줄로도 본다. 카드는 제품 판정이라 누르면 제품별로 돌아간다
-  const [view, setView] = useState<"product" | "options">("product");
+  // 「가격」 보기(2026-12-03): 같은 제품을 판매처별로 묶어 판매가·개당가를 본다. 그리기는 ./price-board/*, 계산은 src/lib/price-board-core.ts
+  const [view, setView] = useState<InvView>("product");
   const pickCard = useCallback((k: InvCardKey) => { setCardFilter((f) => toggleCardFilter(f, k)); setFilterClosed({}); setView("product"); }, []);
 
   // 「새로 읽기」를 빨리 누르면 늦게 온 앞 요청이 뒤 결과를 덮지 않게 앞 요청을 취소한다
@@ -154,6 +156,7 @@ export function InventoryScreen() {
           <InputWarnings data={ready} />
 
           {view === "options" && <CoupangOptionTable data={ready} tabKey={activeTab} />}
+          {view === "price" && <PriceBoard tabKey={activeTab} own={own} invRows={ready.rows} />}
 
           {view === "product" && cardFilter && (
             <CardFilterBar k={cardFilter} n={viewRows.length} late={viewRows.filter((r) => r.status === "late").length} cards={cards}
@@ -568,13 +571,15 @@ function CoupangRgNotice({ data }: { data: Exclude<InventoryResponse, { setupNee
   );
 }
 
-/** 「제품별 / 쿠팡 옵션별」 보기 전환. 옵션 쪽 버튼에 품절임박·품절 옵션 수를 같이 보인다 */
-function ViewToggle({ view, onChange, data }: { view: "product" | "options"; onChange: (v: "product" | "options") => void; data: Exclude<InventoryResponse, { setupNeeded: true }> }) {
+type InvView = "product" | "options" | "price";
+
+/** 「제품별 / 쿠팡 옵션별 / 가격」 보기 전환. 옵션 쪽 버튼에 품절임박·품절 옵션 수를 같이 보인다 */
+function ViewToggle({ view, onChange, data }: { view: InvView; onChange: (v: InvView) => void; data: Exclude<InventoryResponse, { setupNeeded: true }> }) {
   // WING 원천이 오래되면(fresh=false) 옛 기준일 숫자를 오늘 것처럼 띄우지 않는다. 표 안에서는 「오래됨」과 같이 보인다
   const opts = data.coupang_rg?.fresh ? data.coupang_options ?? [] : [];
   const soon = opts.filter((o) => o.status === "soon").length;
   const soldout = opts.filter((o) => o.status === "soldout" && !o.no_sales_30d).length;
-  const btn = (v: "product" | "options") => `px-2 py-0.5 rounded ${view === v ? "bg-card shadow-sm text-foreground" : "text-muted-foreground"}`;
+  const btn = (v: InvView) => `px-2 py-0.5 rounded ${view === v ? "bg-card shadow-sm text-foreground" : "text-muted-foreground"}`;
   return (
     <div data-tour="inventory-view" className="flex items-center gap-1 text-xs">
       <span className="text-muted-foreground">보기</span>
@@ -586,6 +591,8 @@ function ViewToggle({ view, onChange, data }: { view: "product" | "options"; onC
           {soldout > 0 && <span className="num ml-1" style={{ color: RG_OPTION_TONE.soldout.color }}>품절 {soldout}</span>}
           {soon > 0 && <span className="num ml-1" style={{ color: RG_OPTION_TONE.soon.color }}>임박 {soon}</span>}
         </button>
+        <button type="button" onClick={() => onChange("price")} aria-pressed={view === "price"} className={btn("price")}
+          title="같은 제품을 판매처별로 묶어 판매가·개당가를 나란히 봅니다">가격</button>
       </div>
     </div>
   );

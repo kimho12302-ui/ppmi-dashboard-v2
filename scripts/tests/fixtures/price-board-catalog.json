@@ -1,0 +1,1150 @@
+{
+ "note": "2026-12-03 DB 실측 일부(wekeep_sku_map·product_components·coupang_rg_sku_map). 가격판 연결 제안 시험용",
+ "wekeep_sku_map": [
+  {
+   "sku_no": "73398831466334",
+   "product_name": "[사입][고네이티브]스몰브리드 독 청어 12kg",
+   "product_code": null,
+   "barcode": "5390119011734",
+   "component": "고네이티브 스몰브리드 청어 12kg 강아지 프리미엄 사료",
+   "brand": "saip",
+   "supplier": "고네이티브",
+   "exclude": false
+  },
+  {
+   "sku_no": "33377763251115",
+   "product_name": "[사입][고네이티브]스몰브리드 독 연어 1.5kg",
+   "product_code": "P00000BE",
+   "barcode": "5390119012823",
+   "component": "스몰브리드 연어 1.5kg",
+   "brand": "saip",
+   "supplier": "고네이티브",
+   "exclude": false
+  },
+  {
+   "sku_no": "88526325276331",
+   "product_name": "[사입][고네이티브]스몰브리드 독 연어 12kg",
+   "product_code": null,
+   "barcode": "5390119011710",
+   "component": null,
+   "brand": "saip",
+   "supplier": "고네이티브",
+   "exclude": false
+  },
+  {
+   "sku_no": "96486708721541",
+   "product_name": "[사입][고네이티브]스몰브리드 독 오리 1.5kg",
+   "product_code": "P00000BC",
+   "barcode": "5390119012809",
+   "component": "스몰브리드 오리 1.5kg",
+   "brand": "saip",
+   "supplier": "고네이티브",
+   "exclude": false
+  },
+  {
+   "sku_no": "12023461336341",
+   "product_name": "[사입][고네이티브]스몰브리드 독 오리 12kg",
+   "product_code": null,
+   "barcode": "5390119011727",
+   "component": null,
+   "brand": "saip",
+   "supplier": "고네이티브",
+   "exclude": false
+  },
+  {
+   "sku_no": "95490427720524",
+   "product_name": "[사입][고네이티브]스몰브리드 독 오리 4kg",
+   "product_code": "P00000BG_2",
+   "barcode": "5390119012854",
+   "component": "고네이티브 스몰브리드 오리 4kg 강아지 프리미엄 사료",
+   "brand": "saip",
+   "supplier": "고네이티브",
+   "exclude": false
+  },
+  {
+   "sku_no": "73123728865824",
+   "product_name": "[사입][고네이티브]스몰브리드 독 청어 1.5kg",
+   "product_code": "P00000BH",
+   "barcode": "5390119012816",
+   "component": "스몰브리드 청어 1.5kg",
+   "brand": "saip",
+   "supplier": "고네이티브",
+   "exclude": false
+  },
+  {
+   "sku_no": "64636339071738",
+   "product_name": "[사입][고네이티브]스몰브리드 독 치킨 1.5kg",
+   "product_code": "P00000BG",
+   "barcode": "5390119012793",
+   "component": "스몰브리드 치킨 1.5kg",
+   "brand": "saip",
+   "supplier": "고네이티브",
+   "exclude": false
+  },
+  {
+   "sku_no": "39722131746386",
+   "product_name": "[사입][고네이티브]스몰브리드 독 치킨 12kg",
+   "product_code": null,
+   "barcode": "5390119011703",
+   "component": "고네이티브 스몰브리드 치킨 12kg 강아지 프리미엄 사료 대용량",
+   "brand": "saip",
+   "supplier": "고네이티브",
+   "exclude": false
+  },
+  {
+   "sku_no": "89358875643966",
+   "product_name": "[사입][나우]나우 독 프레쉬 굿 그레이비 스몰 40g",
+   "product_code": "P00000CB",
+   "barcode": "8809163030716",
+   "component": "나우 독 프레쉬 굿 그레이비 스몰 40g 강아지 사료 샘플",
+   "brand": "saip",
+   "supplier": "나우",
+   "exclude": false
+  },
+  {
+   "sku_no": "26213689210292",
+   "product_name": "[사입][고네이티브]스몰브리드 독 연어 40g",
+   "product_code": "P00000BF",
+   "barcode": "8809915340001",
+   "component": "[맛보기샘플] 고네이티브독 연어 치킨 오리 청어 40g 4종",
+   "brand": "saip",
+   "supplier": "고네이티브",
+   "exclude": false
+  },
+  {
+   "sku_no": "36242036355747",
+   "product_name": "[사입][고네이티브]스몰브리드 독 청어 40g",
+   "product_code": "P00000BF",
+   "barcode": "8809915340032",
+   "component": "[맛보기샘플] 고네이티브독 연어 치킨 오리 청어 40g 4종",
+   "brand": "saip",
+   "supplier": "고네이티브",
+   "exclude": false
+  },
+  {
+   "sku_no": "20469262200289",
+   "product_name": "[사입][고네이티브]스몰브리드 독 오리 40g",
+   "product_code": "P00000BF",
+   "barcode": "8809915340025",
+   "component": "[맛보기샘플] 고네이티브독 연어 치킨 오리 청어 40g 4종",
+   "brand": "saip",
+   "supplier": "고네이티브",
+   "exclude": false
+  },
+  {
+   "sku_no": "46934483705856",
+   "product_name": "[사입][고네이티브]스몰브리드 독 치킨 40g",
+   "product_code": "P00000BF",
+   "barcode": "8809915340018",
+   "component": "[맛보기샘플] 고네이티브독 연어 치킨 오리 청어 40g 4종",
+   "brand": "saip",
+   "supplier": "고네이티브",
+   "exclude": false
+  },
+  {
+   "sku_no": "33637603463315",
+   "product_name": "[사입][게더]게더 독 프리에이커 치킨 50g",
+   "product_code": "P00000CA",
+   "barcode": "8152600035998",
+   "component": "게더 앤드레스 밸리 50g + 비건 프리에이커 치킨 50g 강아지 사료 샘플",
+   "brand": "saip",
+   "supplier": "게더",
+   "exclude": false
+  },
+  {
+   "sku_no": "78324409880492",
+   "product_name": "[사입][고네이티브]스몰브리드 독 연어 4kg",
+   "product_code": "P00000BG_3",
+   "barcode": "5390119012878",
+   "component": "고네이티브 스몰브리드 연어 4kg 시금치 생강 강아지 프리미엄 사료",
+   "brand": "saip",
+   "supplier": "고네이티브",
+   "exclude": false
+  },
+  {
+   "sku_no": "48328687640508",
+   "product_name": "[사입][고네이티브]스몰브리드 독 치킨 4kg",
+   "product_code": "P00000BG_1",
+   "barcode": "5390119012847",
+   "component": "고네이티브 스몰브리드 치킨 4kg 브로콜리 감자",
+   "brand": "saip",
+   "supplier": "고네이티브",
+   "exclude": false
+  },
+  {
+   "sku_no": "36959778069140",
+   "product_name": "[사입][파미나]오션 독 대구&오렌지 (미디움) 100g",
+   "product_code": null,
+   "barcode": "8010276036544",
+   "component": null,
+   "brand": "saip",
+   "supplier": "파미나",
+   "exclude": false
+  },
+  {
+   "sku_no": "68507302429107",
+   "product_name": "[사입][파미나]오션 독 대구&오렌지 (미디움) 12kg",
+   "product_code": "P00000CP_1",
+   "barcode": "8010276036568",
+   "component": "오션 독 대구&오렌지 미디움알갱이 12kg",
+   "brand": "saip",
+   "supplier": "파미나",
+   "exclude": false
+  },
+  {
+   "sku_no": "12788636415160",
+   "product_name": "[사입][파미나]오션 독 대구&오렌지 100g",
+   "product_code": "P00000CP_4",
+   "barcode": "8010276036506",
+   "component": "오션 독 대구&오렌지 미니알갱이 100g",
+   "brand": "saip",
+   "supplier": "파미나",
+   "exclude": false
+  },
+  {
+   "sku_no": "50433464282691",
+   "product_name": "[사입][파미나]오션 독 대구&오렌지 7kg",
+   "product_code": "P00000CP_2",
+   "barcode": "8010276036537",
+   "component": "오션 독 대구&오렌지 미니알갱이 7kg",
+   "brand": "saip",
+   "supplier": "파미나",
+   "exclude": false
+  },
+  {
+   "sku_no": "73033203494682",
+   "product_name": "[사입][파미나]오션 독 대구&오렌지",
+   "product_code": "P00000CP",
+   "barcode": "8010276036520",
+   "component": "오션 독 대구&오렌지 미니알갱이 2.5kg",
+   "brand": "saip",
+   "supplier": "파미나",
+   "exclude": false
+  },
+  {
+   "sku_no": "18652987405313",
+   "product_name": "[사입][파미나]오션 독 청어&오렌지 2.5kg",
+   "product_code": "P00000CR",
+   "barcode": "8010276036452",
+   "component": "오션 독 청어&오렌지 미니알갱이 2.5kg",
+   "brand": "saip",
+   "supplier": "파미나",
+   "exclude": false
+  },
+  {
+   "sku_no": "77982596645955",
+   "product_name": "[사입][파미나]오션 독 청어&오렌지 7kg",
+   "product_code": "P00000CR_2",
+   "barcode": "8010276036469",
+   "component": "오션 독 청어&오렌지 미니 7kg",
+   "brand": "saip",
+   "supplier": "파미나",
+   "exclude": false
+  },
+  {
+   "sku_no": "44683961787953",
+   "product_name": "[사입][파미나]오션 캣 대구&오렌지 5kg",
+   "product_code": "P00000CP_5",
+   "barcode": "8010276036797",
+   "component": "오션 캣 대구&오렌지 5kg",
+   "brand": "saip",
+   "supplier": "파미나",
+   "exclude": false
+  },
+  {
+   "sku_no": "73167892375459",
+   "product_name": "[사입][파미나]오션 캣 청어&오렌지 1.5kg",
+   "product_code": "P00000CR_4",
+   "barcode": "8010276036704",
+   "component": "오션 캣 청어&오렌지 1.5kg",
+   "brand": "saip",
+   "supplier": "파미나",
+   "exclude": false
+  },
+  {
+   "sku_no": "56702638947957",
+   "product_name": "[사입][파미나]오션 캣 청어&오렌지 5kg",
+   "product_code": "P00000CR_5",
+   "barcode": "8010276036711",
+   "component": "오션 캣 청어 오렌지 5kg",
+   "brand": "saip",
+   "supplier": "파미나",
+   "exclude": false
+  },
+  {
+   "sku_no": "32062986225447",
+   "product_name": "[사입][파미나]오션 캣 대구&오렌지 1.5kg",
+   "product_code": "P00000CP_6",
+   "barcode": "8010276036780",
+   "component": "캣 대구 오렌지 1.5kg 고양이 사료",
+   "brand": "saip",
+   "supplier": "파미나",
+   "exclude": false
+  },
+  {
+   "sku_no": "17374782826375",
+   "product_name": "고네이티브 풉백",
+   "product_code": null,
+   "barcode": null,
+   "component": null,
+   "brand": "other",
+   "supplier": null,
+   "exclude": true
+  },
+  {
+   "sku_no": "89647902775395",
+   "product_name": "너티 리플렛",
+   "product_code": null,
+   "barcode": null,
+   "component": null,
+   "brand": "nutty",
+   "supplier": "너티",
+   "exclude": true
+  },
+  {
+   "sku_no": "66240602840420",
+   "product_name": "너티 하루루틴 굿모닝퓨레티 하루루틴 굿모닝퓨레",
+   "product_code": "P00000CT",
+   "barcode": "8800327320070",
+   "component": "굿모닝퓨레",
+   "brand": "nutty",
+   "supplier": "너티",
+   "exclude": false
+  },
+  {
+   "sku_no": "28472426320363",
+   "product_name": "너티 하루루틴 스트레스제로껌",
+   "product_code": "P00000CV",
+   "barcode": "8800327320094",
+   "component": "스트레스제로껌",
+   "brand": "nutty",
+   "supplier": "너티",
+   "exclude": false
+  },
+  {
+   "sku_no": "09474258740421",
+   "product_name": "너티 하루루틴 에너젯바",
+   "product_code": "P00000CU",
+   "barcode": "8800327320087",
+   "component": "에너젯바",
+   "brand": "nutty",
+   "supplier": "너티",
+   "exclude": false
+  },
+  {
+   "sku_no": "69730828164106",
+   "product_name": "너티_사은품(스티커)",
+   "product_code": null,
+   "barcode": "s0000001",
+   "component": null,
+   "brand": "nutty",
+   "supplier": "너티",
+   "exclude": true
+  },
+  {
+   "sku_no": "69867363820423",
+   "product_name": "사입][고네이티브]스몰브리드 독 청어 4kg",
+   "product_code": "P00000BG_4",
+   "barcode": "5390119012861",
+   "component": "고네이티브 스몰브리드 청어 4kg 강아지 사료 면역력",
+   "brand": "saip",
+   "supplier": null,
+   "exclude": false
+  },
+  {
+   "sku_no": "32417003147448",
+   "product_name": "너티 맛보기 샘플 4종",
+   "product_code": "P00000CM_7",
+   "barcode": "32417003147448",
+   "component": "4종 맛보기 세트",
+   "brand": "nutty",
+   "supplier": "너티",
+   "exclude": false
+  },
+  {
+   "sku_no": "51556448638685",
+   "product_name": "너티사운드_냠",
+   "product_code": "P00000CK",
+   "barcode": "8800327320018",
+   "component": "냠 단호박",
+   "brand": "nutty",
+   "supplier": "너티",
+   "exclude": false
+  },
+  {
+   "sku_no": "16538975708680",
+   "product_name": "너티사운드_바삭",
+   "product_code": "P00000CJ",
+   "barcode": "8800327320001",
+   "component": "바삭 닭가슴살",
+   "brand": "nutty",
+   "supplier": "너티",
+   "exclude": false
+  },
+  {
+   "sku_no": "27471362243264",
+   "product_name": "[사입][게더]게더 독 앤드레스 밸리 50g",
+   "product_code": "P00000CA",
+   "barcode": "1815260001846",
+   "component": "게더 앤드레스 밸리 50g + 비건 프리에이커 치킨 50g 강아지 사료 샘플",
+   "brand": "saip",
+   "supplier": "게더",
+   "exclude": false
+  },
+  {
+   "sku_no": "96386554845156",
+   "product_name": "[마케팅용]너티사운드_냠 1본입",
+   "product_code": "P00000CK",
+   "barcode": "8800327320063",
+   "component": "냠 단호박",
+   "brand": "nutty",
+   "supplier": "너티",
+   "exclude": true
+  }
+ ],
+ "product_components": [
+  {
+   "brand": "nutty",
+   "sale_product": "4종 맛보기 세트",
+   "component": "4종 맛보기 세트",
+   "qty": 1
+  },
+  {
+   "brand": "nutty",
+   "sale_product": "굿모닝 퓨레",
+   "component": "굿모닝퓨레",
+   "qty": 1
+  },
+  {
+   "brand": "nutty",
+   "sale_product": "굿모닝퓨레",
+   "component": "굿모닝퓨레",
+   "qty": 1
+  },
+  {
+   "brand": "nutty",
+   "sale_product": "냠",
+   "component": "냠 단호박",
+   "qty": 1
+  },
+  {
+   "brand": "nutty",
+   "sale_product": "냠 단호박",
+   "component": "냠 단호박",
+   "qty": 1
+  },
+  {
+   "brand": "nutty",
+   "sale_product": "냠 단호박 2개",
+   "component": "냠 단호박",
+   "qty": 2
+  },
+  {
+   "brand": "nutty",
+   "sale_product": "냠 단호박 3개",
+   "component": "냠 단호박",
+   "qty": 3
+  },
+  {
+   "brand": "nutty",
+   "sale_product": "냠 단호박_낱개",
+   "component": "냠 단호박",
+   "qty": 2
+  },
+  {
+   "brand": "nutty",
+   "sale_product": "너티 강아지 닭가슴살 수제간식 바삭칩 개과자 쿠키 닭가슴살, 80g, 1개",
+   "component": "바삭 닭가슴살",
+   "qty": 1
+  },
+  {
+   "brand": "nutty",
+   "sale_product": "너티 강아지 닭가슴살간식 수제간식 바삭칩 개과자 쿠키 80g 1개 닭가슴살",
+   "component": "바삭 닭가슴살",
+   "qty": 1
+  },
+  {
+   "brand": "nutty",
+   "sale_product": "너티 강아지 에너지스틱 고단백 저칼로리 수제간식 15p, 3개, 165g, 닭가슴살 (닭가슴살 165g 3개)",
+   "component": "에너젯바",
+   "qty": 3
+  },
+  {
+   "brand": "nutty",
+   "sale_product": "너티 강아지 파우치 퓨레 대용량 짜먹는간식 연어맛 스틱간식 720g, 4개",
+   "component": "굿모닝퓨레",
+   "qty": 4
+  },
+  {
+   "brand": "nutty",
+   "sale_product": "너티 강아지 파우치 퓨레 짜먹는간식 연어맛 스틱간식 360g, 2개",
+   "component": "굿모닝퓨레",
+   "qty": 2
+  },
+  {
+   "brand": "nutty",
+   "sale_product": "너티 강아지 하루루틴 스트레스제로껌, 5개, 225g, 닭고기",
+   "component": "스트레스제로껌",
+   "qty": 5
+  },
+  {
+   "brand": "nutty",
+   "sale_product": "너티 냠냠 강아지 노령견 노견 간식 부드러운 수제 영양간식 20g 8개 고구마",
+   "component": "냠 단호박",
+   "qty": 1
+  },
+  {
+   "brand": "nutty",
+   "sale_product": "너티 반려동물 퓨레 스틱 약먹이기 대용량 짜먹는 간식 15p, 2개, 180g, 연어",
+   "component": "굿모닝퓨레",
+   "qty": 2
+  },
+  {
+   "brand": "nutty",
+   "sale_product": "너티 반려동물 퓨레 스틱 약먹이기 대용량 짜먹는 간식 15p, 3개, 180g, 연어 (연어 180g 3개)",
+   "component": "굿모닝퓨레",
+   "qty": 3
+  },
+  {
+   "brand": "nutty",
+   "sale_product": "너티 하루루틴 에너젯바 2개입",
+   "component": "에너젯바",
+   "qty": 2
+  },
+  {
+   "brand": "nutty",
+   "sale_product": "단호박 고구마 양갱 부드러운 노견 간식 부드러운 수제 영양간식 고구마+단호박, 640g, 4개",
+   "component": "냠 단호박",
+   "qty": 4
+  },
+  {
+   "brand": "nutty",
+   "sale_product": "바삭",
+   "component": "바삭 닭가슴살",
+   "qty": 1
+  },
+  {
+   "brand": "nutty",
+   "sale_product": "바삭 닭가슴살",
+   "component": "바삭 닭가슴살",
+   "qty": 1
+  },
+  {
+   "brand": "nutty",
+   "sale_product": "바삭 닭가슴살 2개",
+   "component": "바삭 닭가슴살",
+   "qty": 2
+  },
+  {
+   "brand": "nutty",
+   "sale_product": "바삭 닭가슴살 3개",
+   "component": "바삭 닭가슴살",
+   "qty": 3
+  },
+  {
+   "brand": "nutty",
+   "sale_product": "바삭! 닭가슴살 * 3개",
+   "component": "바삭 닭가슴살",
+   "qty": 3
+  },
+  {
+   "brand": "nutty",
+   "sale_product": "바삭! 닭가슴살 * 4개",
+   "component": "바삭 닭가슴살",
+   "qty": 4
+  },
+  {
+   "brand": "nutty",
+   "sale_product": "사운드 세트",
+   "component": "냠 단호박",
+   "qty": 1
+  },
+  {
+   "brand": "nutty",
+   "sale_product": "사운드 세트",
+   "component": "바삭 닭가슴살",
+   "qty": 1
+  },
+  {
+   "brand": "nutty",
+   "sale_product": "사운드시리즈 냠+바삭",
+   "component": "냠 단호박",
+   "qty": 1
+  },
+  {
+   "brand": "nutty",
+   "sale_product": "사운드시리즈 냠+바삭",
+   "component": "바삭 닭가슴살",
+   "qty": 1
+  },
+  {
+   "brand": "nutty",
+   "sale_product": "사운드시리즈 냠1+바삭2",
+   "component": "냠 단호박",
+   "qty": 1
+  },
+  {
+   "brand": "nutty",
+   "sale_product": "사운드시리즈 냠1+바삭2",
+   "component": "바삭 닭가슴살",
+   "qty": 2
+  },
+  {
+   "brand": "nutty",
+   "sale_product": "사운드시리즈 냠2+바삭1",
+   "component": "냠 단호박",
+   "qty": 2
+  },
+  {
+   "brand": "nutty",
+   "sale_product": "사운드시리즈 냠2+바삭1",
+   "component": "바삭 닭가슴살",
+   "qty": 1
+  },
+  {
+   "brand": "nutty",
+   "sale_product": "사운드시리즈 냠2+바삭2",
+   "component": "냠 단호박",
+   "qty": 2
+  },
+  {
+   "brand": "nutty",
+   "sale_product": "사운드시리즈 냠2+바삭2",
+   "component": "바삭 닭가슴살",
+   "qty": 2
+  },
+  {
+   "brand": "nutty",
+   "sale_product": "설날 선물세트",
+   "component": "굿모닝퓨레",
+   "qty": 1
+  },
+  {
+   "brand": "nutty",
+   "sale_product": "설날 선물세트",
+   "component": "냠 단호박",
+   "qty": 1
+  },
+  {
+   "brand": "nutty",
+   "sale_product": "설날 선물세트",
+   "component": "바삭 닭가슴살",
+   "qty": 1
+  },
+  {
+   "brand": "nutty",
+   "sale_product": "설날 선물세트",
+   "component": "스트레스제로껌",
+   "qty": 1
+  },
+  {
+   "brand": "nutty",
+   "sale_product": "설날 선물세트",
+   "component": "에너젯바",
+   "qty": 1
+  },
+  {
+   "brand": "nutty",
+   "sale_product": "스트레스 제로 껌",
+   "component": "스트레스제로껌",
+   "qty": 1
+  },
+  {
+   "brand": "nutty",
+   "sale_product": "스트레스제로껌",
+   "component": "스트레스제로껌",
+   "qty": 1
+  },
+  {
+   "brand": "nutty",
+   "sale_product": "스트레스제로껌 2개",
+   "component": "스트레스제로껌",
+   "qty": 2
+  },
+  {
+   "brand": "nutty",
+   "sale_product": "스트레스제로껌 3개",
+   "component": "스트레스제로껌",
+   "qty": 3
+  },
+  {
+   "brand": "nutty",
+   "sale_product": "스트레스제로껌 4개",
+   "component": "스트레스제로껌",
+   "qty": 4
+  },
+  {
+   "brand": "nutty",
+   "sale_product": "에너젯바",
+   "component": "에너젯바",
+   "qty": 1
+  },
+  {
+   "brand": "nutty",
+   "sale_product": "에너젯바 2개",
+   "component": "에너젯바",
+   "qty": 2
+  },
+  {
+   "brand": "nutty",
+   "sale_product": "에너젯바 3개",
+   "component": "에너젯바",
+   "qty": 3
+  },
+  {
+   "brand": "nutty",
+   "sale_product": "크리스마스 선물세트",
+   "component": "굿모닝퓨레",
+   "qty": 1
+  },
+  {
+   "brand": "nutty",
+   "sale_product": "크리스마스 선물세트",
+   "component": "냠 단호박",
+   "qty": 1
+  },
+  {
+   "brand": "nutty",
+   "sale_product": "크리스마스 선물세트",
+   "component": "바삭 닭가슴살",
+   "qty": 1
+  },
+  {
+   "brand": "nutty",
+   "sale_product": "크리스마스 선물세트",
+   "component": "스트레스제로껌",
+   "qty": 1
+  },
+  {
+   "brand": "nutty",
+   "sale_product": "크리스마스 선물세트",
+   "component": "에너젯바",
+   "qty": 1
+  },
+  {
+   "brand": "nutty",
+   "sale_product": "크리스마스 패키지",
+   "component": "굿모닝퓨레",
+   "qty": 1
+  },
+  {
+   "brand": "nutty",
+   "sale_product": "크리스마스 패키지",
+   "component": "냠 단호박",
+   "qty": 1
+  },
+  {
+   "brand": "nutty",
+   "sale_product": "크리스마스 패키지",
+   "component": "바삭 닭가슴살",
+   "qty": 1
+  },
+  {
+   "brand": "nutty",
+   "sale_product": "크리스마스 패키지",
+   "component": "스트레스제로껌",
+   "qty": 1
+  },
+  {
+   "brand": "nutty",
+   "sale_product": "크리스마스 패키지",
+   "component": "에너젯바",
+   "qty": 1
+  },
+  {
+   "brand": "nutty",
+   "sale_product": "하루루틴 세트",
+   "component": "굿모닝퓨레",
+   "qty": 1
+  },
+  {
+   "brand": "nutty",
+   "sale_product": "하루루틴 세트",
+   "component": "스트레스제로껌",
+   "qty": 1
+  },
+  {
+   "brand": "nutty",
+   "sale_product": "하루루틴 세트",
+   "component": "에너젯바",
+   "qty": 1
+  },
+  {
+   "brand": "nutty",
+   "sale_product": "하루루틴시리즈 3종",
+   "component": "굿모닝퓨레",
+   "qty": 1
+  },
+  {
+   "brand": "nutty",
+   "sale_product": "하루루틴시리즈 3종",
+   "component": "스트레스제로껌",
+   "qty": 1
+  },
+  {
+   "brand": "nutty",
+   "sale_product": "하루루틴시리즈 3종",
+   "component": "에너젯바",
+   "qty": 1
+  },
+  {
+   "brand": "saip",
+   "sale_product": "[맛보기샘플] 고네이티브독 연어 치킨 오리 청어 40g 4종",
+   "component": "[맛보기샘플] 고네이티브독 연어 치킨 오리 청어 40g 4종",
+   "qty": 1
+  },
+  {
+   "brand": "saip",
+   "sale_product": "게더 앤드레스 밸리 50g + 비건 프리에이커 치킨 50g 강아지 사료 샘플",
+   "component": "게더 앤드레스 밸리 50g + 비건 프리에이커 치킨 50g 강아지 사료 샘플",
+   "qty": 1
+  },
+  {
+   "brand": "saip",
+   "sale_product": "고네이티브 스몰브리드 연어 4kg 시금치 생강 강아지 프리미엄 사료",
+   "component": "고네이티브 스몰브리드 연어 4kg 시금치 생강 강아지 프리미엄 사료",
+   "qty": 1
+  },
+  {
+   "brand": "saip",
+   "sale_product": "고네이티브 스몰브리드 오리 4kg 강아지 프리미엄 사료\r\n",
+   "component": "고네이티브 스몰브리드 오리 4kg 강아지 프리미엄 사료\r\n",
+   "qty": 1
+  },
+  {
+   "brand": "saip",
+   "sale_product": "고네이티브 스몰브리드 청어 12kg 강아지 프리미엄 사료",
+   "component": "고네이티브 스몰브리드 청어 12kg 강아지 프리미엄 사료",
+   "qty": 1
+  },
+  {
+   "brand": "saip",
+   "sale_product": "고네이티브 스몰브리드 청어 4kg 강아지 사료 면역력",
+   "component": "고네이티브 스몰브리드 청어 4kg 강아지 사료 면역력",
+   "qty": 1
+  },
+  {
+   "brand": "saip",
+   "sale_product": "고네이티브 스몰브리드 치킨 12kg 강아지 프리미엄 사료 대용량",
+   "component": "고네이티브 스몰브리드 치킨 12kg 강아지 프리미엄 사료 대용량",
+   "qty": 1
+  },
+  {
+   "brand": "saip",
+   "sale_product": "고네이티브 스몰브리드 치킨 4kg 브로콜리 감자",
+   "component": "고네이티브 스몰브리드 치킨 4kg 브로콜리 감자",
+   "qty": 1
+  },
+  {
+   "brand": "saip",
+   "sale_product": "스몰브리드 독 연어 치킨 오리 청어 40g 4종 세트",
+   "component": "[맛보기샘플] 고네이티브독 연어 치킨 오리 청어 40g 4종",
+   "qty": 1
+  },
+  {
+   "brand": "saip",
+   "sale_product": "스몰브리드 연어 1.5kg",
+   "component": "스몰브리드 연어 1.5kg",
+   "qty": 1
+  },
+  {
+   "brand": "saip",
+   "sale_product": "스몰브리드 오리 1.5kg",
+   "component": "스몰브리드 오리 1.5kg",
+   "qty": 1
+  },
+  {
+   "brand": "saip",
+   "sale_product": "스몰브리드 청어 1.5kg",
+   "component": "스몰브리드 청어 1.5kg",
+   "qty": 1
+  },
+  {
+   "brand": "saip",
+   "sale_product": "스몰브리드 치킨 1.5kg",
+   "component": "스몰브리드 치킨 1.5kg",
+   "qty": 1
+  },
+  {
+   "brand": "saip",
+   "sale_product": "오리젠 스몰브리드 독 오리지날 2kg 전연령 강아지사료",
+   "component": "오리젠 스몰브리드 독 오리지날 2kg 전연령 강아지사료",
+   "qty": 1
+  },
+  {
+   "brand": "saip",
+   "sale_product": "오리젠 스몰브리드 독 퍼피 2kg 닭고기 칠면조 간식",
+   "component": "오리젠 스몰브리드 독 퍼피 2kg 닭고기 칠면조 간식",
+   "qty": 1
+  },
+  {
+   "brand": "saip",
+   "sale_product": "오션 독 대구&오렌지 미니알갱이 100g",
+   "component": "오션 독 대구&오렌지 미니알갱이 100g",
+   "qty": 1
+  },
+  {
+   "brand": "saip",
+   "sale_product": "오션 독 대구&오렌지 미니알갱이 2.5kg",
+   "component": "오션 독 대구&오렌지 미니알갱이 2.5kg",
+   "qty": 1
+  },
+  {
+   "brand": "saip",
+   "sale_product": "오션 독 대구&오렌지 미니알갱이 7kg",
+   "component": "오션 독 대구&오렌지 미니알갱이 7kg",
+   "qty": 1
+  },
+  {
+   "brand": "saip",
+   "sale_product": "오션 독 대구&오렌지 미디움알갱이 12kg",
+   "component": "오션 독 대구&오렌지 미디움알갱이 12kg",
+   "qty": 1
+  },
+  {
+   "brand": "saip",
+   "sale_product": "오션 독 멧돼지&사과 맛보기 샘플",
+   "component": "오션 독 멧돼지&사과 미니알갱이 100g",
+   "qty": 1
+  },
+  {
+   "brand": "saip",
+   "sale_product": "오션 독 멧돼지&사과 미니알갱이 100g",
+   "component": "오션 독 멧돼지&사과 미니알갱이 100g",
+   "qty": 1
+  },
+  {
+   "brand": "saip",
+   "sale_product": "오션 독 멧돼지&사과 미니알갱이 2.5kg",
+   "component": "오션 독 멧돼지&사과 미니알갱이 2.5kg",
+   "qty": 1
+  },
+  {
+   "brand": "saip",
+   "sale_product": "오션 독 멧돼지&사과 미니알갱이 7kg",
+   "component": "오션 독 멧돼지&사과 미니알갱이 7kg",
+   "qty": 1
+  },
+  {
+   "brand": "saip",
+   "sale_product": "오션 독 멧돼지&사과 미디움 알갱이 12kg",
+   "component": "오션 독 멧돼지&사과 미디움 알갱이 12kg",
+   "qty": 1
+  },
+  {
+   "brand": "saip",
+   "sale_product": "오션 독 청어&오렌지 미니 100g",
+   "component": "오션 독 청어&오렌지 미니 100g",
+   "qty": 1
+  },
+  {
+   "brand": "saip",
+   "sale_product": "오션 독 청어&오렌지 미니 100g 5개",
+   "component": "오션 독 청어&오렌지 미니 100g",
+   "qty": 5
+  },
+  {
+   "brand": "saip",
+   "sale_product": "오션 독 청어&오렌지 미니 7kg",
+   "component": "오션 독 청어&오렌지 미니 7kg",
+   "qty": 1
+  },
+  {
+   "brand": "saip",
+   "sale_product": "오션 독 청어&오렌지 미니알갱이 2.5kg",
+   "component": "오션 독 청어&오렌지 미니알갱이 2.5kg",
+   "qty": 1
+  },
+  {
+   "brand": "saip",
+   "sale_product": "오션 청어&오렌지 미니알갱이 2.5kg",
+   "component": "오션 독 청어&오렌지 미니알갱이 2.5kg",
+   "qty": 1
+  },
+  {
+   "brand": "saip",
+   "sale_product": "오션 캣 대구&오렌지 5kg",
+   "component": "오션 캣 대구&오렌지 5kg",
+   "qty": 1
+  },
+  {
+   "brand": "saip",
+   "sale_product": "오션 캣 청어 오렌지 5kg",
+   "component": "오션 캣 청어 오렌지 5kg",
+   "qty": 1
+  },
+  {
+   "brand": "saip",
+   "sale_product": "오션 캣 청어&오렌지 1.5kg",
+   "component": "오션 캣 청어&오렌지 1.5kg",
+   "qty": 1
+  }
+ ],
+ "coupang_rg_sku_map": [
+  {
+   "vendor_item_id": 96117368113,
+   "sku_no": "28472426320363",
+   "qty": 2
+  },
+  {
+   "vendor_item_id": 96120876984,
+   "sku_no": "28472426320363",
+   "qty": 3
+  },
+  {
+   "vendor_item_id": 96121349235,
+   "sku_no": "28472426320363",
+   "qty": 4
+  },
+  {
+   "vendor_item_id": 96238800191,
+   "sku_no": "28472426320363",
+   "qty": 1
+  },
+  {
+   "vendor_item_id": 96242671446,
+   "sku_no": "28472426320363",
+   "qty": 5
+  },
+  {
+   "vendor_item_id": 93782230346,
+   "sku_no": "28472426320363",
+   "qty": 1
+  },
+  {
+   "vendor_item_id": 93924424105,
+   "sku_no": "28472426320363",
+   "qty": 2
+  },
+  {
+   "vendor_item_id": 94932757989,
+   "sku_no": "28472426320363",
+   "qty": 3
+  },
+  {
+   "vendor_item_id": 95024945400,
+   "sku_no": "28472426320363",
+   "qty": 4
+  },
+  {
+   "vendor_item_id": 94589709079,
+   "sku_no": "28472426320363",
+   "qty": 1
+  },
+  {
+   "vendor_item_id": 95147862744,
+   "sku_no": "28472426320363",
+   "qty": 1
+  },
+  {
+   "vendor_item_id": 96160992674,
+   "sku_no": "51556448638685",
+   "qty": 1
+  },
+  {
+   "vendor_item_id": 96117507812,
+   "sku_no": "51556448638685",
+   "qty": 2
+  },
+  {
+   "vendor_item_id": 96223218138,
+   "sku_no": "51556448638685",
+   "qty": 3
+  },
+  {
+   "vendor_item_id": 96384315265,
+   "sku_no": "51556448638685",
+   "qty": 3
+  },
+  {
+   "vendor_item_id": 95198605274,
+   "sku_no": "51556448638685",
+   "qty": 3
+  },
+  {
+   "vendor_item_id": 96117499837,
+   "sku_no": "16538975708680",
+   "qty": 2
+  },
+  {
+   "vendor_item_id": 96238816047,
+   "sku_no": "16538975708680",
+   "qty": 1
+  },
+  {
+   "vendor_item_id": 96242662827,
+   "sku_no": "16538975708680",
+   "qty": 3
+  },
+  {
+   "vendor_item_id": 93734679678,
+   "sku_no": "16538975708680",
+   "qty": 1
+  },
+  {
+   "vendor_item_id": 93992113473,
+   "sku_no": "51556448638685",
+   "qty": 1
+  },
+  {
+   "vendor_item_id": 93992113473,
+   "sku_no": "16538975708680",
+   "qty": 1
+  },
+  {
+   "vendor_item_id": 96142533338,
+   "sku_no": "09474258740421",
+   "qty": 2
+  },
+  {
+   "vendor_item_id": 96117223036,
+   "sku_no": "09474258740421",
+   "qty": 1
+  },
+  {
+   "vendor_item_id": 93782206488,
+   "sku_no": "09474258740421",
+   "qty": 1
+  },
+  {
+   "vendor_item_id": 96117104871,
+   "sku_no": "66240602840420",
+   "qty": 2
+  },
+  {
+   "vendor_item_id": 94466764972,
+   "sku_no": "66240602840420",
+   "qty": 1
+  },
+  {
+   "vendor_item_id": 93782178712,
+   "sku_no": "66240602840420",
+   "qty": 1
+  },
+  {
+   "vendor_item_id": 93734666706,
+   "sku_no": "51556448638685",
+   "qty": 1
+  },
+  {
+   "vendor_item_id": 96267821284,
+   "sku_no": "51556448638685",
+   "qty": 4
+  },
+  {
+   "vendor_item_id": 95586082517,
+   "sku_no": "51556448638685",
+   "qty": 1
+  },
+  {
+   "vendor_item_id": 96278879930,
+   "sku_no": "09474258740421",
+   "qty": 3
+  },
+  {
+   "vendor_item_id": 96267839165,
+   "sku_no": "16538975708680",
+   "qty": 4
+  }
+ ]
+}
