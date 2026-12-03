@@ -127,6 +127,13 @@ function Tip({ active, payload, unit, through }: TipProps) {
 function Notes({ data, unit, packQty }: { data: ChartResponse; unit: Unit; packQty: number | null }) {
   const unmatched = (data.unmatched ?? []).filter((x) => x.qty > 0);
   return (
+    <>
+    {/* 빠진 판매는 숨기지 않는다(그래프 판매가 실제보다 적을 수 있음). 상품 이름은 마우스 올림·자세히 안 */}
+    {unmatched.length > 0 && (
+      <p className="text-[11px]" style={{ color: "var(--sig-warn)" }} title={unmatched.map((x) => `${x.product} ${fmtInt(x.qty)}`).join(", ")}>
+        옵션에 못 붙인 판매 상품 {unmatched.length}개({fmtInt(unmatched.reduce((a, x) => a + x.qty, 0))}개)는 그래프 판매에서 빠짐
+      </p>
+    )}
     <FinePrint id="inventory-coupang-option-chart" summary="선 = 하루 판매, 막대 = 아침 재고(옅으면 추정), ▲ = 입고">
     <p>
       판매는 판매 원장(쿠팡 채널) 하루 수량이라 판매자배송도 섞이고, 최근 며칠은 늦게 차서 {md(data.sales_through)} 뒤는 비워 둡니다.
@@ -139,5 +146,6 @@ function Notes({ data, unit, packQty }: { data: ChartResponse; unit: Unit; packQ
       {unmatched.length ? ` 옵션에 못 붙인 판매 상품 ${unmatched.length}개(${unmatched.map((x) => `${x.product} ${fmtInt(x.qty)}`).join(", ")}).` : ""}
     </p>
     </FinePrint>
+    </>
   );
 }

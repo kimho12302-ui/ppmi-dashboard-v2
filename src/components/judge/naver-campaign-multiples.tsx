@@ -140,7 +140,7 @@ export function NaverCampaignMultiples({ brand, to }: { brand: string; to: strin
             );
           })}
         </div>
-        <FinePrint id="ads-naver-rule" tour="ads-naver-rule" className="mt-3" summary="강조 = 최근 주 평균이 크게 떨어진 캠페인, 점선 = 평균">
+        <FinePrint id="ads-naver-rule" tour="ads-naver-rule" className="mt-3" summary={`강조 = 최근 주 평균이 크게 떨어진 캠페인, 점선 = 평균${hidden > 0 ? ` · 비용 작은 캠페인 ${hidden}개 생략` : ""}`}>
           <p>
             강조 규칙: 최근 {MULTIPLE_RECENT_WEEKS}주 평균이 {MULTIPLE_WEEKS}주 평균보다 {MULTIPLE_DROP_PCT}% 이상 낮고, 마지막 주가 그 앞주보다 낮은 캠페인
             {metric === "roas" ? " (ROAS 는 비용 가중 평균)" : " (주 평균 비용)"}. 점선 = {MULTIPLE_WEEKS}주 평균.

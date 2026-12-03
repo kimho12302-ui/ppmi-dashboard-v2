@@ -151,6 +151,7 @@ export function InventoryScreen() {
             <ScaleRule data={ready} />
           </FinePrint>
           <ScaleWarning data={ready} />
+          <InputWarnings data={ready} />
 
           {view === "options" && <CoupangOptionTable data={ready} tabKey={activeTab} />}
 
@@ -331,6 +332,23 @@ function CardFilterBar({ k, n, late, cards, tabLabel, onClear }: {
       <span className="num">· {n}개</span>
       {notes.length > 0 && <span className="text-xs text-muted-foreground">· {notes.join(" · ")}</span>}
       <button type="button" onClick={onClear} className="ml-auto rounded border bg-card px-2 py-0.5 text-xs hover:bg-muted">필터 해제</button>
+    </div>
+  );
+}
+
+/** 계산 재료가 빠진 경고(숨기지 않음): 발주 기록을 못 읽음 · 판매 구성표에 없는 쿠팡 판매(옛 방식일 때만 판정에 씀) */
+function InputWarnings({ data }: { data: Exclude<InventoryResponse, { setupNeeded: true }> }) {
+  const orders = data.order_lines_status && data.order_lines_status !== "ok";
+  const unmapped = !data.coupang_rg?.fresh && data.coupang_unmapped ? data.coupang_unmapped : null;
+  if (!orders && !unmapped) return null;
+  return (
+    <div className="space-y-0.5 text-xs" style={{ color: "var(--sig-warn)" }}>
+      {orders && <p>발주 기록을 {data.order_lines_status === "missing" ? "찾지 못해(표 없음)" : "못 읽어"} 과재고 예외를 입고 기준으로 계산했습니다.</p>}
+      {unmapped && (
+        <p title={unmapped.products.join(" / ")}>
+          판매 구성표에 없는 쿠팡 판매 상품 {unmapped.products.length}개({fmtInt(unmapped.qty)}개)는 낱개로 못 풀어 쿠팡 판매 속도에서 빠졌습니다.
+        </p>
+      )}
     </div>
   );
 }

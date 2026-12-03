@@ -873,3 +873,19 @@ test("상품명 끝 용량·구분 떼기: (미디움) 12kg · 미니 2.5kg · 1
   assert.deepEqual(splitSizeTail("12kg"), { head: "12kg", tail: "" });
   assert.deepEqual(splitSizeTail("폼텍 LS-3102 200매 40칸 바코드용 라벨지"), { head: "폼텍 LS-3102 200매 40칸 바코드용 라벨지", tail: "" });
 });
+
+test("과재고 예외 120일 비교는 상태를 정한 남은 날로: 「이미 보내는 중」 너티는 위킵 쪽 남은 날", () => {
+  // 쿠팡 판매 가능 0(남은 0일)이지만 입고 중 500묶음이라 위킵 쪽 280일로 과재고. 짧은 쪽(0일)으로 비교하면 예외가 잘못 걸린다
+  const daily = [day("2026-08-01", "N", { shipin_qty: 5000 })];
+  for (let i = 0; i < 56; i += 1) daily.push(day(new Date(Date.UTC(2026, 8, 15 + i)).toISOString().slice(0, 10), "N", { center_qty: 40, shipout_qty: i % 7 === 0 ? 1 : 0 }));
+  const r = computeInventory({
+    snapshot: [snap("N", "너티사운드_냠", 40)], daily, map: [{ sku_no: "N", component: "냠 단호박", brand: "nutty" }],
+    coupangRg: { rows: [{ date: "2026-11-10", vendor_item_id: 1, product_name: "[2박스] 너티 냠", option_name: "16개", sale_suspended: false, orderable: 0, inbound: 500, sales_7d: 0, sales_30d: 30 }],
+      map: [{ vendor_item_id: 1, sku_no: "N", qty: 2 }] },
+    today: "2026-11-10",
+  }).rows[0];
+  assert.equal(r.runway, 0);
+  assert.ok(r.runway_wekeep > 120);
+  assert.equal(r.last_batch.qty, 5000);
+  assert.equal(r.status, "over");
+});

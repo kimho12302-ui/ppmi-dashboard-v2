@@ -88,6 +88,8 @@ export type InventoryRowX = InventoryRow & { expiry?: SkuExpiry | null };
 export interface ExpiryLedgerInfo { pulled_at: string | null; rows: number; skipped: number; matched: number; unmatched: string[] }
 
 export type InventoryResponse = (Omit<InventoryResult, "rows"> & { rows: InventoryRowX[]; mode: "db" | "dev-files"; missing: string[]; today: string; scale_error?: string | null; coupang_rg_error?: string | null;
+  /** 사입 발주 기록 읽기 상태(과재고 예외의 한 번 발주량). 옛 응답이면 없음 */
+  order_lines_status?: "ok" | "missing" | "error";
   expiry_ledger?: ExpiryLedgerInfo | null; expiry_error?: string | null; setupNeeded?: false })
   | { setupNeeded: true; mode: "db" | "dev-files"; missing: string[] };
 

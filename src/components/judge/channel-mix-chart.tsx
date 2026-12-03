@@ -246,7 +246,7 @@ export function ChannelMixChart({ sales, channels, from, to, salesThrough }: { s
         )}
 
         <FinePrint id="sales-mix-rule" tour="sales-mix-rule" className="mt-2"
-          summary={shownView === "calendar" ? "진할수록 많이 판 날, 빗금은 판매 동기화 대기" : "막대 위 숫자 = 매출 합계, 흐린 막대 = 진행 중"}>
+          summary={shownView === "calendar" ? "진할수록 많이 판 날. 빗금 앞 며칠도 덜 들어왔을 수 있음(최근 5일)" : "막대 위 숫자 = 매출 합계, 흐린 막대 = 진행 중"}>
           {shownView === "calendar" ? (<>
           <p>
             기간 안 날짜는 매출이 0 인 날도 칸을 둡니다(가장 옅은 칸). 진하기는 동기화된 날 가운데 가장 큰 날을 5단계로 나눈 것입니다.

@@ -76,11 +76,12 @@ async function getImpl(req: NextRequest) {
       matched: rows.filter((r) => r.expiry !== null).length, unmatched: unmatchedLedger(result.rows, ledger),
     } : null;
     // labels: 상태값의 한글 이름. 화면 밖(PC 의 CS 추천 답 재료)에서 같은 이름표를 다시 만들지 않게 같이 보낸다(2026-11-30)
-    return NextResponse.json({ ...result, rows, mode: loaded.mode, missing: loaded.missing, scale_error: loaded.scaleError, coupang_rg_error: loaded.coupangRgError, today,
+    return NextResponse.json({ ...result, rows, mode: loaded.mode, missing: loaded.missing, scale_error: loaded.scaleError, coupang_rg_error: loaded.coupangRgError, order_lines_status: loaded.orderLinesStatus, today,
       expiry_ledger: expiryLedger, expiry_error: expiry.error,
       labels: { status: STATUS_LABEL, rg_option_status: RG_OPTION_STATUS_LABEL } },
     // 원장을 못 읽은 응답은 5분 캐시에 박히지 않게(일시 오류가 유통기한 「-」로 굳지 않게)
-    expiry.error ? { headers: { [NO_CACHE_HEADER]: "1" } } : undefined);
+    // 발주 기록을 못 읽은 응답도 캐시에 박히지 않게(과재고 예외가 입고 기준으로 굳지 않게)
+    expiry.error || loaded.orderLinesStatus === "error" ? { headers: { [NO_CACHE_HEADER]: "1" } } : undefined);
   } catch (error) {
     console.error("inventory API error:", error);
     // 못 읽은 것을 빈 재고로 내보내지 않는다

@@ -262,7 +262,7 @@ function ChannelInner() {
           {/* 덤벨(2026-11-10): 직전 같은 길이 기간 ○ → 이번 기간 ●. 위 카드의 ▲▼ 증감률을 만든 두 점 그대로다. */}
           {dumbbell && (
             <div data-tour="channel-dumbbell" className="mb-4 pb-3 border-b border-[var(--chart-grid-soft)]">
-              <FinePrint id="channel-dumbbell" className="mb-2" summary="○ 직전 기간 → ● 이번 기간, 누가 좋아지고 나빠졌나">
+              <FinePrint id="channel-dumbbell" className="mb-2" summary={`○ 직전(${dumbbell.prevRange}) → ● 이번(${dumbbell.curRange}), 누가 좋아지고 나빠졌나`}>
               <p>
                 누가 좋아지고 나빠졌나: 직전 같은 길이 기간({dumbbell.prevRange}) ○ → 이번({dumbbell.curRange}) ●. 판매가 들어온 날까지 같은 날 수로 자른 값이라 위 카드 ▲▼ 와 같은 비교입니다.
                 ROAS 는 두 기간 모두 광고비 {MULTIPLE_MIN_COST.toLocaleString("ko-KR")}원 이상인 판매처만 그립니다.

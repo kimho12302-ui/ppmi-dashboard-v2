@@ -346,6 +346,8 @@ export interface LoadedInputs {
   scaleError: string | null;
   /** 쿠팡 RG 표를 못 읽음(표 없음 말고 다른 오류). 화면 전체를 죽이지 않고 손 입력으로 대체하되 경고로 알린다 */
   coupangRgError: string | null;
+  /** 사입 발주 기록 읽기 상태. ok 가 아니면 한 번 발주량을 위킵 입고 기준으로만 셈(화면 경고) */
+  orderLinesStatus: OrdersStatus;
   input: ComputeInput;
 }
 
@@ -389,6 +391,7 @@ export async function loadInventoryInputs(window: number): Promise<LoadedInputs>
     setupNeeded,
     scaleError: scale instanceof Error ? scale.message : null,
     coupangRgError: rgError ? rgError.message : null,
+    orderLinesStatus: orderLines.status,
     input: {
       snapshot, daily, map,
       stocks: pick("inventory_manual_stock", stocks, mock.stocks),
@@ -398,7 +401,7 @@ export async function loadInventoryInputs(window: number): Promise<LoadedInputs>
       skuCosts: pick("inventory_costs", costs, mock.costs),
       coupangRg: coupangRg instanceof Error ? null : coupangRg,
       coupangSales: coupang.sales, coupangWindow: coupang.window, coupangUnmapped: coupang.unmapped,
-      salesScale: scale instanceof Error ? null : scale, orderLines, window, today: kstDate() },
+      salesScale: scale instanceof Error ? null : scale, orderLines: orderLines.lines, window, today: kstDate() },
   };
 }
 
@@ -444,20 +447,25 @@ function devOrderLines(): OrderLineRow[] | null {
 
 /**
  * 모든 SKU 의 발주 줄(공급사별 최신 묶음). 재고 표의 「한 번 발주량」(과재고 예외, inventory.ts lastBatchFor)에 쓴다.
- * 표가 없거나 못 읽으면 null: 화면은 죽이지 않고 위킵 입고 묶음으로 대신한다
+ * 표가 없거나(missing) 못 읽으면(error) lines 는 null: 화면은 죽이지 않고 위킵 입고 묶음으로 대신하되, 상태를 응답에 실어 화면에 경고한다
  */
-export async function loadAllOrderLines(): Promise<OrderLineRow[] | null> {
+export async function loadAllOrderLines(): Promise<{ status: OrdersStatus; lines: OrderLineRow[] | null }> {
   const dev = devOrderLines();
+  let status: OrdersStatus = "ok";
   const rows = dev ?? await fetchAll<OrderLineRow>(
     supabase.from(ORDER_LINES_TABLE).select(ORDER_LINE_COLS).order("supplier").order("order_date"), "line_key",
   ).catch((e: unknown) => {
-    if (!isMissingTable(e as { code?: string })) console.error("[inventory] 발주 기록(전체) 읽기 실패, 입고 기준으로 대신:", (e as { message?: string })?.message ?? String(e));
+    if (isMissingTable(e as { code?: string })) status = "missing";
+    else {
+      status = "error";
+      console.error("[inventory] 발주 기록(전체) 읽기 실패, 입고 기준으로 대신:", (e as { message?: string })?.message ?? String(e));
+    }
     return null;
   });
-  if (!rows) return null;
+  if (!rows) return { status, lines: null };
   const latest: Record<string, string> = {};
   for (const l of rows) if (!latest[l.supplier] || Date.parse(l.read_at) > Date.parse(latest[l.supplier])) latest[l.supplier] = l.read_at;
-  return latestBatchLines(rows, latest);
+  return { status, lines: latestBatchLines(rows, latest) };
 }
 
 export async function loadOrderLines(sku: string): Promise<{ status: OrdersStatus; lines: OrderLineRow[] }> {

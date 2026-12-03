@@ -1228,6 +1228,8 @@ export function computeInventory(input: ComputeInput): InventoryResult {
     const missingNote = coupangMissing ? " · 쿠팡 재고 미입력(위킵 쪽만 판정)" : coupangNote && coupang !== null ? ` · ${coupangNote}` : "";
     let status: InvStatus;
     let reason: string;
+    /** 상태를 정한 남은 날(「이미 보내는 중」 갈래는 위킵 쪽). 한 번 발주량 예외의 120일 비교에 쓴다 */
+    let judgedRunway: number | null = runway;
     if (excludedBy) { status = "excluded"; reason = excludedBy; }
     else if (total <= 0) {
       status = "soldout";
@@ -1251,6 +1253,7 @@ export function computeInventory(input: ComputeInput): InventoryResult {
       if (restock === "covered") {
         // 쿠팡 쪽은 짧지만 이미 보내는 중(입고 중 + 입고 요청)인 수량으로 곧 발주 기준을 넘는다: 같은 요청을 두 번 하지 않게 위킵 쪽으로만 판정
         status = runwayW === null ? "ok" : statusFromRunway(runwayW, t);
+        judgedRunway = runwayW;
         reason = `쿠팡 쪽 남은 ${r1(runwayC ?? 0)}일이나 입고 중·입고 요청 ${inFlight}개 포함하면 ${r1(((coupangSellable ?? 0) + inFlight) / (coupangPerDay || 1))}일: `
           + `이미 보내는 중이라 위킵 쪽(${runwayW === null ? `재고 ${wekeepSide}개, ${wNull}` : `${r1(runwayW)}일`})으로 판정 (${t.basis})`;
       } else if (restock === "restock") {
@@ -1264,7 +1267,7 @@ export function computeInventory(input: ComputeInput): InventoryResult {
     }
     // 재고가 한 번 발주량 이하이고 남은 날 120일 안이면 과재고 아님(더 적게는 못 산다). 발주 기록 → 위킵 입고 묶음 순
     const batch = lastBatchFor(orderLinesBySku.get(s.sku_no) ?? [], dailyBySku.get(s.sku_no) ?? []);
-    if (underOneBatch(status, total, batch, runway)) {
+    if (underOneBatch(status, total, batch, judgedRunway)) {
       status = "ok";
       reason = `${oneBatchReason(batch!)} · ${reason}`;
     }
