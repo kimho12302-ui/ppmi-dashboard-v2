@@ -10,6 +10,7 @@ import {
   SHORT_PERIOD_DAYS, PL_MIN_CLICKS_OTHER, COUPANG_UNCOLLECTED,
   type NaverCandidate, type CoupangCandidate, type CoupangAdTypeSummary,
 } from "@/lib/add-keywords";
+import { FinePrint } from "@/components/ui/fine-print";
 
 // 키워드 탭 「추가할 키워드」 칸. 2026-10-20 신설.
 // 규칙 정본: Work/PPMI/projects/검색광고-운영/reports/2026-10-20-추가키워드-기준.md (seo-marketer)
@@ -94,8 +95,8 @@ function brandCounts(rows: NaverCandidate[], brands: string[]): string {
   return brands.map((b) => `${BRAND_LABEL[b] || b} ${formatNumber(rows.filter((r) => r.brand === b).length)}`).join(" · ");
 }
 
-function NaverSection({ title, rows, cols, brands, caution, shopping }: {
-  title: string; rows: NaverCandidate[]; cols: SortCol<NRow>[]; brands: string[]; caution: string; shopping: boolean;
+function NaverSection({ title, rows, cols, brands, caution, cautionShort, shopping }: {
+  title: string; rows: NaverCandidate[]; cols: SortCol<NRow>[]; brands: string[]; caution: string; cautionShort: string; shopping: boolean;
 }) {
   const named = useMemo(() => withNames(rows, (r) => r.query), [rows]);
   const exec = named.filter((r) => r.bucket === "exec");
@@ -111,7 +112,7 @@ function NaverSection({ title, rows, cols, brands, caution, shopping }: {
         실행 대상 합계: 노출 {formatNumber(sum("impressions"))} · 클릭 {formatNumber(sum("clicks"))} · 광고비 {formatCurrency(sum("cost"))}
         {shopping && <> · 구매 {formatNumber(sum("purchases"))} · 구매매출 {formatCurrency(sum("purchase_value"))}</>}
       </p>
-      <p className="text-xs text-muted-foreground">{caution}</p>
+      <FinePrint id={`keywords-add-${shopping ? "shopping" : "powerlink"}`} summary={cautionShort}><p>{caution}</p></FinePrint>
       {exec.length > 0
         ? <SortTable rows={exec} cols={cols} initial="order" maxHeight={420} />
         : <Notice>이 기간·브랜드에는 실행 대상이 없습니다.</Notice>}
@@ -165,16 +166,18 @@ export function NaverAddKeywordCard({ brand, from, to, routine }: { brand: strin
           </Notice>
         ) : data ? (
           <>
-            <p className="text-xs text-muted-foreground">
-              등록 목록 기준일: {(data.registry || []).map((r) => `${r.account === "main" ? "펫 계정" : "밸런스랩 계정"} ${r.seenOn} (${formatNumber(r.rows)}개)`).join(" · ")}.
-              등록 상태의 &quot;30일 노출&quot; 은 이 기준일까지 30일 값이라 위 기간과 다를 수 있습니다.
-            </p>
+            <FinePrint id="keywords-add-registry"
+              summary={<>등록 목록 기준일: {(data.registry || []).map((r) => `${r.account === "main" ? "펫 계정" : "밸런스랩 계정"} ${r.seenOn} (${formatNumber(r.rows)}개)`).join(" · ")}</>}>
+              <p>등록 상태의 &quot;30일 노출&quot; 은 이 기준일까지 30일 값이라 위 기간과 다를 수 있습니다.</p>
+            </FinePrint>
             <NaverSection
               title="쇼핑 구매어 → 파워링크 등록 후보" rows={data.shopping || []} cols={SHOP_COLS} brands={brands} shopping
+              cautionShort="광고한 그 상품을 샀다는 보장은 없습니다"
               caution="네이버 쇼핑 구매는 광고 클릭 뒤 스토어에서 일어난 구매입니다. 광고한 그 상품을 샀다는 보장은 없습니다. 브랜드는 구매가 가장 많은 상품의 이름으로 정합니다(사입 벌크 캠페인이 너티 상품도 광고)."
             />
             <NaverSection
               title="파워링크 클릭어 → 등록 후보" rows={data.powerlink || []} cols={PL_COLS} brands={brands} shopping={false}
+              cautionShort="클릭만 보고 고른 후보입니다. 등록할지는 사람이 판단"
               caution={`클릭만 보고 고른 후보입니다(네이버는 파워링크 검색어별 구매를 주지 않습니다). 검색어 뜻이 우리 상품과 다르면 등록이 아니라 제외어로 보냅니다. 판단은 사람이 합니다. 자사 브랜드어는 클릭 1회, 그 외는 ${PL_MIN_CLICKS_OTHER}회부터 올립니다.`}
             />
           </>
