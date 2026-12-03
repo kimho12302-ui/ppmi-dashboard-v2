@@ -9,6 +9,7 @@ import { SortTable, type SortCol } from "@/components/sort-table";
 import { NaverAddKeywordCard } from "@/components/add-keyword-candidates";
 import { RoutineCandidates, MedinexTestCard, ShoppingRankCard } from "@/components/sa-balancelab-cards";
 import { SaChangeLog } from "@/components/sa-change-log";
+import { FinePrint } from "@/components/ui/fine-print";
 
 // 키워드 탭 > 네이버 검색어. 사람들이 실제로 친 검색어(등록 키워드가 아님). 2026-09-18 신설.
 // 네이버는 **파워링크 검색어 단위 전환을 주지 않는다.** 구매·ROAS 는 쇼핑검색에만 있다. 파워링크 전환은
@@ -161,11 +162,13 @@ export function NaverSearchTermSection({ brand, from, to }: { brand: string; fro
           </CardContent></Card>
         ) : (
           <>
-            <p className="text-xs text-muted-foreground">
+            <FinePrint id="keywords-search-terms" summary={<>사람들이 실제로 친 검색어입니다. 구매·ROAS 는 쇼핑검색에만 있습니다</>}>
+            <p>
               사람들이 실제로 친 검색어입니다. 네이버는 <b>파워링크 검색어별 전환을 주지 않아</b> 구매·ROAS 는 쇼핑검색에만 있습니다
               (파워링크 전환은 등록 키워드 단위로 &quot;키워드 분석&quot; 탭). 검색어 보고서가 잡은 광고비: 파워링크 {cov("powerlink")} · 쇼핑검색 {cov("shopping")}
               (네이버가 소량 검색어를 보고서에서 빼서 100% 가 안 될 수 있음).
             </p>
+            </FinePrint>
             <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
               <KpiCard title={picked ? `광고비 · ${picked}` : "광고비"} value={formatCurrency(total.cost)} />
               <KpiCard title="클릭" value={formatNumber(total.clicks)} />

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Card } from "@/components/ui/card";
 import { freshFetch } from "@/lib/fresh-fetch";
+import { FinePrint } from "@/components/ui/fine-print";
 
 // ---------- 콘텐츠 보드 공용 뼈대 ----------
 //
@@ -250,7 +251,15 @@ export function Columns({ left, right }: { left: React.ReactNode; right: React.R
   );
 }
 
-export function Footnote({ children }: { children: React.ReactNode }) {
+/** 보드 아래 각주. summary 를 주면 한 줄만 보이고 전문은 「자세히」 안(2026-12-03 「설명이 너무 많다」) */
+export function Footnote({ children, summary, id }: { children: React.ReactNode; summary?: React.ReactNode; id?: string }) {
+  if (summary && id) {
+    return (
+      <div className="px-5 pb-5">
+        <FinePrint id={id} summary={summary} className="surface-sunken px-3 py-2"><p>{children}</p></FinePrint>
+      </div>
+    );
+  }
   return (
     <div className="px-5 pb-5">
       <p className="surface-sunken stamp text-muted-foreground px-3 py-2">{children}</p>

@@ -6,6 +6,7 @@ import { freshFetch } from "@/lib/fresh-fetch";
 import { SalesEntryReport } from "@/components/settings/sales-entry-report";
 import { MatchTablePanel, SaveOutcomeNote, UnmatchedFixList, useSalesMatch, type SaveOutcome } from "@/components/settings/sales-match-editor";
 import { kstMonthDayTime } from "@/lib/date";
+import { FinePrint } from "@/components/ui/fine-print";
 
 // 「📤 엑셀 업로드」 탭의 「자동 판매입력」 칸 (2026-11-26).
 // 회사 PC 스크립트(볼트 sales_entry_push.py)가 날마다 보낸 판매입력을 날짜별로 보여 주고, 그날 엑셀을 내려받는다.
@@ -165,10 +166,12 @@ export function SalesEntryCard() {
       <div className="flex items-start justify-between gap-3 flex-wrap">
         <div>
           <h4 className="font-medium">자동 판매입력</h4>
-          <p className="text-xs text-muted-foreground">
+          <FinePrint id="settings-sales-entry" summary="보관만으로는 매출에 안 들어갑니다. 받은 파일을 위 「판매 실적」에 올리세요">
+          <p>
             회사 PC 가 매일 만든 이카운트 판매입력을 날짜별로 보관합니다. 「엑셀 받기」는 「원본」인 날은 회사 PC 가 만든 파일 그대로, 「요약본」인 날은 판매정리·요약·미매칭·누락 탭만 든 파일을 받습니다.
             여기 보관만으로는 매출에 반영되지 않습니다. 반영하려면 받은 파일을 위 「판매 실적 (이카운트)」에 올립니다.
           </p>
+          </FinePrint>
         </div>
         <button type="button" onClick={() => load(true)} disabled={state.kind === "loading"}
           className="text-xs text-primary hover:underline disabled:opacity-50 shrink-0">
@@ -320,9 +323,11 @@ export function SalesEntryCard() {
               엑셀을 받지 못했습니다. {downloadError}
             </p>
           )}
-          <p className="stamp text-muted-foreground">
+          <FinePrint id="settings-sales-entry-terms" summary="미매칭 = 품목코드를 못 찾은 상품, 누락 = 판매정리에 빠진 주문">
+          <p>
             미매칭 = 품목코드를 못 찾은 상품(엑셀에 #N/A). 「코드 넣기」로 「상품 목록」 코드를 고르면 매칭표에 저장되고 보관된 그 상품 줄도 바로 고쳐집니다. 목록에 없는 새 상품(새 공구 등)은 「코드 넣기」 안 「새 품목 등록」에 코드·제품을 넣으면 「상품 목록」 맨 아래에 한 줄 등록하고 같이 저장합니다(시트를 따로 열 필요 없음). 누락 = 스마트스토어 발주확인 목록에는 있는데 판매정리에 빠진 주문. 원본 = 회사 PC 가 만든 파일 그대로(받는 사람 이름·연락처·주소 포함). 서버에서 암호화해 보관하고 받을 때만 풉니다. 표로 저장하는 판매정리 데이터에는 받는 사람 정보와 적요 칸을 넣지 않습니다.
           </p>
+          </FinePrint>
         </>
       )}
 

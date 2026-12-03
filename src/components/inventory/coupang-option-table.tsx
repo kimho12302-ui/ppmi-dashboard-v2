@@ -12,6 +12,7 @@ import {
 import { OptionRunwayBar, RunwayAxis } from "./runway-bar";
 import { CoupangOptionChart } from "./coupang-option-chart";
 import { ProductName } from "./product-name";
+import { FinePrint } from "@/components/ui/fine-print";
 import { STATUS_TONE, fmtInt, md, type InventoryResponse, type Tone } from "./inventory-ui";
 
 type Ready = Exclude<InventoryResponse, { setupNeeded: true }>;
@@ -126,14 +127,19 @@ export function CoupangOptionTable({ data, tabKey }: { data: Ready; tabKey: stri
               </>}
             </span>
           </p>
-          <p className="text-[11px] text-muted-foreground leading-relaxed">
-            {rg ? `${rg.date} WING 재고현황 기준` : ""}{rg && !rg.fresh ? <span style={{ color: "var(--sig-warn)" }}> (오래됨: 제품별 판정에는 안 씀)</span> : null}.
-            한 줄 = 쿠팡 옵션(세트) 하나. 수량은 세트, 괄호 안은 낱개. 남은 날 = 판매 가능 ÷ (최근 30일 판매 ÷ 30).
-            품절임박 = 쿠팡이 품절임박으로 판정했거나 남은 날 ≤ {RG_OPTION_SOON_DAYS}일. 입고 예정은 남은 날에 안 넣습니다.
-            품절 개수는 최근 30일 판매가 있던 옵션만 셉니다(오래 안 판 등록은 흐리게).
-            판매중지면 쿠팡이 판매 가능을 0 으로 줘서 품절로 세지 않고 「판매중지」로 따로 둡니다. 입고 예정은 아직 진행 중인 입고만, 예정일이 지났으면 「지연」.
-            품절·판매중지·품절임박은 맨 위 「지금 볼 것」. 행을 누르면 하루 판매·재고 그래프가 열립니다.
-          </p>
+          <FinePrint id="inventory-coupang-options"
+            summary={<>
+              {rg ? `${rg.date} WING 기준` : ""}{rg && !rg.fresh ? <span style={{ color: "var(--sig-warn)" }}> (오래됨: 제품별 판정에는 안 씀)</span> : null}
+              {rg ? " · " : ""}한 줄 = 세트 하나, 행을 누르면 그래프
+            </>}>
+            <p>
+              한 줄 = 쿠팡 옵션(세트) 하나. 수량은 세트, 괄호 안은 낱개. 남은 날 = 판매 가능 ÷ (최근 30일 판매 ÷ 30).
+              품절임박 = 쿠팡이 품절임박으로 판정했거나 남은 날 ≤ {RG_OPTION_SOON_DAYS}일. 입고 예정은 남은 날에 안 넣습니다.
+              품절 개수는 최근 30일 판매가 있던 옵션만 셉니다(오래 안 판 등록은 흐리게).
+              판매중지면 쿠팡이 판매 가능을 0 으로 줘서 품절로 세지 않고 「판매중지」로 따로 둡니다. 입고 예정은 아직 진행 중인 입고만, 예정일이 지났으면 「지연」.
+              품절·판매중지·품절임박은 맨 위 「지금 볼 것」. 행을 누르면 하루 판매·재고 그래프가 열립니다.
+            </p>
+          </FinePrint>
         </div>
         {suspended > 0 && (
           <label className="flex items-center gap-1.5 text-xs text-muted-foreground cursor-pointer select-none"

@@ -14,6 +14,7 @@ import { ActiveDot, LINE_DOT, TIP_CARD_SM } from "@/components/charts/chart-styl
 import { DumbbellChart, type DumbbellRow } from "@/components/charts/dumbbell-chart";
 import { MULTIPLE_MIN_COST } from "@/lib/judge-charts";
 import { dumbbellRoas } from "@/lib/chart-math";
+import { FinePrint } from "@/components/ui/fine-print";
 
 interface SubAd { channel: string; label: string; spend: number; }
 interface Group {
@@ -261,10 +262,12 @@ function ChannelInner() {
           {/* 덤벨(2026-11-10): 직전 같은 길이 기간 ○ → 이번 기간 ●. 위 카드의 ▲▼ 증감률을 만든 두 점 그대로다. */}
           {dumbbell && (
             <div data-tour="channel-dumbbell" className="mb-4 pb-3 border-b border-[var(--chart-grid-soft)]">
-              <p className="text-xs text-muted-foreground mb-2">
+              <FinePrint id="channel-dumbbell" className="mb-2" summary="○ 직전 기간 → ● 이번 기간, 누가 좋아지고 나빠졌나">
+              <p>
                 누가 좋아지고 나빠졌나: 직전 같은 길이 기간({dumbbell.prevRange}) ○ → 이번({dumbbell.curRange}) ●. 판매가 들어온 날까지 같은 날 수로 자른 값이라 위 카드 ▲▼ 와 같은 비교입니다.
                 ROAS 는 두 기간 모두 광고비 {MULTIPLE_MIN_COST.toLocaleString("ko-KR")}원 이상인 판매처만 그립니다.
               </p>
+              </FinePrint>
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-x-8 gap-y-4">
                 <div>
                   <p className="text-xs font-medium mb-1">매출</p>
@@ -312,9 +315,11 @@ function ChannelInner() {
               })}
             </div>
           )}
-          <p className="mt-2 text-[11px] text-muted-foreground">
-            앞뒤 주가 기간에 일부만 걸치면 그 주는 일부 날짜만 더한 값입니다. 마지막 판매일{salesLast ? ` ${salesLast.slice(5)}` : ""} 뒤 날짜는 매출·광고비 모두 빼고 계산하고, 그 뒤에 시작한 주는 비웁니다(판매 동기화 대기).
-          </p>
+          <FinePrint id="channel-weekly" className="mt-2" summary="기간 끝에 걸친 주는 일부 날짜만 더한 값">
+            <p>
+              앞뒤 주가 기간에 일부만 걸치면 그 주는 일부 날짜만 더한 값입니다. 마지막 판매일{salesLast ? ` ${salesLast.slice(5)}` : ""} 뒤 날짜는 매출·광고비 모두 빼고 계산하고, 그 뒤에 시작한 주는 비웁니다(판매 동기화 대기).
+            </p>
+          </FinePrint>
         </CardContent>
       </Card>
 
@@ -363,9 +368,11 @@ function ChannelInner() {
               </table>
             </div>
           )}
-          <p className="text-[11px] text-muted-foreground/70" data-tour="channel-rule-note">
+          <FinePrint id="channel-rule" tour="channel-rule-note" summary="ROAS = 판매처 매출 ÷ 그 판매처로 데려온 광고비(공구 빼고)">
+          <p>
             스마트스토어=스마트스토어 매출÷(네이버검색+쇼핑+GFA+밸런스랩메타) · 자사몰=카페24÷(메타·구글, 밸런스랩 제외) · 쿠팡=쿠팡÷쿠팡광고. 밸런스랩은 스마트스토어 전용이라 메타도 여기 포함. 매출은 공구 제외 자체매출. 주별=월요일 기준. 「~M/D」가 붙은 칸의 ROAS 는 판매 집계일까지의 매출 ÷ 같은 날까지의 광고비(광고비 금액은 칸 전체).
           </p>
+          </FinePrint>
         </CardContent>
       </Card>
     </PageShell>

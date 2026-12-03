@@ -16,6 +16,7 @@ import { kstDate } from "@/lib/date";
 import { formatNumber } from "@/lib/utils";
 import { buildControlChart } from "@/lib/judge-charts";
 import { FunnelBars } from "@/components/charts/funnel-bars";
+import { FinePrint } from "@/components/ui/fine-print";
 
 interface SourceDay { date: string; sessions: number | null; orders: number; cartAdds?: number }
 /** salesLastDate = 이 원천의 판매 원장 마지막 날(원천의 판매 브랜드 범위). 없으면(옛 응답) 응답 최상위 값 */
@@ -163,11 +164,13 @@ export function SourceFunnelSteps({ brand, from, to }: { brand: string; from: st
             </div>
           ))}
         </div>
-        <p className="mt-3 text-[11px] text-muted-foreground">
+        <FinePrint id="funnel-steps" className="mt-3" summary={`구매 = 판매 원장 주문 수, 판매 동기화 ${salesLastDate ? `${md(salesLastDate)}까지` : "전"}`}>
+        <p>
           장바구니 칸이 없는 원천은 장바구니가 그 원천의 유입과 같은 행에서 수집되지 않아 뺐습니다. 합계는 유입·판매가 둘 다 들어온 날만 더합니다.
           구매 = 판매 원장 주문 수(같은 판매처). 판매 동기화가 {salesLastDate ? `${md(salesLastDate)}까지` : "아직"} 들어와 그 뒤 날짜와 오늘, 유입이 수집되지 않은 날, 수집 오류 의심일(관리도 기준)은 빼고 더합니다.
           유입 대비 구매 비율은 아래 관리도의 평균선과 같은 값입니다.
         </p>
+        </FinePrint>
       </CardContent>
     </Card>
   );

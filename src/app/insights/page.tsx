@@ -8,6 +8,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { useFilterParams, useFetch } from "@/hooks/use-dashboard-data";
 import { cn } from "@/lib/utils";
 import { PacingSection } from "@/components/pacing-section";
+import { FinePrint } from "@/components/ui/fine-print";
 
 type InsightType = "critical" | "warning" | "opportunity" | "info";
 
@@ -151,10 +152,12 @@ function InsightsInner() {
 
       <Card data-tour="insights-rules">
         <CardContent className="p-4">
-          <p className="text-xs text-muted-foreground">
+          <FinePrint id="insights-rules" summary="규칙으로 자동 감지한 경고입니다. 예산 처방은 내지 않습니다">
+          <p>
             규칙 기반 자동 감지: 전체 ROAS(기준 3.0x), 매체별 플랫폼 ROAS(1.0x·2.0x 미만), 전환 추적 미연동, 전환율·장바구니 이탈률, 브랜드·채널·제품 매출 비중, 이전 같은 기간 대비 15% 넘는 매출 감소의 브랜드·채널·제품별 분해.
             카드는 수치·원천·기준만 보여 줍니다. 예산을 늘릴지 줄일지 같은 처방은 내지 않습니다(의도적으로 조정한 예산과 충돌하기 때문).
           </p>
+          </FinePrint>
         </CardContent>
       </Card>
     </PageShell>

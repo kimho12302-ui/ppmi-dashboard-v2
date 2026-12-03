@@ -16,6 +16,7 @@ import { DeferredResponsiveContainer } from "@/components/deferred-chart";
 import { NAVER_ROAS_UNTRUSTED_ACCOUNTS } from "@/lib/conversion-tracking";
 import { LineChart, Line, YAxis, XAxis, ReferenceLine, Tooltip } from "recharts";
 import { ActiveDot, TIP_CARD_SM } from "@/components/charts/chart-style";
+import { FinePrint } from "@/components/ui/fine-print";
 
 const ACCENT = "var(--sig-danger)";
 const NEUTRAL = "var(--muted-foreground)";
@@ -139,7 +140,7 @@ export function NaverCampaignMultiples({ brand, to }: { brand: string; to: strin
             );
           })}
         </div>
-        <div data-tour="ads-naver-rule" className="mt-3 space-y-0.5 text-[11px] text-muted-foreground">
+        <FinePrint id="ads-naver-rule" tour="ads-naver-rule" className="mt-3" summary="강조 = 최근 주 평균이 크게 떨어진 캠페인, 점선 = 평균">
           <p>
             강조 규칙: 최근 {MULTIPLE_RECENT_WEEKS}주 평균이 {MULTIPLE_WEEKS}주 평균보다 {MULTIPLE_DROP_PCT}% 이상 낮고, 마지막 주가 그 앞주보다 낮은 캠페인
             {metric === "roas" ? " (ROAS 는 비용 가중 평균)" : " (주 평균 비용)"}. 점선 = {MULTIPLE_WEEKS}주 평균.
@@ -152,7 +153,7 @@ export function NaverCampaignMultiples({ brand, to }: { brand: string; to: strin
           {metric === "roas" && (
             <p>ROAS 는 네이버가 신고한 전환매출 기준입니다. 비용이 0 인 주는 빈칸. 최근 2주 전환은 재수집(14일)으로 나중에 늘 수 있습니다.</p>
           )}
-        </div>
+        </FinePrint>
       </CardContent>
     </Card>
   );

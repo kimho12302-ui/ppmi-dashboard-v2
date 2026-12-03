@@ -26,6 +26,7 @@ import {
   xAxisProps, yAxisProps, gridProps, legendProps, tooltipProps, barProps, BAR_RADIUS, NO_RADIUS, TIP_CARD,
   useSeriesToggle, legendToggleProps, TooltipTotalRow,
 } from "@/components/charts/chart-style";
+import { FinePrint } from "@/components/ui/fine-print";
 
 // ★ 색은 설정 「채널 관리」·「브랜드 관리」에 보이는 정본 색(useConfig, types.ts)을 쓴다(2026-11-10 김호 지시).
 //   처음엔 판단 그래프 문법대로 무채색 + 강조 하나로 그렸는데, 카페24·스마트스토어·기타가 다 회색이라
@@ -244,7 +245,8 @@ export function ChannelMixChart({ sales, channels, from, to, salesThrough }: { s
           </DeferredResponsiveContainer>
         )}
 
-        <div data-tour="sales-mix-rule" className="mt-2 space-y-0.5 text-[11px] text-muted-foreground">
+        <FinePrint id="sales-mix-rule" tour="sales-mix-rule" className="mt-2"
+          summary={shownView === "calendar" ? "진할수록 많이 판 날, 빗금은 판매 동기화 대기" : "막대 위 숫자 = 매출 합계, 흐린 막대 = 진행 중"}>
           {shownView === "calendar" ? (<>
           <p>
             기간 안 날짜는 매출이 0 인 날도 칸을 둡니다(가장 옅은 칸). 진하기는 동기화된 날 가운데 가장 큰 날을 5단계로 나눈 것입니다.
@@ -263,7 +265,7 @@ export function ChannelMixChart({ sales, channels, from, to, salesThrough }: { s
             별도 공구 판매처 행은 빠져 있어 위 매출 KPI 와 같은 범위입니다.
           </p>
           </>)}
-        </div>
+        </FinePrint>
       </CardContent>
     </Card>
   );

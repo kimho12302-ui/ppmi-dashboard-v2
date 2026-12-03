@@ -20,6 +20,7 @@ import { SearchDemandSection } from "@/components/search-demand";
 import { KeywordSourceStatus, useSourceStatus, stalledChipNote, type LegacyRow } from "@/components/keyword-source-status";
 import { kstDate } from "@/lib/date";
 import type { SourceLatest, SpendLatest } from "@/lib/sa-balancelab";
+import { FinePrint } from "@/components/ui/fine-print";
 
 const PLATFORM_LABELS: Record<string, string> = {
   naver_search: "네이버 검색",
@@ -462,19 +463,23 @@ function KeywordsInner() {
               </div>
               {quadView === "pareto" ? (
                 <>
-                  <p className="text-xs text-muted-foreground mb-1">
-                    가로 = 광고비 순위(1위부터), 막대 = 그 키워드 광고비, 빨간 선 = 1위부터 더한 누적 비중(오른쪽 축). 점선 = {PARETO_LINE}%.
-                    광고비가 있는 매체·키워드 쌍 {pareto.rows.length.toLocaleString("ko-KR")}개 중 위 30개만 막대로 그립니다(누적은 전체 기준).
-                  </p>
+                  <FinePrint id="keywords-pareto-axis" className="mb-1" summary="막대 = 키워드 광고비, 빨간 선 = 누적 비중">
+                    <p>
+                      가로 = 광고비 순위(1위부터), 막대 = 그 키워드 광고비, 빨간 선 = 1위부터 더한 누적 비중(오른쪽 축). 점선 = {PARETO_LINE}%.
+                      광고비가 있는 매체·키워드 쌍 {pareto.rows.length.toLocaleString("ko-KR")}개 중 위 30개만 막대로 그립니다(누적은 전체 기준).
+                    </p>
+                  </FinePrint>
                   <p data-tour="keywords-pareto-verdict" className="text-sm mb-2">
                     {pareto.rows.length === 0 ? <span className="text-muted-foreground">이 기간 광고비가 쓰인 키워드가 없습니다.</span>
                       : <>광고비의 <b>{PARETO_LINE}%</b>가 상위 <b>{pareto.reachCount}개</b> 키워드(광고비가 있는 키워드 {pareto.rows.length}개의 {((pareto.reachCount / pareto.rows.length) * 100).toFixed(0)}%)에 몰려 있습니다.</>}
                   </p>
                   {pareto.rows.length > 0 && <ParetoChart rows={pareto.rows} format={(v) => formatCurrency(Math.round(v))} valueName="광고비" />}
-                  <p className="text-xs text-muted-foreground mt-2">
-                    광고비 기준입니다. 매출 기준은 그리지 않습니다: 메타는 구매 귀속이 막혀 있고, 네이버 SA 전환값은 매체가 신고한 값이라 키워드끼리 실제 매출을 나눠 가진 값이 아닙니다(전환값은 위 표 ROAS 열에서 참고만).
-                    위 필터에서 매체를 고르면 그 매체만 셉니다.
-                  </p>
+                  <FinePrint id="keywords-pareto-basis" className="mt-2" summary="광고비 기준입니다(매출 기준은 안 그림)">
+                    <p>
+                      광고비 기준입니다. 매출 기준은 그리지 않습니다: 메타는 구매 귀속이 막혀 있고, 네이버 SA 전환값은 매체가 신고한 값이라 키워드끼리 실제 매출을 나눠 가진 값이 아닙니다(전환값은 위 표 ROAS 열에서 참고만).
+                      위 필터에서 매체를 고르면 그 매체만 셉니다.
+                    </p>
+                  </FinePrint>
                 </>
               ) : (<>
               <p className="text-xs text-muted-foreground mb-3">

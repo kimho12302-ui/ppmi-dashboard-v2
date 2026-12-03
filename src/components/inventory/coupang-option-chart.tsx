@@ -10,6 +10,7 @@ import type { RgOptionChart, RgSeriesPoint } from "@/lib/coupang-rg-history";
 import { gridProps, lineDot, tooltipProps, xAxisProps, yAxisProps, activeDotProps, barProps, TIP_CARD, BAR_RADIUS } from "@/components/charts/chart-style";
 import { fmtInt, md } from "./inventory-ui";
 import { ARRIVAL_COLOR, ArrivalMark, EST_OPACITY, FLAG_COLOR, LineSwatch, SOLD_COLOR, STOCK_COLOR, Swatch, niceTicks } from "./stock-chart-parts";
+import { FinePrint } from "@/components/ui/fine-print";
 
 type Unit = "option" | "product";
 interface ChartResponse extends Partial<RgOptionChart> { error?: string; setupNeeded?: boolean }
@@ -126,7 +127,8 @@ function Tip({ active, payload, unit, through }: TipProps) {
 function Notes({ data, unit, packQty }: { data: ChartResponse; unit: Unit; packQty: number | null }) {
   const unmatched = (data.unmatched ?? []).filter((x) => x.qty > 0);
   return (
-    <p className="text-[11px] text-muted-foreground leading-relaxed">
+    <FinePrint id="inventory-coupang-option-chart" summary="선 = 하루 판매, 막대 = 아침 재고(옅으면 추정), ▲ = 입고">
+    <p>
       판매는 판매 원장(쿠팡 채널) 하루 수량이라 판매자배송도 섞이고, 최근 며칠은 늦게 차서 {md(data.sales_through)} 뒤는 비워 둡니다.
       {unit === "product"
         ? ` 봉 = 옵션 수 × 묶음 수, 같은 품목 옵션 ${data.product?.options ?? 0}개를 더한 값입니다.`
@@ -136,5 +138,6 @@ function Notes({ data, unit, packQty }: { data: ChartResponse; unit: Unit; packQ
       {data.ambiguous ? " 같은 묶음의 판매 중 옵션이 둘 이상이라 판매를 30일 판매가 큰 이 옵션에 몰았습니다." : ""}
       {unmatched.length ? ` 옵션에 못 붙인 판매 상품 ${unmatched.length}개(${unmatched.map((x) => `${x.product} ${fmtInt(x.qty)}`).join(", ")}).` : ""}
     </p>
+    </FinePrint>
   );
 }

@@ -73,7 +73,7 @@ export function DmSettingsPanel({ settings, onSaved }: { settings: Setting[]; on
           <label className="text-xs space-y-1 block">
             <span className="font-medium">참고 메시지</span>
             <textarea className="w-full h-40 rounded border bg-background px-2 py-1.5 text-sm" value={vals["참고 메시지"] || ""} onChange={(e) => set("참고 메시지", e.target.value)} />
-            <span className="text-muted-foreground block">말투·구성만 참고합니다. 원장에 없는 사실(오차 0%, 20년, 소개처, 특정인 체험담 등)은 초안에 넣지 않습니다. 쓰고 싶으면 &lsquo;추가로 써도 되는 사실&rsquo;에 적어 주세요.</span>
+            <span className="text-muted-foreground block" title="원장에 없는 사실 예: 오차 0%, 20년, 소개처, 특정인 체험담">말투·구성만 참고합니다. 원장에 없는 사실은 초안에 안 넣습니다(쓰려면 &lsquo;추가로 써도 되는 사실&rsquo;에).</span>
           </label>
           <div className="flex items-center gap-3">
             <button className={cn(btn, "text-white")} style={{ background: "var(--primary)" }} disabled={busy} onClick={save}>{busy ? "저장 중…" : "조건 저장"}</button>

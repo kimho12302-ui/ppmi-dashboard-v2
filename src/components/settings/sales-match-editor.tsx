@@ -11,6 +11,7 @@ import { DANGER, OK, WARN, WarehouseField } from "@/components/settings/sales-ma
 import { cleanCode } from "@/lib/sales-product-register";
 import { EMPTY_DRAFT, ProductRegisterForm, type RegisterDraft } from "@/components/settings/sales-product-register-form";
 import { kstMonthDayTime } from "@/lib/date";
+import { FinePrint } from "@/components/ui/fine-print";
 
 // 「자동 판매입력」 카드 안의 판매입력 매칭표 편집 (2026-11-26).
 //   미매칭 상품 줄마다 「코드 넣기」 → 통계 시트 「상품 목록」 코드 중에서 고르기 → 저장하면 보관된 #N/A 줄도 바로 고친다.
@@ -236,7 +237,7 @@ function CodePicker({ matchKey, current, matches, items, onSaved, onCancel }: {
             <p className="text-[11px] text-muted-foreground">
               맞는 코드가 목록에 없으면{" "}
               <button type="button" onClick={() => { setRegistering(true); setPicked(null); setNotice(null); }} className="text-primary font-medium hover:underline">새 품목 등록</button>
-              {" "}으로 코드·제품을 넣어 「상품 목록」에 등록하면서 바로 저장합니다. 「상품 목록」에 없는 코드는 매출 업로드에서 「미등록 품목코드」로 막힙니다.
+              {" "}으로 「상품 목록」에 등록하며 바로 저장합니다(목록에 없는 코드는 매출 업로드에서 막힘).
             </p>
           )}
           {registering && (
@@ -432,9 +433,11 @@ export function MatchTablePanel({ match, onChanged }: { match: MatchState; onCha
               </button>
             )}
             <ItemWarehousePanel items={match.items} seeded={match.seeded} onChanged={() => onChanged(null)} />
-            <p className="stamp text-muted-foreground">
+            <FinePrint id="settings-sales-match" summary="상품명+옵션이 글자 그대로 같아야 맞습니다(대소문자 무시)">
+            <p>
               대소문자는 안 가리고 상품명+옵션이 글자 그대로 같아야 맞습니다. 회사 PC 는 매일 이 표를 받아 계산합니다. 엑셀에서 옮긴 줄은 코드만 바꿀 수 있고(옛 코드는 메모에 남음), 지우기는 대시보드에서 넣은 줄만 됩니다.
             </p>
+            </FinePrint>
           </>
         )}
       </div>

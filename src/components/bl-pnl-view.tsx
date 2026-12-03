@@ -13,6 +13,7 @@ import {
   computeGonggu, computeSelf, sumRows, adSum, manualSum, productConfig,
   type PnlProductKey, type PnlResponse, type PnlMonthInput, type PnlRow, type ManualCost,
 } from "@/lib/bl-pnl";
+import { FinePrint } from "@/components/ui/fine-print";
 
 // 밸런스랩 제품별 손익 (2026-10-28). 월별 요약 안의 보기: /monthly?view=pnl&product=nutrition
 // 옛 주소 /brand/balancelab/pnl 은 next.config.mjs 에서 이리로 보낸다.
@@ -220,6 +221,8 @@ function RulesCard() {
     <Card data-tour="pnl-rules">
       <CardContent className="p-4 space-y-3 text-sm">
         <h3 className="font-semibold">계산 규칙과 설정값</h3>
+        {/* 2026-12-03 「설명이 너무 많다」: 표와 규칙 목록은 「자세히」 안(내용 그대로) */}
+        <FinePrint id="pnl-rules" summary="공헌 이익 = 매출 − 재료비 − 마케팅비 − 배송비. 단가·규칙은 자세히">
         <table className="text-xs border-collapse">
           <thead><tr className="text-muted-foreground">
             <th className="text-left pr-4 pb-1">제품</th><th className="text-right pr-4 pb-1">재료비 단가</th>
@@ -245,6 +248,7 @@ function RulesCard() {
           <li>&quot;큐모발검사 뉴트리션 + 맞춤 영양제&quot; 묶음은 뉴트리션으로 센다. 영양제는 단품(맞춤영양제·메디넥스)만.</li>
           <li>단가를 바꾸려면 src/lib/bl-pnl.ts 의 PNL_PRODUCTS 한 곳만 고친다.</li>
         </ul>
+        </FinePrint>
       </CardContent>
     </Card>
   );

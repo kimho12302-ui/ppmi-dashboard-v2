@@ -25,12 +25,18 @@ export const BAR_COLOR: Record<InvStatus, string> = {
   ok: "rgb(100 116 139 / 0.55)", over: "rgb(100 116 139 / 0.30)", nomove: "transparent", unknown: "transparent", excluded: "rgb(100 116 139 / 0.25)",
 };
 
-export const GROUPS: { key: InvGroup; no: string; title: string; hint: string; open: boolean }[] = [
-  { key: "act", no: "①", title: "지금 손댈 것", hint: "입고 지연 맨 위 → 판매 규모 A → B → C 순, 같은 등급은 남은 날 짧은 순(품절 = 0일). 입고 대기는 맨 아래", open: true },
-  { key: "ok", no: "②", title: "정상", hint: "곧 발주 기준보다 길고 과재고 기준 이하(재고가 한 번 발주량 이하인 것 포함). 남은 날 짧은 순", open: false },
-  { key: "over", no: "③", title: "과재고", hint: "남은 날이 과재고 기준보다 김 = 돈이 묶인 것. 재고 가치 큰 순. C·판매 없음 과재고가 먼저 손볼 대상(A 는 잘 팔리니 덜 문제)", open: true },
-  { key: "nomove", no: "④", title: "출고 0 · 판단 불가", hint: "재고 있던 날 동안 위킵 출고가 없거나(출고 0), 최근 120일 중 재고 있던 날이 10일 미만이라(판단 불가) 남은 날을 계산할 수 없음. 재고 가치 큰 순", open: true },
-  { key: "excluded", no: "⑤", title: "판정 제외", hint: "부자재·판촉물, 판매 중지·단종 메모. 숫자만 보이고 판정은 안 함", open: false },
+// hint = 묶음 제목 옆 한 줄(짧게, 2026-12-03 「설명이 너무 많다」), hintFull = 마우스 올림에 보이는 예전 설명 전문
+export const GROUPS: { key: InvGroup; no: string; title: string; hint: string; hintFull: string; open: boolean }[] = [
+  { key: "act", no: "①", title: "지금 손댈 것", hint: "잘 팔리는 것(A)부터, 남은 날 짧은 순",
+    hintFull: "입고 지연 맨 위 → 판매 규모 A → B → C 순, 같은 등급은 남은 날 짧은 순(품절 = 0일). 입고 대기는 맨 아래", open: true },
+  { key: "ok", no: "②", title: "정상", hint: "남은 날 짧은 순",
+    hintFull: "곧 발주 기준보다 길고 과재고 기준 이하(재고가 한 번 발주량 이하인 것 포함). 남은 날 짧은 순", open: false },
+  { key: "over", no: "③", title: "과재고", hint: "돈이 묶인 것, 재고 가치 큰 순",
+    hintFull: "남은 날이 과재고 기준보다 김 = 돈이 묶인 것. 재고 가치 큰 순. C·판매 없음 과재고가 먼저 손볼 대상(A 는 잘 팔리니 덜 문제). 재고가 한 번 발주량 이하이면 과재고 아님", open: true },
+  { key: "nomove", no: "④", title: "출고 0 · 판단 불가", hint: "안 나가거나 기록이 짧아 남은 날 계산 불가",
+    hintFull: "재고 있던 날 동안 위킵 출고가 없거나(출고 0), 최근 120일 중 재고 있던 날이 10일 미만이라(판단 불가) 남은 날을 계산할 수 없음. 재고 가치 큰 순", open: true },
+  { key: "excluded", no: "⑤", title: "판정 제외", hint: "부자재·판촉물·판매 중지",
+    hintFull: "부자재·판촉물, 판매 중지·단종 메모. 숫자만 보이고 판정은 안 함", open: false },
 ];
 
 /** 판매 규모 배지 색. 등급이 높을수록 진하게(상태 색과 섞이지 않게 남색 한 가지 농도, 밝은·어두운 테마 둘 다 읽히는 indigo-500/600) */

@@ -471,7 +471,7 @@ function AxisBoard({ axis: a, reportedAt, snap }: { axis: Axis; reportedAt?: str
         </>}
       />
 
-      <Footnote>
+      <Footnote id="content-research" summary="매일 06시 자료를 모아 Claude 가 채택 · 보류 · 제외를 정합니다">
         매일 06시에 논문과 건강 매체를 모으고, 규칙으로 1차 후보를 줄 세운 뒤 Claude 가 원문을 읽고 채택 · 보류 · 제외를 정합니다.
         채택한 것이 블로그와 쓰레드의 재료가 됩니다. 대시보드는 따로 판정하지 않습니다.
         「지금 쓰기」 를 누르면 다음 평일 09:02 회차가 그 자료로 쓰레드 후보를 씁니다. 여기서 바로 쓰지는 않습니다.

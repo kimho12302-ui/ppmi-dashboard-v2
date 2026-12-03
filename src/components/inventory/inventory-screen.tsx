@@ -22,6 +22,7 @@ import {
 } from "./inventory-ui";
 import { ExpiryCell, ExpiryInline, expiryMobileText } from "./expiry-cell";
 import { ProductName } from "./product-name";
+import { FinePrint } from "@/components/ui/fine-print";
 
 /** 데스크톱 표 칸 너비 (머리줄과 행이 같은 값을 쓴다) */
 // 유통기한(2026-12-02, expiry-cell.tsx)은 2xl(1536px~)에서만 맨 끝 칸. 그보다 좁으면 상품명 아래 한 줄(칸을 늘 두면 1366~1440 에서 상품명 칸이 거의 0)
@@ -114,7 +115,7 @@ export function InventoryScreen() {
               sub={`남은 날 ≤ 주의 일수${cards.card.late ? ` · 입고 지연 ${cards.card.late} 포함` : ""}`} held={ready.scale ? cards.card.held_order : undefined} />
             <CountCard status="soon" n={cards.card.soon} {...cardProps("soon")} sub={`≤ 30일 · 입고 대기 ${cards.card.incoming}`} />
             <CountCard status="restock" n={cards.card.restock} {...cardProps("restock")} sub="쿠팡만 부족, 위킵엔 있음 · 발주 아님" />
-            <CountCard status="over" n={cards.card.over} {...cardProps("over")} sub="남은 날 > 60일 · 한 번 발주량 이하 빼고" />
+            <CountCard status="over" n={cards.card.over} {...cardProps("over")} sub="남은 날 > 60일, 1회 발주량보다 많음" />
             <ValueCard cards={cards} />
           </section>
 
@@ -128,21 +129,28 @@ export function InventoryScreen() {
               ))}
             </div>
             <ViewToggle view={view} onChange={setView} data={ready} />
-            {/* 2026-12-02 하루 출고 기간(7·14·28일) 버튼은 뺐다: 하루 출고는 발주서와 같은 기준 하나(재고 있던 날 평균) */}
-            <div data-tour="inventory-window" className="text-xs text-muted-foreground"
-              title={`최근 ${RATE_DAYS}일 중 재고 있던 날의 위킵 출고 평균. 그런 날이 ${MIN_STOCK_DAYS}일 미만이면 ${RATE_DAYS_WIDE}일로 넓히고, 그래도 모자라면 판단 불가`}>
-              하루 출고 = 재고 있던 날 평균(발주서와 같은 기준)
-            </div>
           </div>
-          <p data-tour="inventory-rule" className="text-[11px] sm:text-xs text-muted-foreground leading-relaxed">
-            하루 출고 = 최근 {RATE_DAYS}일(~ {md(ready.daily_through)}) 중 팔 수 있는 위킵 재고가 있던 날(그날 시작 재고 − 못 파는 양 &gt; 0 이거나 출고가 있던 날)의 출고 평균,
-            그런 날이 {MIN_STOCK_DAYS}일 미만이면 {RATE_DAYS_WIDE}일로 넓히고 그래도 모자라면 「판단 불가」(파미나·고네이티브 발주서와 같은 기준, 못 파는 양 = 사입은 (총재고 − 가용)과 (하자 + 유보) 중 큰 쪽, 너티는 하자 + 유보) · 남은 날 = (위킵 가용 + 이동 + 내부) ÷ 하루 출고.
-            너티는 쿠팡 재고 ÷ 쿠팡 하루 판매도 따로 계산해 짧은 쪽으로 판정
-            <CoupangRule data={ready} />.
-            발주 필요 ≤ 주의 일수(사입 15 · 너티 20) · 곧 발주 ≤ 30 · 과재고 &gt; 60일. 발주를 넣으면 입고 대기.
+          {/* 2026-12-03 김호 「이런 설명은 너무 읽기 싫은데」: 늘 보이는 건 한 줄, 계산식은 「자세히」 안(예전 문단 그대로).
+              하루 출고 한 줄(inventory-window)은 요약 줄 앞부분으로 합쳤다(같은 말 두 번 안 하게) */}
+          <FinePrint id="inventory-rule" tour="inventory-rule"
+            summary={<>
+              <span data-tour="inventory-window"
+                title={`최근 ${RATE_DAYS}일 중 재고 있던 날의 위킵 출고 평균. 그런 날이 ${MIN_STOCK_DAYS}일 미만이면 ${RATE_DAYS_WIDE}일로 넓히고, 그래도 모자라면 판단 불가`}>
+                하루 출고는 재고 있던 날 평균(발주서와 같은 기준)
+              </span>
+              {ready.scale ? " · 판매 규모 A·B·C = 최근 90일 매출 순" : ""}
+            </>}
+            after={<Link href="/settings?tab=inventory" data-tour="inventory-settings-link" className="underline underline-offset-2 text-foreground">쿠팡 재고·발주·기준 일수 입력 →</Link>}>
+            <p>
+              하루 출고 = 최근 {RATE_DAYS}일(~ {md(ready.daily_through)}) 중 팔 수 있는 위킵 재고가 있던 날(그날 시작 재고 − 못 파는 양 &gt; 0 이거나 출고가 있던 날)의 출고 평균,
+              그런 날이 {MIN_STOCK_DAYS}일 미만이면 {RATE_DAYS_WIDE}일로 넓히고 그래도 모자라면 「판단 불가」(파미나·고네이티브 발주서와 같은 기준, 못 파는 양 = 사입은 (총재고 − 가용)과 (하자 + 유보) 중 큰 쪽, 너티는 하자 + 유보) · 남은 날 = (위킵 가용 + 이동 + 내부) ÷ 하루 출고.
+              너티는 쿠팡 재고 ÷ 쿠팡 하루 판매도 따로 계산해 짧은 쪽으로 판정
+              <CoupangRule data={ready} />.
+              발주 필요 ≤ 주의 일수(사입 15 · 너티 20) · 곧 발주 ≤ 30 · 과재고 &gt; 60일(재고가 한 번 발주량 이하이면 과재고 아님). 발주를 넣으면 입고 대기.
+            </p>
             <ScaleRule data={ready} />
-            <Link href="/settings?tab=inventory" data-tour="inventory-settings-link" className="ml-1 underline underline-offset-2 text-foreground">쿠팡 재고·발주·기준 일수 입력 →</Link>
-          </p>
+          </FinePrint>
+          <ScaleWarning data={ready} />
 
           {view === "options" && <CoupangOptionTable data={ready} tabKey={activeTab} />}
 
@@ -170,7 +178,7 @@ export function InventoryScreen() {
                     <span className="text-sm font-semibold">{g.no} {g.title}</span>
                     <span className="num text-sm text-muted-foreground">{list.length}</span>
                     {hold.length > 0 && <span className="num text-xs text-muted-foreground">+ 보류 {hold.length}</span>}
-                    <span className="hidden sm:inline text-xs text-muted-foreground truncate">{g.hint}</span>
+                    <span className="hidden sm:inline text-xs text-muted-foreground truncate" title={g.hintFull}>{g.hint}</span>
                     <span className="ml-auto text-xs text-muted-foreground">{cardFilter && empty ? "해당 없음" : isOpen ? "접기" : "펼치기"}</span>
                   </button>
                   {isOpen && (list.length > 0 || hold.length > 0) && (
@@ -189,7 +197,10 @@ export function InventoryScreen() {
                           <button type="button" onClick={() => setShowHold((v) => !v)} aria-expanded={showHold}
                             className="w-full px-4 py-2 text-left text-xs hover:bg-muted/40">
                             <span className="font-medium text-foreground">안 팔려서 보류 중일 수 있음 {hold.length}개</span>
-                            <span className="text-muted-foreground"> · {showHold ? "접기" : "펼치기"} · 사입 품절·발주 필요 중 90일 판매 규모가 C·판매 없음·미상이고 최근 {HOLD_QUIET_DAYS}일 위킵 출고도 0. 일부러 발주를 끊었을 수 있어 위에서 뺐습니다(판정은 그대로)</span>
+                            <span className="text-muted-foreground"
+                              title={`사입 품절·발주 필요 중 90일 판매 규모가 C·판매 없음·미상이고 최근 ${HOLD_QUIET_DAYS}일 위킵 출고도 0. 일부러 발주를 끊었을 수 있어 위에서 뺐습니다(판정은 그대로)`}>
+                              {" "}· {showHold ? "접기" : "펼치기"} · 판매 규모 C 이하이고 최근 {HOLD_QUIET_DAYS}일 출고 0
+                            </span>
                           </button>
                           {(showHold || cardFilter) && hold.map((r) => (
                             <Fragment key={r.sku_no}>
@@ -324,15 +335,19 @@ function CardFilterBar({ k, n, late, cards, tabLabel, onClear }: {
   );
 }
 
-/** 계산 규칙 한 줄 끝의 판매 규모 설명 */
+/** 판매 규모 등급을 못 낸 경고. 숨기지 않는다(「자세히」 밖) */
+function ScaleWarning({ data }: { data: Exclude<InventoryResponse, { setupNeeded: true }> }) {
+  if (data.scale) return null;
+  return <p className="text-xs" style={{ color: "var(--sig-warn)" }}>판매 규모 등급을 계산하지 못해 등급 없이 보입니다(보류 묶음 없음){data.scale_error ? `: ${data.scale_error}` : ""}.</p>;
+}
+
+/** 「자세히」 안 판매 규모 설명 */
 function ScaleRule({ data }: { data: Exclude<InventoryResponse, { setupNeeded: true }> }) {
-  if (!data.scale) {
-    return <span className="block mt-0.5" style={{ color: "var(--sig-warn)" }}>판매 규모 등급을 계산하지 못해 등급 없이 보입니다(보류 묶음 없음){data.scale_error ? `: ${data.scale_error}` : ""}.</span>;
-  }
+  if (!data.scale) return null;
   const s = data.scale;
   const pct = (x: number) => `${Math.round(x * 100)}%`;
   return (
-    <span className="block mt-0.5">
+    <p>
       판매 규모 = {md(s.window.from)} ~ {md(s.window.to)}({s.window.days}일, 판매 동기화 지연 5일 앞) 판매 매출을 기본 품목으로 풀어 SKU 에 붙인 값(공구 채널 제외
       {s.gonggu_excluded.rows ? ` ${fmtInt(s.gonggu_excluded.rows)}행` : " 0행"}). 매출이 안 붙는 SKU 는 같은 기간 위킵 출고 × 원가(「출고 기준」).
       {" "}{SCALE_POOL_LABEL.saip}·{SCALE_POOL_LABEL.nutty} 각각 큰 순 누적 {pct(ABC_A_SHARE)}까지 A · {pct(ABC_B_SHARE)}까지 B · 나머지 C.
@@ -342,7 +357,7 @@ function ScaleRule({ data }: { data: Exclude<InventoryResponse, { setupNeeded: t
           {" "}위킵 SKU 가 없는 판매 {s.unattached.components}개 품목 {fmtManWon(s.unattached.revenue)}(닥터레이 영양제 등)은 등급 계산 밖.
         </span>
       )}
-    </span>
+    </p>
   );
 }
 

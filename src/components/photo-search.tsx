@@ -418,7 +418,7 @@ export function PhotoSearch() {
         )}
       </div>
 
-      <Footnote>
+      <Footnote id="content-photos" summary="Pexels 사진입니다. 내려받으면 출처 문구가 같이 복사됩니다">
         사진과 문구는 <a href={PEXELS_HOME} target="_blank" rel="noreferrer" className="underline">Pexels</a> 것입니다.
         내려받으면 <code>Photo by 이름 on Pexels: 주소</code> 가 클립보드에 같이 담깁니다. 캡션 출처 칸에 붙여 주세요.
         파일명은 캐러셀 스크립트와 같은 <code>pexels-아이디.jpg</code> 입니다.

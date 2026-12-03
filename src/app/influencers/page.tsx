@@ -6,6 +6,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { SectionHeading } from "@/components/ui/section";
 import { formatNumber, cn } from "@/lib/utils";
 import { DmEditor, DmSettingsPanel, type Setting } from "@/components/influencer-dm";
+import { FinePrint } from "@/components/ui/fine-print";
 
 // 공구 셀러 발굴 (2026-10-14). 밸런스랩 공구 재개, 주력 큐모발검사. 병목은 '같이 할 셀러 찾기'.
 // 해시태그를 큐에 넣으면 PC 의 aside 수집기가 해시태그 → 올린 사람 → 프로필을 읽어 점수를 매겨
@@ -102,7 +103,9 @@ export default function InfluencersPage() {
           {col["오늘 열람"] && <span><span className="text-muted-foreground">오늘 열람</span> {col["오늘 열람"]}</span>}
           {col["오늘 새 후보"] && <span><span className="text-muted-foreground">오늘 새 후보</span> {col["오늘 새 후보"]}</span>}
           {col["DM 워커 마지막 실행"] && <span><span className="text-muted-foreground">DM 워커</span> {col["DM 워커 마지막 실행"]} · 오늘 발송 {col["오늘 발송"]} · {col["DM 발송 계정"]}</span>}
-          <span className="text-xs text-muted-foreground">수집은 평일 10시·15시(하루 새 후보 30명까지), 초안·발송·회신은 평일 9~18시 매시 PC 에서 돕니다. PC 가 꺼져 있으면 &lsquo;대기&rsquo;·&lsquo;승인&rsquo;으로 남습니다.</span>
+          <FinePrint id="influencers-schedule" summary="평일 회사 PC 가 켜져 있을 때 돕니다">
+            <p>수집은 평일 10시·15시(하루 새 후보 30명까지), 초안·발송·회신은 평일 9~18시 매시 PC 에서 돕니다. PC 가 꺼져 있으면 &lsquo;대기&rsquo;·&lsquo;승인&rsquo;으로 남습니다.</p>
+          </FinePrint>
           {board?.sheetUrl && <a className="ml-auto underline text-xs" href={board.sheetUrl} target="_blank" rel="noreferrer">시트 열기</a>}
         </CardContent>
       </Card>

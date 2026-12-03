@@ -18,6 +18,7 @@ import {
 import { WaterfallChart } from "@/components/charts/waterfall-chart";
 import { xAxisProps, yAxisProps, gridProps, legendProps, tooltipProps, barProps, activeDotProps, useEnterAnim, tickOf, BAR_RADIUS, useSeriesToggle, legendToggleProps, totalTooltipProps } from "@/components/charts/chart-style";
 import { topVisibleKey } from "@/lib/chart-math";
+import { FinePrint } from "@/components/ui/fine-print";
 
 interface MonthlySummary {
   month: string;
@@ -249,14 +250,18 @@ function SummaryView({ year, brandFilter }: { year: number; brandFilter: string 
   //  (2) 배송비 원장이 비어 있으면 배송비가 전 달 0 으로 들어간다. 둘 다 숫자 옆에서 알려야 한다.
   const cogsMatchRate = data?.cogsMatchRate ?? null;
   const profitNotes: string[] = [];
+  // 늘 보이는 한 줄용 짧은 말(2026-12-03 「설명이 너무 많다」). 전문(profitNotes)은 「자세히」 안
+  const profitShort: string[] = [];
   if (cogsMatchRate != null) {
     const pct = Math.round(cogsMatchRate * 100);
     profitNotes.push(cogsMatchRate < 0.95
       ? `원가 매칭 ${pct}%: 원가표에 없는 제품 판매분은 원가 0으로 계산돼 이익이 실제보다 크게 표시됩니다`
       : `원가 매칭 ${pct}%`);
+    profitShort.push(cogsMatchRate < 0.95 ? `원가 매칭 ${pct}%라 실제보다 크게 보임` : `원가 매칭 ${pct}%`);
   }
   if (summary.length > 0 && summary.every((m) => !m.shippingCost)) {
     profitNotes.push("배송비 원장이 비어 있어 배송비가 전 달 0으로 계산됩니다");
+    profitShort.push("배송비 원장 비어 있음");
   }
 
   if (loading) {
@@ -306,7 +311,9 @@ function SummaryView({ year, brandFilter }: { year: number; brandFilter: string 
           </div>
           {/* 이익 각주: YTD 카드와 아래 표의 월별 이익·이익률에 같이 걸린다 */}
           {profitNotes.length > 0 && (
-            <p data-tour="monthly-profit-note" className="text-xs text-muted-foreground">* 이익·이익률(월별 표 포함): {profitNotes.join(" · ")}</p>
+            <FinePrint id="monthly-profit-note" tour="monthly-profit-note" summary={`* 이익·이익률: ${profitShort.join(" · ")}`}>
+              <p>* 이익·이익률(월별 표 포함): {profitNotes.join(" · ")}</p>
+            </FinePrint>
           )}
         </div>
       )}
@@ -347,11 +354,13 @@ function SummaryView({ year, brandFilter }: { year: number; brandFilter: string 
               { key: "profit", label: "이익", amount: wfRow.profit, kind: "result", note: profitNotes.length > 0 ? `* ${profitNotes.join(" · ")}` : undefined },
             ]} />
           ) : <p className="text-sm text-muted-foreground py-8 text-center">이 해에 매출이 기록된 달이 없습니다.</p>}
-          <p className="mt-2 text-[11px] text-muted-foreground">
+          <FinePrint id="monthly-waterfall" className="mt-2" summary="처음엔 마지막으로 끝난 달을 보여 줍니다">
+          <p>
             처음엔 마지막으로 끝난 달을 보여 줍니다. 달별 비교는 아래 표와 이익률·ROAS 그래프로 합니다.
             {profitNotes.length > 0 && <> 이익 *: {profitNotes.join(" · ")}.</>}
             {wfRow && (wfRow.shippingCost === 0 || (wfRow.miscCost ?? 0) === 0) && <> 높이가 없는 칸은 그 달 그 원장이 0 원인 칸입니다(빼지 않고 자리를 둡니다).</>}
           </p>
+          </FinePrint>
         </CardContent>
       </Card>
 

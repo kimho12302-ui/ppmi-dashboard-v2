@@ -169,7 +169,7 @@ export function TopicProgress({ only }: { only?: "balancelab" | "pet" } = {}) {
           </section>
         ))}
       </div>
-      <Footnote>
+      <Footnote id="content-topics" summary="원문 주소가 같으면 같은 주제로 묶습니다">
         주제를 묶는 열쇠는 원문 주소입니다. 쓰레드 후보의 research_url 과 인스타 캐러셀 post.json 의 sourceUrl 이
         같으면 같은 주제로 봅니다. 제목은 채널마다 다르게 쓰므로 제목으로는 묶지 않습니다.
         원문 주소가 없는 옛 회차는 <b>미연결</b>로 둡니다. 안 했다는 뜻이 아니라 이어 볼 근거가 없다는 뜻입니다.

@@ -144,7 +144,7 @@ function FunnelInner() {
           <CardContent className="p-3 flex items-start gap-2 text-sm">
             <span>ⓘ</span>
             <span>
-              cafe24·스마트스토어 퍼널은 <b>너티+아이언펫+사입 통합 수치</b>입니다. 자사몰 유입·장바구니 데이터가 소스(시트)에서 합산으로만 기록돼 브랜드별 분리가 불가능합니다. (쿠팡은 너티 전용). 해당 브랜드 단독 수치가 아닌 점 참고하세요.
+              cafe24·스마트스토어 퍼널은 <b>너티+아이언펫+사입 합친 수치</b>입니다(시트에 합산으로만 남아 브랜드별로 못 나눔, 쿠팡은 너티만).
             </span>
           </CardContent>
         </Card>

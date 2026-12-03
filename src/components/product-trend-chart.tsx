@@ -22,6 +22,7 @@ import { isGongguAggregate } from "@/lib/gonggu";
 import { bucketKey, bucketLabel, GRAN_LABELS, type Gran } from "@/lib/bucket";
 import { BRAND_LABELS } from "@/lib/types";
 import { formatCurrency, formatNumber, cn } from "@/lib/utils";
+import { FinePrint } from "@/components/ui/fine-print";
 
 interface Row { date: string; brand: string; product: string; revenue: number; quantity: number }
 
@@ -143,10 +144,12 @@ export function ProductTrendChart({ brand, from, to }: { brand: string; from: st
           <p className="text-sm text-muted-foreground py-10 text-center">이 기간에 판매된 상품이 없습니다</p>
         ) : (
           <>
-            <p className="text-xs text-muted-foreground">
+            <FinePrint id="brand-product-trend" summary={<>판매 원장 기준, 아래 목록에서 최대 {MAX_LINES}개까지 골라 겹쳐 보기{lastDate && lastDate < to ? <> · <b>{lastDate}</b>까지</> : null}</>}>
+            <p>
               판매 원장 기준. 기본은 {metric === "revenue" ? "매출" : "수량"} 상위 {DEFAULT_LINES}개이고, 아래 목록에서 최대 {MAX_LINES}개까지 골라 겹쳐 볼 수 있습니다.
               {lastDate && lastDate < to && <> 판매 원장은 <b>{lastDate}</b>까지 들어와 있어 그 뒤는 그리지 않았습니다.</>}
             </p>
+            </FinePrint>
             <ResponsiveContainer width="100%" height={340}>
               <LineChart data={series} margin={{ top: 8, right: 16, left: 8, bottom: 0 }}>
                 <CartesianGrid {...gridProps} />

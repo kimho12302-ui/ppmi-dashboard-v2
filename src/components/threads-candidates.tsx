@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import { freshFetch } from "@/lib/fresh-fetch";
+import { FinePrint } from "@/components/ui/fine-print";
 
 // 이번 주 쓰레드 후보. 규칙은 /api/content-candidates 주석과 볼트 콘텐츠-자동화-대시보드-요구사항.md.
 // 로컬이 게이트를 통과한 후보만 올린다. 여기서는 고르고, 버리고, 복사만 한다.
@@ -115,11 +116,13 @@ export function ThreadsCandidates({ only }: { only?: "balancelab" | "pet" } = {}
             </select>
           ) : null}
         </div>
-        <p className="text-xs text-muted-foreground">
+        <FinePrint id="content-threads-pick" summary={<>고른 것은 <b>전부</b> 다음 회차에 나갑니다. 쓰레드에는 직접 올려 주세요</>}>
+        <p>
           한 축에서 여러 개 고를 수 있습니다. 안 고른 것은 그대로 남고, 「버리기」를 누른 것만 버려집니다.
           고른 것은 <b>전부</b> 다음 회차에 나갑니다. 순서는 먼저 고른 것부터입니다.
           쓰레드에는 복사해서 직접 올려 주세요.
         </p>
+        </FinePrint>
         {error && <p className="text-xs" style={{ color: "var(--sig-danger)" }}>{error}</p>}
         {!items.length && !error && <p className="text-xs text-muted-foreground">아직 올라온 후보가 없습니다.</p>}
 

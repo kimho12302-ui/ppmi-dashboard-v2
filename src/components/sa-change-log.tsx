@@ -21,6 +21,7 @@ import { useFetch } from "@/hooks/use-dashboard-data";
 import { saChangesUrl } from "@/lib/api-urls";
 import { formatCurrency, formatNumber, cn } from "@/lib/utils";
 import { kstDayOf } from "@/lib/date";
+import { FinePrint } from "@/components/ui/fine-print";
 
 interface Change {
   id: number; applied_at: string; keyword: string; device: string | null; action: string;
@@ -295,11 +296,13 @@ export function SaChangeLog({ brand }: { brand: string }) {
           ))}
         </div>
 
-        <p className="text-[11px] text-muted-foreground">
+        <FinePrint id="sa-change-log" summary="전·후 = 조정 전후 일평균. 묶음 줄을 누르면 사유와 키워드별 성과">
+        <p>
           전은 조정 전 {data.beforeDays ?? 7}일, 후는 조정 뒤 쌓인 날까지의 일평균입니다. 성과는 키워드 단위(PC·MO 합산)라 같은 키워드의 기기별 행은 같은 값입니다.
           조정 후 {MIN_JUDGE_DAYS}일이 안 차면 보류로 표시합니다. 묶음 줄을 누르면 사유 전문과 키워드별 성과가 펼쳐집니다.
           &quot;검토일 지난 조정&quot;은 검토일이 지났는데 판정 결과(유지·원복·연장·잠금 등)가 아직 안 적힌 것만 셉니다. 판정 칸에 마우스를 올리면 근거가 보입니다.
         </p>
+        </FinePrint>
       </CardContent>
     </Card>
   );

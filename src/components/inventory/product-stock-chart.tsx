@@ -18,6 +18,7 @@ import { activeDotProps, barProps, BAR_RADIUS, gridProps, lineDot, TIP_CARD, too
 import { fmt1, fmtInt, md, type InventoryRowX } from "./inventory-ui";
 import { ARRIVAL_COLOR, ArrivalMark, EST_OPACITY, FLAG_COLOR, LineSwatch, niceTicks, PLAN_COLOR, PlanMark, SOLD_COLOR, STOCK_COLOR, Swatch } from "./stock-chart-parts";
 import { OrderCompareTable } from "./order-compare-table";
+import { FinePrint } from "@/components/ui/fine-print";
 
 export const DETAIL_DAYS = [
   { key: "30", label: "30일" }, { key: "90", label: "90일" }, { key: "180", label: "180일" }, { key: "all", label: "1월부터" },
@@ -229,7 +230,8 @@ function Tip({ active, payload }: TipProps) {
 function Notes({ row }: { row: InventoryRowX }) {
   const extra = [row.transit ? `이동 ${fmtInt(row.transit)}` : "", row.internal ? `내부 ${fmtInt(row.internal)}` : ""].filter(Boolean);
   return (
-    <p className="px-3 pt-1 text-[11px] text-muted-foreground leading-relaxed">
+    <FinePrint id="inventory-stock-chart" className="px-3 pt-1" summary="막대 = 아침 재고, 검은 선 = 하루 출고, ▲ = 입고">
+    <p>
       막대는 위킵이 날마다 주는 「그날 시작 재고」(아침 재고)입니다. 위킵은 재고도 움직임도 없는 날 행을 안 줘서, 그런 날은 전날 마감 재고를 이어 옅게 그리고
       그 값이 0 이면 바닥에 회색 줄을 둡니다. 빨간 줄은 위킵 기록의 시작 재고가 0 인 날뿐입니다(이어 그린 0 은 품절로 세지 않음).
       검은 선은 그날 위킵 출고, ▲ 는 그날 위킵 입고(보통 다음 날 아침 재고부터 반영)이고, 반품·하자·파손 입고는 툴팁과 아래 표에 있습니다.
@@ -240,6 +242,7 @@ function Notes({ row }: { row: InventoryRowX }) {
       {extra.length ? " 발주서는 위킵 가용만 씁니다." : ""}
       {row.coupang !== null ? " 쿠팡 재고는 이 그래프에 없습니다(위 「쿠팡 로켓그로스 옵션별」 표와 「쿠팡 옵션별」 보기)." : ""}
     </p>
+    </FinePrint>
   );
 }
 
