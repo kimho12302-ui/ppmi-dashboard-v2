@@ -6,7 +6,7 @@
 //   - 판매처 칸은 대표값(판매 중 최저, 쿠팡 로켓그로스는 위너 우선)만 펼쳐 보이고 같은 판매처 다른 옵션·판매 안 함은 접는다
 //   - 묶음 행 펼침은 첫 칸 버튼(키보드 가능). 펼치면 그 줄의 바뀐 가격 이력·연결 풀기
 import { Fragment, useState } from "react";
-import type { BoardGroup, BoardRow, Cell, Column } from "@/lib/price-board-core";
+import { quietHeadline, type BoardGroup, type BoardRow, type Cell, type Column } from "@/lib/price-board-core";
 import { fmtSpeed } from "../inventory-ui";
 import { PriceCell, FLAG_TONE, won } from "./price-cell";
 import { PriceHistory, type UnlinkTarget } from "./price-history";
@@ -46,7 +46,7 @@ export function PriceTable({ groups, cols, label, stock, open, setOpen, busy, on
                       <span className="font-semibold text-sm" title={s ? `위킵: ${s.name}` : undefined}>{g.product_key}</span>
                       {sentence
                         ? <span className="font-medium" style={{ color: FLAG_TONE.high.color }}>{sentence}</span>
-                        : <span className="text-muted-foreground">판매처 차이 없음</span>}
+                        : <span className="text-muted-foreground">{quietHeadline(g)}</span>}
                       {g.unit_cost !== null && <span className="num text-muted-foreground whitespace-nowrap">원가 {won(g.unit_cost)}</span>}
                       {s && <span className="num text-muted-foreground whitespace-nowrap">하루 출고 {fmtSpeed(s.per_day)} · 남은 날 {days(s.runway)}</span>}
                     </div>

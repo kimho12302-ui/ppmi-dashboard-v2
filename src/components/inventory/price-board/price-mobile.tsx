@@ -2,7 +2,7 @@
 
 // 「가격」 보기 좁은 화면(640px 미만): 표 대신 제품 카드 안 세로 목록(판매처 이름 + 판매가 + 개당가). 2026-12-03 화면 리뷰
 import { useState, type ReactNode } from "react";
-import type { BoardGroup, Cell, Column } from "@/lib/price-board-core";
+import { quietHeadline, type BoardGroup, type Cell, type Column } from "@/lib/price-board-core";
 import { FLAG_TONE, LinkIcon, won } from "./price-cell";
 import { CompareText } from "./price-table";
 import { bundleLabel, groupSentence } from "./price-text";
@@ -18,7 +18,7 @@ export function PriceMobile({ groups, cols, label }: { groups: readonly BoardGro
               <p className="font-semibold text-sm">{g.product_key}</p>
               {sentence
                 ? <p className="text-xs font-medium" style={{ color: FLAG_TONE.high.color }}>{sentence}</p>
-                : <p className="text-xs text-muted-foreground">판매처 차이 없음</p>}
+                : <p className="text-xs text-muted-foreground">{quietHeadline(g)}</p>}
             </div>
             {g.rows.map((r) => (
               <MobileRow key={r.bundle_qty ?? "set"} bundle={r.bundle_qty} cells={cols.flatMap((c) => r.cells[c.key] ?? [])} label={label}

@@ -706,6 +706,11 @@ export function rowSentence(row: Pick<BoardRow, "bundle_qty" | "compare">, label
   return `${bundleLabel(row.bundle_qty)} ${dear}${josaIGa(dear)} ${label(c.cheap_column!)}보다 개당 ${wonText(c.diff_won)}원(${pctLabel(c.diff_pct)}) 비쌈`;
 }
 
+/** 경보 없는 제품 머리줄 문구: 판매처 2곳 이상 비교한 줄이 하나라도 있으면 「판매처 차이 없음」, 없으면 「한 곳에서만 판매(비교 대상 없음)」 */
+export function quietHeadline(g: Pick<BoardGroup, "rows">): string {
+  return g.rows.some((r) => r.compare.status !== "none") ? "판매처 차이 없음" : "한 곳에서만 판매(비교 대상 없음)";
+}
+
 /** 수집기가 보낸 brand 글자 → 재고 화면 브랜드 */
 export function brandGuess(brand: string | null | undefined): InvBrand {
   const b = String(brand ?? "").trim();

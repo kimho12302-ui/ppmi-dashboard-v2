@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   validateListingRows, dedupeListingRows, diffSnapshots, latestPerColumn, latestPerListing, buildBoard, summarizeRow, validateMapItems,
-  columnKey, discountPct, listingKey, groupForDiff, isOutOfScope, brandGuess, isStaleColumn, saleState, columnRep, markPromo, droppedSincePrevious, isPromoName, josaIGa, rowSentence, SPREAD_ALERT_PCT,
+  columnKey, discountPct, listingKey, groupForDiff, isOutOfScope, brandGuess, isStaleColumn, saleState, columnRep, markPromo, droppedSincePrevious, quietHeadline, isPromoName, josaIGa, rowSentence, SPREAD_ALERT_PCT,
 } from "../../src/lib/price-board-core.ts";
 import {
   buildCatalog, extractBundle, suggestListing, packedSkuFix, NUTTY_UNITS, nuttyComponentsIn, optionKey, nameScore,
@@ -610,4 +610,10 @@ test("직전 수집에 있던 상품이 최신에 안 들어온 수(열마다)",
     row({ sales_type: "rocket_growth", snap_date: "2026-12-03", option_id: "9" }),
   ]);
   assert.deepEqual(d, { "coupang:seller": { date: "2026-12-03", prev_date: "2026-12-02", missing: 1 } });
+});
+
+test("머리줄: 모든 줄이 비교 대상 없음이면 「한 곳에서만 판매」", () => {
+  const none = { compare: { status: "none" } };
+  assert.equal(quietHeadline({ rows: [none, none] }), "한 곳에서만 판매(비교 대상 없음)");
+  assert.equal(quietHeadline({ rows: [none, { compare: { status: "diff" } }] }), "판매처 차이 없음");
 });
