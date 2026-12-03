@@ -71,6 +71,10 @@
     --sig-idle: #64748b;
     --sig-idle-surface: rgb(100 116 139 / 0.08);
     --sig-idle-border: rgb(100 116 139 / 0.28);
+    /* 정보(가장 싼 쪽 등 「좋다·나쁘다」가 아닌 표시). 흰 배경 대비 6.7:1 (2026-12-03 가격판) */
+    --sig-info: #1d4ed8;
+    --sig-info-surface: rgb(29 78 216 / 0.08);
+    --sig-info-border: rgb(29 78 216 / 0.35);
 
     /* 브랜드·판매처·매체 색은 src/lib/types.ts 한 곳에서 정한다(2026-11-04). 여기 있던 --brand-*·--channel-* 변수는
        쓰는 곳이 없었고 types.ts 와 값이 달라 지웠다. */
@@ -138,6 +142,10 @@
     --sig-idle: #6b7280;
     --sig-idle-surface: rgb(107 114 128 / 0.10);
     --sig-idle-border: rgb(107 114 128 / 0.28);
+    /* 정보: 어두운 카드 위 대비 4.5:1 이상 */
+    --sig-info: #60a5fa;
+    --sig-info-surface: rgb(96 165 250 / 0.12);
+    --sig-info-border: rgb(96 165 250 / 0.38);
 
     /* 어두운 카드 위 무채색: 이웃 칸이 밝기로 확실히 갈리게 밝음·어두움을 번갈아 둔다. */
     --neutral-1: #e2e8f0;

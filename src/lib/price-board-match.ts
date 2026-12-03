@@ -440,6 +440,11 @@ function nameSuggestion(l: ListingLike, ctx: MatchContext): Suggestion | null {
     // 두 품목 섞음은 구성으로 이름을 맞춰 판매처끼리 모으고, 세 품목 이상 선물세트는 구성표 판매 상품 이름 그대로
     if (cm.parts.length > 1) return setSuggestion(cm.parts.length > 2 ? cm.sale : setKey(cm.parts, ctx.components), [`판매 구성표 「${cm.sale}」: 여러 품목 → 세트`], "high");
     const p = cm.parts[0];
+    // 한 구성 품목 이름에 위킵 SKU 가 여럿(고네이티브 40g 맛보기 4종 = 연어·치킨·오리·청어 SKU 넷)이면 그중 하나로 붙이지 않고 세트로 본다(12-03 화면 리뷰)
+    const sharing = ctx.catalog.filter((c) => c.names.some((n) => productKey(n) === productKey(p.component)));
+    if (sharing.length > 1) {
+      return setSuggestion(p.component, [`판매 구성표 「${cm.sale}」 → 「${p.component}」 하나에 위킵 SKU ${sharing.length}개(${sharing.map((c) => c.key).join("·")}) → 세트`], "low");
+    }
     const item = findByComponent(ctx.catalog, p.component);
     const exact = productKey(cm.sale) === productKey(stripTailParens(title));
     // 판매처 이름의 묶음 표시를 늘 다시 읽는다. 이름이 구성표와 똑같고 구성표 수량이 2 이상이면 구성표 수량을 따르되, 읽은 값과 다르면 확인 필요

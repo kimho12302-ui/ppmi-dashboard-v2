@@ -359,18 +359,46 @@ export interface Cell {
   /** 원가 × 묶음 수 대비 남는 돈(수수료 빼기 전). 원가·묶음 수를 모르면 null */
   margin: number | null;
   margin_pct: number | null;
-  /** 차이 경보 줄에서 이 칸이 최저면 low, 최저보다 기준 넘게 비싸면 high */
+  /** 판매 상태를 넷으로 묶은 것(원문은 status) */
+  state: SaleState;
+  /** 이 판매처 열의 대표값(판매 중 최저 개당가, 쿠팡 로켓그로스는 위너 우선). 판매처끼리 비교는 대표값으로만 */
+  rep: boolean;
+  /** 차이 경보 줄의 대표값만: 최저면 low, 최저보다 기준 이상 비싸면 high. 같은 판매처 안 다른 옵션에는 색을 안 붙인다 */
   flag: "low" | "high" | null;
+  /** 대표값이 그 줄 최저 개당가보다 얼마 비싼가(원). 최저·비교 없음이면 null */
+  over_min: number | null;
   last_change: ChangeRow | null;
+}
+export type SaleState = "판매 중" | "품절" | "판매 중지" | "승인 반려";
+/** 판매처 원문 상태(「승인완료/판매꺼짐/재고0」「SUSPENSION」「진열F/판매F」…) → 넷으로 */
+export function saleState(r: { status: string | null; on_sale: boolean | null; stock: number | null }): SaleState {
+  const st = String(r.status ?? "");
+  if (/반려|reject/i.test(st)) return "승인 반려";
+  const soldOut = /품절|재고\s*0|out\s*of\s*stock|outofstock|sold_?out/i.test(st) || (r.stock !== null && r.stock <= 0);
+  if (r.on_sale === false) return soldOut ? "품절" : "판매 중지";
+  return soldOut ? "품절" : "판매 중";
+}
+/** 줄 비교 결과. columns = 판매 중 대표값이 있는 판매처 수. 2곳 미만이면 status none(「비교 대상 없음」) */
+export interface RowCompare {
+  status: "none" | "same" | "diff";
+  columns: number;
+  cheap_column: string | null;
+  dear_column: string | null;
+  cheap_unit: number | null;
+  dear_unit: number | null;
+  diff_won: number | null;
+  diff_pct: number | null;
 }
 export interface BoardRow {
   /** null = 섞음 세트 */
   bundle_qty: number | null;
   cells: Record<string, Cell[]>;
+  /** 판매처 대표값 기준 최저·최고 개당가(판매처 2곳 이상일 때만) */
   min_unit: number | null;
   max_unit: number | null;
   spread_pct: number | null;
   alert: boolean;
+  compare: RowCompare;
   /** 원가 × 묶음 수 */
   bundle_cost: number | null;
   /** 판매 중 최저 판매가 기준 마진(수수료 빼기 전) */
@@ -384,10 +412,12 @@ export interface BoardGroup {
   brand: InvBrand;
   supplier: string | null;
   unit_cost: number | null;
-  min_unit: number | null;
-  max_unit: number | null;
-  spread_pct: number | null;
   alert: boolean;
+  /** 경보 난 줄 중 차이 가장 큰 줄의 묶음 수(머리줄 결론 문장). 경보 없으면 null */
+  top_bundle: number | null;
+  top_pct: number | null;
+  /** 판매 중인 칸이 하나라도 있나(없으면 맨 아래 접힘) */
+  live: boolean;
   rows: BoardRow[];
 }
 export interface UnmatchedListing {
@@ -437,25 +467,42 @@ export function discountPct(list: number | null, sale: number): number | null {
   return Math.round(((list - sale) / list) * 100);
 }
 
-/** 한 줄 요약: 판매 중 칸만으로 최저·최고 개당가, 차이 %, 경보, 칸 표시 */
-export function summarizeRow(cells: readonly Cell[], threshold = SPREAD_ALERT_PCT): { min: number | null; max: number | null; spread: number | null; alert: boolean; flags: Map<Cell, "low" | "high"> } {
-  const live = cells.filter((c) => c.on_sale && c.unit_price !== null && c.unit_price > 0);
+/** 판매처 열 하나의 대표 칸: 판매 중·가격 앎·개당가 있음 중 최저. 쿠팡 로켓그로스는 위너인 칸이 있으면 그중에서 */
+export function columnRep(cells: readonly Cell[]): Cell | null {
+  const live = cells.filter((c) => c.on_sale && !c.price_unknown && c.unit_price !== null && c.unit_price > 0);
+  if (!live.length) return null;
+  const winners = live.filter((c) => c.item_winner === true);
+  const pool = winners.length && live[0].column === "coupang:rocket_growth" ? winners : live;
+  return pool.reduce((m, c) => (c.unit_price! < m.unit_price! ? c : m));
+}
+
+/**
+ * 한 줄 요약: 판매처마다 대표값 하나(columnRep)로만 비교한다. 같은 판매처 안 옵션끼리(정상 ↔ 옛 상품) 차이는 경보·색이 아니다.
+ * 판매처 2곳 미만이면 비교 없음. 경보와 칸 색은 같은 기준(반올림 전 값, 최저 × (1 + 기준%) 이상)
+ */
+export function summarizeRow(cells: readonly Cell[], threshold = SPREAD_ALERT_PCT): {
+  min: number | null; max: number | null; spread: number | null; alert: boolean; flags: Map<Cell, "low" | "high">; reps: Set<Cell>; compare: RowCompare;
+} {
+  const byCol = new Map<string, Cell[]>();
+  for (const c of cells) byCol.set(c.column, [...(byCol.get(c.column) ?? []), c]);
+  const reps = [...byCol.values()].map(columnRep).filter((c): c is Cell => !!c);
   const flags = new Map<Cell, "low" | "high">();
-  if (!live.length) return { min: null, max: null, spread: null, alert: false, flags };
-  const min = Math.min(...live.map((c) => c.unit_price!));
-  const max = Math.max(...live.map((c) => c.unit_price!));
+  const none: RowCompare = { status: "none", columns: reps.length, cheap_column: null, dear_column: null, cheap_unit: null, dear_unit: null, diff_won: null, diff_pct: null };
+  if (reps.length < 2) return { min: null, max: null, spread: null, alert: false, flags, reps: new Set(reps), compare: none };
+  const cheap = reps.reduce((m, c) => (c.unit_price! < m.unit_price! ? c : m));
+  const dear = reps.reduce((m, c) => (c.unit_price! > m.unit_price! ? c : m));
+  const min = cheap.unit_price!;
+  const max = dear.unit_price!;
   const spread = pct(max, min);
-  // 같은 판매처 칸끼리의 차이(정상 상품 ↔ 옛 상품)는 경보로 치지 않는다. 판매처가 둘 이상일 때만.
-  // 경보와 칸 색은 같은 기준(반올림 전 값, 최저 × (1 + 기준%) 이상)으로 낸다
-  const columns = new Set(live.map((c) => c.column));
-  const alert = columns.size > 1 && max >= min * (1 + threshold / 100);
+  const alert = max >= min * (1 + threshold / 100);
   if (alert) {
-    for (const c of live) {
-      if (c.unit_price === min) flags.set(c, "low");
-      else if (c.unit_price! >= min * (1 + threshold / 100)) flags.set(c, "high");
-    }
+    flags.set(cheap, "low");
+    for (const c of reps) if (c !== cheap && c.unit_price! >= min * (1 + threshold / 100)) flags.set(c, "high");
   }
-  return { min, max, spread, alert, flags };
+  return {
+    min, max, spread, alert, flags, reps: new Set(reps),
+    compare: { status: max === min ? "same" : "diff", columns: reps.length, cheap_column: cheap.column, dear_column: dear.column, cheap_unit: min, dear_unit: max, diff_won: max - min, diff_pct: spread },
+  };
 }
 
 /** 스냅샷 + 연결표 + 제품 정보 → 제품 묶음 표 */
@@ -518,7 +565,7 @@ export function buildBoard(input: BoardInput): Board {
       list_price: r.list_price, sale_price: r.sale_price, customer_price: r.customer_price, discount_pct: discountPct(r.list_price, r.sale_price),
       price_unknown: unknownPrice, unit_price: unit, on_sale: r.on_sale !== false, status: r.status, stock: r.stock, item_winner: r.item_winner, auto_pricing: r.auto_pricing, url: r.url,
       margin, margin_pct: margin !== null && r.sale_price > 0 ? Math.round((margin / r.sale_price) * 1000) / 10 : null,
-      flag: null, last_change: lastChange.get(key) ?? null,
+      state: saleState(r), rep: false, flag: null, over_min: null, last_change: lastChange.get(key) ?? null,
     });
   }
 
@@ -529,7 +576,9 @@ export function buildBoard(input: BoardInput): Board {
         const s = summarizeRow(row.cells);
         const cells: Record<string, Cell[]> = {};
         for (const c of row.cells) {
-          const withFlag = { ...c, flag: s.flags.get(c) ?? null };
+          const isRep = s.reps.has(c);
+          const flag = s.flags.get(c) ?? null;
+          const withFlag = { ...c, rep: isRep, flag, over_min: isRep && s.min !== null && flag === "high" ? c.unit_price! - s.min : null };
           cells[c.column] = [...(cells[c.column] ?? []), withFlag].sort(cellOrder);
         }
         const bundleCost = row.bundle && info.unit_cost !== null ? info.unit_cost * row.bundle : null;
@@ -537,17 +586,16 @@ export function buildBoard(input: BoardInput): Board {
         const minSale = liveSale.length ? Math.min(...liveSale) : null;
         const marginMin = bundleCost !== null && minSale !== null ? minSale - bundleCost : null;
         return {
-          bundle_qty: row.bundle, cells, min_unit: s.min, max_unit: s.max, spread_pct: s.spread, alert: s.alert, bundle_cost: bundleCost,
+          bundle_qty: row.bundle, cells, min_unit: s.min, max_unit: s.max, spread_pct: s.spread, alert: s.alert, compare: s.compare, bundle_cost: bundleCost,
           margin_min: marginMin, margin_min_pct: marginMin !== null && minSale ? Math.round((marginMin / minSale) * 1000) / 10 : null,
           changes: row.keys.flatMap((k) => changesBy.get(k) ?? []).sort(changeOrder).slice(0, 50),
         };
       });
-    const units = built.flatMap((r) => [r.min_unit, r.max_unit]).filter((n): n is number => n !== null);
-    const min = units.length ? Math.min(...units) : null;
-    const max = units.length ? Math.max(...units) : null;
+    const top = built.filter((r) => r.alert).sort((a, b) => (b.spread_pct ?? 0) - (a.spread_pct ?? 0))[0] ?? null;
     return {
       product_key: info.key, sku_no: info.sku_no, brand: info.brand, supplier: info.supplier, unit_cost: info.unit_cost,
-      min_unit: min, max_unit: max, spread_pct: min !== null && max !== null ? pct(max, min) : null, alert: built.some((r) => r.alert), rows: built,
+      alert: !!top, top_bundle: top?.bundle_qty ?? null, top_pct: top?.spread_pct ?? null,
+      live: built.some((r) => Object.values(r.cells).flat().some((c) => c.on_sale)), rows: built,
     };
   }).sort(groupOrder);
 
@@ -560,7 +608,9 @@ export function buildBoard(input: BoardInput): Board {
 }
 
 const BRAND_RANK: Record<InvBrand, number> = { nutty: 0, saip: 1, ironpet: 2, other: 3 };
+/** 경보 제품(차이 큰 순) → 판매 중인 제품 → 판매 중인 칸이 하나도 없는 제품. 같은 단계 안은 브랜드·공급처·이름 순 */
 const groupOrder = (a: BoardGroup, b: BoardGroup) =>
+  Number(b.alert) - Number(a.alert) || (b.top_pct ?? 0) - (a.top_pct ?? 0) || Number(b.live) - Number(a.live) ||
   BRAND_RANK[a.brand] - BRAND_RANK[b.brand] || String(a.supplier ?? "").localeCompare(String(b.supplier ?? ""), "ko") || a.product_key.localeCompare(b.product_key, "ko");
 /** 판매 중 칸 먼저, 그다음 개당가 낮은 순 */
 const cellOrder = (a: Cell, b: Cell) => Number(b.on_sale) - Number(a.on_sale) || a.sale_price - b.sale_price || (a.listing < b.listing ? -1 : 1);

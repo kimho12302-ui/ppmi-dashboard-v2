@@ -108,9 +108,10 @@ export function InventoryScreen() {
       {ready && (
         <>
           <Freshness data={ready} loading={loading} onRefresh={() => load(true)} />
-          <CoupangRgNotice data={ready} />
+          {/* 「가격」 보기에서는 재고 카드·재고 안내 줄을 숨겨 가격 결론이 위로 오게 한다(12-03 화면 리뷰) */}
+          {view !== "price" && <CoupangRgNotice data={ready} />}
 
-          <section data-tour="inventory-cards" className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 sm:gap-3">
+          {view !== "price" && <section data-tour="inventory-cards" className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 sm:gap-3">
             <CountCard status="soldout" n={cards.card.soldout} {...cardProps("soldout")}
               sub={`재고 합 0${cards.counts.late ? " · 입고 지연 포함" : ""}`} held={ready.scale ? cards.card.held_soldout : undefined} />
             <CountCard status="order" n={cards.card.order} {...cardProps("order")}
@@ -119,7 +120,7 @@ export function InventoryScreen() {
             <CountCard status="restock" n={cards.card.restock} {...cardProps("restock")} sub="쿠팡만 부족, 위킵엔 있음 · 발주 아님" />
             <CountCard status="over" n={cards.card.over} {...cardProps("over")} sub="남은 날 60일 넘음 (한 번 발주량 이하이고 120일 안이면 제외)" />
             <ValueCard cards={cards} />
-          </section>
+          </section>}
 
           <div className="flex flex-wrap items-center gap-2 justify-between">
             <div data-tour="inventory-tabs" className="flex flex-wrap items-center gap-1 rounded-lg bg-muted p-1">
@@ -134,6 +135,7 @@ export function InventoryScreen() {
           </div>
           {/* 2026-12-03 김호 「이런 설명은 너무 읽기 싫은데」: 늘 보이는 건 한 줄, 계산식은 「자세히」 안(예전 문단 그대로).
               하루 출고 한 줄(inventory-window)은 요약 줄 앞부분으로 합쳤다(같은 말 두 번 안 하게) */}
+          {view !== "price" && <>
           <FinePrint id="inventory-rule" tour="inventory-rule"
             summary={<>
               <span data-tour="inventory-window"
@@ -154,6 +156,7 @@ export function InventoryScreen() {
           </FinePrint>
           <ScaleWarning data={ready} />
           <InputWarnings data={ready} />
+          </>}
 
           {view === "options" && <CoupangOptionTable data={ready} tabKey={activeTab} />}
           {view === "price" && <PriceBoard tabKey={activeTab} own={own} invRows={ready.rows} />}

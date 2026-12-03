@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   validateListingRows, dedupeListingRows, diffSnapshots, latestPerColumn, latestPerListing, buildBoard, summarizeRow, validateMapItems,
-  columnKey, discountPct, listingKey, groupForDiff, isOutOfScope, brandGuess, isStaleColumn, SPREAD_ALERT_PCT,
+  columnKey, discountPct, listingKey, groupForDiff, isOutOfScope, brandGuess, isStaleColumn, saleState, columnRep, SPREAD_ALERT_PCT,
 } from "../../src/lib/price-board-core.ts";
 import {
   buildCatalog, extractBundle, suggestListing, packedSkuFix, NUTTY_UNITS, nuttyComponentsIn, optionKey, nameScore,
@@ -282,7 +282,7 @@ test("표: 확인 안 한 연결(confirmed=false)은 연결 확인 필요로, �
   assert.equal(board.unmatched[0].pending.confirmed, false);
 });
 test("줄 요약: 같은 판매처 칸끼리 차이는 경보 아님", () => {
-  const c = (column, unit_price, on_sale = true) => ({ column, unit_price, on_sale });
+  const c = (column, unit_price, on_sale = true) => ({ column, unit_price, on_sale, price_unknown: false });
   assert.equal(summarizeRow([c("x", 100), c("x", 200)]).alert, false);
   assert.equal(summarizeRow([c("x", 100), c("y", 100 * (1 + SPREAD_ALERT_PCT / 100))]).alert, true);
   assert.equal(summarizeRow([c("x", 100), c("y", 114)]).alert, false);
@@ -346,7 +346,7 @@ test("0원 판매가: 못 읽음으로 보고 개당가·마진·비교·변경 
   assert.equal(zero.price_unknown, true);
   assert.equal(zero.unit_price, null);
   assert.equal(zero.margin, null);
-  assert.equal(r.min_unit, 9000);
+  assert.equal(r.compare.status, "none", "0원 칸은 비교에서 빠져 판매처 1곳만 남음");
   assert.equal(r.margin_min, 6000);
   assert.equal(diffSnapshots([row({ sale_price: 9000 })], [row({ sale_price: 0 })], "2026-12-03").length, 0);
   assert.equal(diffSnapshots([row({ list_price: 0 })], [row({ list_price: 12000 })], "2026-12-03").length, 0);
@@ -358,7 +358,7 @@ test("열 읽은 날: 한국 오늘 기준 하루 넘게 지나면 경고(모든
   assert.equal(isStaleColumn(null, "2026-12-03"), true);
 });
 test("차이 경보와 칸 색은 같은 기준(반올림 전, 15% 이상)", () => {
-  const c = (column, unit_price) => ({ column, unit_price, on_sale: true });
+  const c = (column, unit_price) => ({ column, unit_price, on_sale: true, price_unknown: false });
   const hi = c("y", 1150);
   const s = summarizeRow([c("x", 1000), hi]);
   assert.equal(s.alert, true);
@@ -459,4 +459,59 @@ test("적재 흐름: 단계 실패는 단계 이름과 함께 던진다", async 
   const f = fakePort();
   f.port.upsertListings = async () => { throw { code: "XX", message: "boom" }; };
   await assert.rejects(runListingIngest(f.port, [row()], "t"), (e) => e.step === "가격 저장");
+});
+
+// ── 3차(12-03 화면 리뷰 반영) ──
+const cc = (column, unit_price, over = {}) => ({ column, unit_price, on_sale: true, price_unknown: false, item_winner: null, ...over });
+test("비교는 판매처마다 대표값 하나: 같은 판매처 옵션끼리는 색·경보 없음", () => {
+  const a1 = cc("x", 100);
+  const a2 = cc("x", 200);
+  const b = cc("y", 130);
+  const s = summarizeRow([a1, a2, b]);
+  assert.equal(s.alert, true);
+  assert.equal(s.flags.get(a1), "low");
+  assert.equal(s.flags.get(b), "high");
+  assert.equal(s.flags.has(a2), false, "같은 판매처의 비싼 옵션은 색 없음");
+  assert.equal(s.reps.has(a2), false);
+  assert.deepEqual([s.compare.cheap_column, s.compare.dear_column, s.compare.diff_won], ["x", "y", 30]);
+});
+test("비교 대상 없음: 판매 중 판매처가 1곳이면 0% 가 아니라 none, 같으면 same", () => {
+  const one = summarizeRow([cc("x", 100), cc("x", 150)]);
+  assert.equal(one.compare.status, "none");
+  assert.equal(one.spread, null);
+  assert.equal(summarizeRow([cc("x", 100), cc("y", 100)]).compare.status, "same");
+});
+test("쿠팡 로켓그로스 대표값은 위너 우선", () => {
+  const cheapLoser = cc("coupang:rocket_growth", 90, { item_winner: false });
+  const winner = cc("coupang:rocket_growth", 100, { item_winner: true });
+  assert.equal(columnRep([cheapLoser, winner]), winner);
+  assert.equal(columnRep([cc("x", 90, { on_sale: false }), cc("x", 100)]).unit_price, 100);
+});
+test("판매 상태 넷으로 묶기", () => {
+  assert.equal(saleState({ status: "승인완료/판매꺼짐/재고0", on_sale: false, stock: 0 }), "품절");
+  assert.equal(saleState({ status: "SUSPENSION", on_sale: false, stock: 5 }), "판매 중지");
+  assert.equal(saleState({ status: "진열F/판매F", on_sale: false, stock: null }), "판매 중지");
+  assert.equal(saleState({ status: "승인반려", on_sale: false, stock: null }), "승인 반려");
+  assert.equal(saleState({ status: "SALE", on_sale: true, stock: 3 }), "판매 중");
+  assert.equal(saleState({ status: "OUTOFSTOCK", on_sale: true, stock: 0 }), "품절");
+});
+test("제품 순서: 경보(차이 큰 순) → 판매 중 → 판매 중인 칸 없음", () => {
+  const mk = (pid, key, price, column = {}) => row({ product_id: pid, ...column, sale_price: price });
+  const rows = [
+    mk("a1", "A", 1000), mk("a2", "A", 1200, { channel: "cafe24", store: "shop1", sales_type: null }),
+    mk("b1", "B", 1000), mk("b2", "B", 1500, { channel: "cafe24", store: "shop1", sales_type: null }),
+    mk("c1", "C", 1000),
+    mk("d1", "D", 1000, { on_sale: false }),
+  ];
+  const keys = { a1: "A", a2: "A", b1: "B", b2: "B", c1: "C", d1: "D" };
+  const board = buildBoard({ rows, maps: rows.map((r) => map(r, keys[r.product_id], 1)), products: [], changes: [], suggest: () => null });
+  assert.deepEqual(board.groups.map((g) => g.product_key), ["B", "A", "C", "D"]);
+  assert.equal(board.groups[0].top_bundle, 1);
+  assert.equal(board.groups[3].live, false);
+});
+test("제안: 한 구성 품목 이름에 위킵 SKU 가 여럿(고네이티브 40g 4종)이면 단일 품목으로 붙이지 않는다", () => {
+  const s = suggestListing(listing("[맛보기샘플] 고네이티브독 연어 치킨 오리 청어 40g 4종", null, { channel: "smartstore", store: "ironpet", brand: "고네이티브" }), ctx);
+  assert.equal(s.sku_no, null);
+  assert.equal(s.bundle_qty, null);
+  assert.equal(s.confidence, "low");
 });
