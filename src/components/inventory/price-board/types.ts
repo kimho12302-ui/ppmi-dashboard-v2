@@ -11,6 +11,8 @@ export type PriceBoardResponse =
     today: string;
     /** 제안·원가 재료 표를 못 읽었거나 비었을 때 */
     warnings: string[];
+    /** 열마다 직전 날짜에 있던 상품이 최신 날짜에 안 들어온 수(옛 응답이면 없음) */
+    dropped?: Record<string, { date: string; prev_date: string; missing: number }>;
     dates: Record<string, string>;
     columns: Column[];
     catalog: CatalogEntry[];

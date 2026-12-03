@@ -66,6 +66,7 @@ export function PriceCell({ cell, bundle }: { cell: Cell; bundle: number | null 
       {showCustomer && <div className="num text-[10px] text-muted-foreground whitespace-nowrap" title="쿠폰까지 뺀 값(판매처가 알려 줄 때만). 개당가 비교에는 안 씀">고객가 {won(cell.customer_price)}</div>}
       <div className="flex flex-wrap gap-x-1.5 text-[10px] text-muted-foreground">
         {cell.promo && <span style={{ color: "var(--sig-warn)" }} title="이벤트·샘플 판매가로 보여 판매처 비교·마진에서 뺐습니다">이벤트·샘플가</span>}
+        {!cell.promo && cell.promo_hint && <span title="이름에 맛보기·샘플·이벤트 등이 있습니다. 가격이 다른 판매처의 10% 이상이라 비교에는 넣었습니다">이벤트·샘플?</span>}
         {cell.state !== "판매 중" && <span title={cell.status ?? undefined}>{cell.state}</span>}
         {cell.on_sale && cell.item_winner === false && <span style={{ color: "var(--sig-warn)" }}>위너 아님</span>}
         {cell.auto_pricing && <span>자동가격</span>}

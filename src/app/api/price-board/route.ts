@@ -27,7 +27,7 @@ export async function GET(req: NextRequest) {
     // 브랜드를 못 정한 상품(tab null)은 브랜드 거르기에서도 남긴다(숨기지 않음)
     const unmatched = brand ? board.unmatched.filter((u) => !u.tab || u.tab.brand === brand) : board.unmatched;
     return NextResponse.json({
-      setupNeeded: false, brand: brandParam, latest: res.latest, today: res.today, warnings: res.warnings, dates: res.dates, columns: board.columns, groups, unmatched,
+      setupNeeded: false, brand: brandParam, latest: res.latest, today: res.today, warnings: res.warnings, dropped: res.dropped, dates: res.dates, columns: board.columns, groups, unmatched,
       out_of_scope: board.out_of_scope, catalog: res.catalog,
     }, { headers: NO_STORE });
   } catch (e) {

@@ -315,6 +315,35 @@ export function latestPerColumn<T extends { channel: string; store: string; sale
   return { rows: rows.filter((r) => latest.get(columnKey(r)) === r.snap_date), dates: Object.fromEntries(latest) };
 }
 
+/**
+ * 열마다 「직전 날짜에 있던 상품이 최신 날짜에 안 들어온 수」(판매가를 못 읽어 수집기가 뺐거나 적재에서 건너뛴 줄 등).
+ * 적재 응답 skipped 를 따로 저장하지 않아도 화면에서 빠진 것을 알 수 있게(12-03 2차 리뷰)
+ */
+export function droppedSincePrevious<T extends { channel: string; store: string; sales_type?: string | null; product_id: string; option_id: string; snap_date: string }>(
+  rows: readonly T[],
+): Record<string, { date: string; prev_date: string; missing: number }> {
+  const byCol = new Map<string, Map<string, Set<string>>>();
+  for (const r of rows) {
+    const col = columnKey(r);
+    const dates = byCol.get(col) ?? new Map<string, Set<string>>();
+    const keys = dates.get(r.snap_date) ?? new Set<string>();
+    keys.add(listingKey(r));
+    dates.set(r.snap_date, keys);
+    byCol.set(col, dates);
+  }
+  const out: Record<string, { date: string; prev_date: string; missing: number }> = {};
+  byCol.forEach((dates, col) => {
+    const sorted = [...dates.keys()].sort();
+    if (sorted.length < 2) return;
+    const date = sorted[sorted.length - 1];
+    const prev = sorted[sorted.length - 2];
+    const now = dates.get(date)!;
+    const missing = [...dates.get(prev)!].filter((k) => !now.has(k)).length;
+    if (missing > 0) out[col] = { date, prev_date: prev, missing };
+  });
+  return out;
+}
+
 /** 상품마다 가장 최근 줄 하나(바뀐 가격 감지의 「직전 값」. 한 판매처 화면이 빠진 날이 있어도 그 상품의 마지막 값과 비교) */
 export function latestPerListing<T extends { channel: string; store: string; product_id: string; option_id: string; snap_date: string }>(rows: readonly T[]): T[] {
   const by = new Map<string, T>();
@@ -348,8 +377,10 @@ export interface Cell {
   discount_pct: number | null;
   /** 판매가 0원 = 못 읽음(확인 필요). 개당가·마진·비교에서 뺀다 */
   price_unknown: boolean;
-  /** 이벤트·샘플가(이름에 100원딜·샘플·이벤트… 또는 다른 판매처·정상가의 10% 미만). 대표값·경보·마진에서 뺀다 */
+  /** 이벤트·샘플가(이름에 「N원딜」처럼 가격이 박혔거나 다른 판매처·정상가의 10% 미만). 대표값·경보·마진에서 뺀다 */
   promo: boolean;
+  /** 이름에 맛보기·샘플·이벤트·증정 등이 있음(표시만 「이벤트·샘플?」. 가격 조건이 안 걸리면 비교에 남는다) */
+  promo_hint: boolean;
   /** 판매가 ÷ 묶음 수(원, 반올림). 세트·묶음 수 모름·판매가 0원이면 null */
   unit_price: number | null;
   on_sale: boolean;
@@ -476,22 +507,32 @@ export const isPromoName = (text: string | null | undefined): boolean => PROMO_W
 /** 다른 판매처 판매 중 개당가·자기 정상가의 이 비율 미만이면 이벤트·샘플가로 본다 */
 export const PROMO_PRICE_RATIO = 0.1;
 /** 줄 안 칸들에 이벤트·샘플가 표시(새 칸들, 원본 불변) */
+/** 이름에 가격이 박힌 이벤트(「100원딜」). 이름만으로 이벤트가로 본다 */
+const PRICE_IN_NAME = /\d+\s*원\s*딜/;
+/**
+ * 이벤트·샘플가 표시. 이름 낱말(맛보기·이벤트·증정…)만으로는 promo_hint(「이벤트·샘플?」)만 붙이고 비교에 남긴다
+ * (너티 맛보기 세트·고네이티브 40g 맛보기는 정가 상품, 12-03 2차 리뷰). 비교에서 빼는 것(promo)은 가격 조건(10% 미만)이 걸리거나
+ * 이름에 「N원딜」처럼 가격이 박힌 경우만. 기준값은 이름 낱말이 없는 다른 판매처 칸으로 잡는다.
+ */
 export function markPromo(cells: readonly Cell[]): Cell[] {
   const byName = cells.map((c) => isPromoName(`${c.product_name ?? ""} ${c.option_name ?? ""}`));
   return cells.map((c, i) => {
-    if (byName[i]) return { ...c, promo: true, margin: null, margin_pct: null };
-    if (c.price_unknown) return c;
+    const text = `${c.product_name ?? ""} ${c.option_name ?? ""}`;
+    const hinted = byName[i] ? { ...c, promo_hint: true } : c;
+    if (PRICE_IN_NAME.test(text)) return { ...hinted, promo: true, margin: null, margin_pct: null };
+    if (c.price_unknown) return hinted;
     const others = cells.filter((o, j) => o.column !== c.column && !byName[j] && o.on_sale && !o.price_unknown && o.unit_price !== null);
     const ref = others.length ? Math.max(...others.map((o) => o.unit_price!)) : null;
     const lowVsOthers = ref !== null && c.unit_price !== null && c.unit_price < ref * PROMO_PRICE_RATIO;
     const lowVsList = c.list_price !== null && c.list_price > 0 && c.sale_price < c.list_price * PROMO_PRICE_RATIO;
-    return lowVsOthers || lowVsList ? { ...c, promo: true, margin: null, margin_pct: null } : c;
+    return lowVsOthers || lowVsList ? { ...hinted, promo: true, margin: null, margin_pct: null } : hinted;
   });
 }
 
 /** 판매처 열 하나의 대표 칸: 판매 중·가격 앎·개당가 있음 중 최저. 쿠팡 로켓그로스는 위너인 칸이 있으면 그중에서 */
 export function columnRep(cells: readonly Cell[]): Cell | null {
-  const live = cells.filter((c) => c.on_sale && !c.price_unknown && !c.promo && c.unit_price !== null && c.unit_price > 0);
+  // 화면 상태가 「판매 중」인 칸만(판매처가 판매 중이라도 재고 0 이면 「품절」이라 대표값·경보에 안 넣는다, 12-03 2차 리뷰)
+  const live = cells.filter((c) => c.on_sale && c.state === "판매 중" && !c.price_unknown && !c.promo && c.unit_price !== null && c.unit_price > 0);
   if (!live.length) return null;
   const winners = live.filter((c) => c.item_winner === true);
   const pool = winners.length && live[0].column === "coupang:rocket_growth" ? winners : live;
@@ -518,8 +559,9 @@ export function summarizeRow(cells: readonly Cell[], threshold = SPREAD_ALERT_PC
   const spread = pct(max, min);
   const alert = max >= min * (1 + threshold / 100);
   if (alert) {
-    flags.set(cheap, "low");
-    for (const c of reps) if (c !== cheap && c.unit_price! >= min * (1 + threshold / 100)) flags.set(c, "high");
+    // 최저가 동률이면 둘 다 최저
+    for (const c of reps) if (c.unit_price === min) flags.set(c, "low");
+    for (const c of reps) if (c.unit_price! >= min * (1 + threshold / 100)) flags.set(c, "high");
   }
   return {
     min, max, spread, alert, flags, reps: new Set(reps),
@@ -585,7 +627,7 @@ export function buildBoard(input: BoardInput): Board {
       listing: key, column: col, channel: r.channel, store: r.store, sales_type: r.sales_type, product_id: r.product_id, option_id: r.option_id,
       product_name: r.product_name, option_name: r.option_name, snap_date: r.snap_date,
       list_price: r.list_price, sale_price: r.sale_price, customer_price: r.customer_price, discount_pct: discountPct(r.list_price, r.sale_price),
-      price_unknown: unknownPrice, promo: false, unit_price: unit, on_sale: r.on_sale !== false, status: r.status, stock: r.stock, item_winner: r.item_winner, auto_pricing: r.auto_pricing, url: r.url,
+      price_unknown: unknownPrice, promo: false, promo_hint: false, unit_price: unit, on_sale: r.on_sale !== false, status: r.status, stock: r.stock, item_winner: r.item_winner, auto_pricing: r.auto_pricing, url: r.url,
       margin, margin_pct: margin !== null && r.sale_price > 0 ? Math.round((margin / r.sale_price) * 1000) / 10 : null,
       state: saleState(r), rep: false, flag: null, over_min: null, last_change: lastChange.get(key) ?? null,
     });
@@ -637,7 +679,9 @@ const groupOrder = (a: BoardGroup, b: BoardGroup) =>
   Number(b.alert) - Number(a.alert) || (b.top_pct ?? 0) - (a.top_pct ?? 0) || Number(b.live) - Number(a.live) ||
   BRAND_RANK[a.brand] - BRAND_RANK[b.brand] || String(a.supplier ?? "").localeCompare(String(b.supplier ?? ""), "ko") || a.product_key.localeCompare(b.product_key, "ko");
 /** 판매 중 칸 먼저, 그다음 개당가 낮은 순 */
-const cellOrder = (a: Cell, b: Cell) => Number(b.on_sale) - Number(a.on_sale) || a.sale_price - b.sale_price || (a.listing < b.listing ? -1 : 1);
+/** 0원·가격 모름·이벤트가 칸은 맨 뒤 */
+const cellOrder = (a: Cell, b: Cell) => Number(a.price_unknown || a.promo) - Number(b.price_unknown || b.promo) || Number(b.on_sale) - Number(a.on_sale)
+  || a.sale_price - b.sale_price || (a.listing < b.listing ? -1 : 1);
 /** 최근 것 먼저 */
 const changeOrder = (a: ChangeRow, b: ChangeRow) =>
   (b.snap_date ?? "").localeCompare(a.snap_date ?? "") || String(b.detected_at ?? "").localeCompare(String(a.detected_at ?? "")) || (b.id ?? 0) - (a.id ?? 0);

@@ -15,7 +15,7 @@ import { loadComponentRows } from "@/lib/product-components-server";
 import { KEY_MISSING_MESSAGE, WRONG_KEY_MESSAGE, isPermissionDenied } from "@/lib/review-cs-core";
 import {
   CHANGE_LOOKBACK_DAYS, CHANGE_TABLE, LISTING_TABLE, MAP_CHECK_DAYS, MAP_TABLE, PRICE_SETUP_MESSAGE, SNAPSHOT_LOOKBACK_DAYS,
-  buildBoard, latestPerColumn, listingKey,
+  buildBoard, droppedSincePrevious, latestPerColumn, listingKey,
   type Board, type ChangeRow, type ListingRow, type MapItem, type MapRow, type ProductInfo, type Skipped,
 } from "@/lib/price-board-core";
 import { buildCatalog, productTab, suggestListing, tabFromText, type CatalogItem, type CatalogSourceRow, type RgMapLike } from "@/lib/price-board-match";
@@ -148,7 +148,7 @@ export function productInfos(catalog: readonly CatalogItem[], costs: readonly Co
 export type BoardLoad =
   | { kind: "setup"; why: string }
   | { kind: "ok"; board: Board; dates: Record<string, string>; catalog: { key: string; sku_no: string; brand: string; supplier: string | null }[]; latest: string | null;
-    today: string; warnings: string[] };
+    today: string; warnings: string[]; dropped: Record<string, { date: string; prev_date: string; missing: number }> };
 
 /** 화면 한 번 그릴 값 전부. 재고 계산(187일 출고)은 돌리지 않는다. 하루 출고·남은 날은 화면이 이미 가진 재고 행에서 sku_no 로 붙인다 */
 export async function loadBoard(): Promise<BoardLoad> {
@@ -193,7 +193,9 @@ export async function loadBoard(): Promise<BoardLoad> {
   const components = compSrc.rows;
   const rg = rgSrc.rows;
 
-  const { rows, dates } = latestPerColumn((listings as Record<string, unknown>[]).map(normalizeListing));
+  const allRows = (listings as Record<string, unknown>[]).map(normalizeListing);
+  const { rows, dates } = latestPerColumn(allRows);
+  const dropped = droppedSincePrevious(allRows);
   const catalog = buildCatalog(wk as CatalogSourceRow[]);
   const ctx = { catalog, components, rgMap: rg as RgMapLike[] };
   const board = buildBoard({
@@ -206,7 +208,7 @@ export async function loadBoard(): Promise<BoardLoad> {
     listingTab: (r) => tabFromText(r.brand, r.product_name),
   });
   return {
-    kind: "ok", board, dates, latest, today: kstDate(), warnings,
+    kind: "ok", board, dates, latest, today: kstDate(), warnings, dropped,
     catalog: catalog.map((c) => ({ key: c.key, sku_no: c.sku_no, brand: c.brand, supplier: c.supplier })),
   };
 }

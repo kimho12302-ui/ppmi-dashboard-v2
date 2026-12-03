@@ -112,7 +112,9 @@ function Ready({ data, tabKey, own, stock, busy, notice, save, reload }: {
   const shown = alertOnly ? live.filter((g) => g.alert) : live;
   const alerts = live.filter((g) => g.alert);
   // 칸이 하나도 없는 판매처 열은 숨긴다(이 탭 기준)
-  const used = new Set(groups.flatMap((g) => g.rows.flatMap((r) => Object.keys(r.cells).filter((k) => r.cells[k].length))));
+  // 화면에 실제로 그리는 제품(접힌 「판매 중인 칸 없는 제품」은 펼쳤을 때만) 기준으로 열을 고른다(카페24 열이 통째로 「-」로 남던 것, 12-03 2차 리뷰)
+  const drawn = [...shown, ...(showIdle && !alertOnly ? idle : [])];
+  const used = new Set(drawn.flatMap((g) => g.rows.flatMap((r) => Object.keys(r.cells).filter((k) => r.cells[k].length))));
   const cols = data.columns.filter((c) => used.has(c.key));
   const hiddenCols = data.columns.filter((c) => !used.has(c.key));
   const showCost = groups.some((g) => g.rows.some((r) => r.bundle_cost !== null));
@@ -166,7 +168,7 @@ function Ready({ data, tabKey, own, stock, busy, notice, save, reload }: {
           칸의 큰 숫자는 묶음이면 개당가, 낱개면 판매가(판매자 즉시할인을 뺀, 상품 페이지에 보이는 값)입니다. 작은 줄: 판매가·할인율, 정상가(할인 전), 쿠폰까지 뺀 고객가(판매처가 알려 줄 때만).
           판매처끼리 비교는 판매처마다 대표값 하나로만 합니다: 판매 중인 옵션 중 개당가 최저(쿠팡 로켓그로스는 위너인 옵션 우선). 같은 판매처의 다른 옵션·판매 안 하는 옵션은 접혀 있고 비교·색에서 빠집니다.
           판매 중인 판매처가 2곳 미만이면 「비교 대상 없음」. 차이 경보: 최고 대표값이 최저의 {SPREAD_ALERT_PCT}% 이상 비쌈(최저 칸 파랑, 비싼 칸 주황). 개당가 비교는 판매가로만 냅니다(쿠팡만 고객가를 알아서 고객가로 비교하면 쿠팡만 싸게 보임).
-          이름에 100원딜·샘플·이벤트·프로모션·증정 등이 있거나 다른 판매처·정상가의 10% 미만인 칸은 「이벤트·샘플가」로 보이고 대표값·경보·마진에서 빠집니다. 판매가 0원은 못 읽은 값으로 보고 「0원(확인 필요)」로 보이며 개당가·마진·비교·변경 이력에서 뺍니다. 원가는 설정 &gt; 재고 &gt; 원가 × 묶음 수, 마진 = 판매 중 최저 판매가 − 원가(판매처 수수료·배송비 빼기 전).
+          다른 판매처·정상가의 10% 미만이거나 이름에 「100원딜」처럼 가격이 박힌 칸은 「이벤트·샘플가」로 보이고 대표값·경보·마진에서 빠집니다. 이름에 맛보기·샘플·이벤트 등만 있으면 「이벤트·샘플?」 표시만 하고 비교에 넣습니다. 판매처 상태가 판매 중이어도 재고 0(품절)인 칸은 대표값에서 빠집니다. 판매가 0원은 못 읽은 값으로 보고 「0원(확인 필요)」로 보이며 개당가·마진·비교·변경 이력에서 뺍니다. 원가는 설정 &gt; 재고 &gt; 원가 × 묶음 수, 마진 = 판매 중 최저 판매가 − 원가(판매처 수수료·배송비 빼기 전).
           가격은 아침 수집이 하루 한 번 쌓고, 전날과 다르면 「바뀐 가격」 이력에 남습니다. 대시보드에서 판매처 가격을 바꾸는 기능은 아직 없습니다.
         </p>
       </FinePrint>
@@ -174,6 +176,11 @@ function Ready({ data, tabKey, own, stock, busy, notice, save, reload }: {
         <div className="rounded-lg border px-3 py-2 text-xs space-y-0.5" style={{ background: "var(--sig-warn-surface)", borderColor: "var(--sig-warn-border)", color: "var(--sig-warn)" }}>
           {data.warnings.map((w) => <p key={w}>{w}</p>)}
         </div>
+      )}
+      {Object.keys(data.dropped ?? {}).length > 0 && (
+        <p className="text-xs" style={{ color: "var(--sig-warn)" }}>
+          직전 수집에 있던 상품이 이번에 안 들어옴(판매가를 못 읽었을 수 있음): {Object.entries(data.dropped ?? {}).map(([k, v]) => `${label(k)} ${v.missing}개(${md(v.prev_date)} → ${md(v.date)})`).join(", ")}
+        </p>
       )}
       {stale.length > 0 && (
         <p className="text-xs" style={{ color: "var(--sig-warn)" }}>
