@@ -11,6 +11,7 @@ import {
 } from "@/lib/inventory";
 import { OptionRunwayBar, RunwayAxis } from "./runway-bar";
 import { CoupangOptionChart } from "./coupang-option-chart";
+import { ProductName } from "./product-name";
 import { STATUS_TONE, fmtInt, md, type InventoryResponse, type Tone } from "./inventory-ui";
 
 type Ready = Exclude<InventoryResponse, { setupNeeded: true }>;
@@ -193,11 +194,16 @@ function OptionRow({ o, open, onToggle }: { o: CoupangOptionRow; open: boolean; 
     <tr className={`border-t align-top cursor-pointer hover:bg-muted/30 ${open ? "bg-muted/30" : ""} ${dim ? "text-muted-foreground" : ""}`}
       onClick={onToggle} tabIndex={0} aria-expanded={open}
       onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onToggle(); } }}>
-      <td className="px-2 py-1.5 text-left max-w-[180px]">
+      <td className="px-2 py-1.5 text-left min-w-[140px] max-w-[200px]">
         {o.unmapped ? (
           <span style={{ color: "var(--sig-warn)" }} title="짝짓기 표에 없는 옵션이라 제품별 표의 쿠팡 재고에서 빠져 있습니다">짝 없음</span>
         ) : (
-          o.products.map((p) => <span key={p.sku_no} className="block truncate" title={`위킵 SKU ${p.sku_no}`}>{p.name}{o.products.length > 1 ? ` ×${p.qty}` : ""}</span>)
+          o.products.map((p) => (
+            <span key={p.sku_no} className="flex items-baseline gap-1 min-w-0">
+              <ProductName name={p.name} full={`${p.name} · 위킵 SKU ${p.sku_no}`} />
+              {o.products.length > 1 && <span className="shrink-0 whitespace-nowrap">×{p.qty}</span>}
+            </span>
+          ))
         )}
         {o.needs_review && <span className="block text-[10px]" style={{ color: "var(--sig-warn)" }} title="이름으로 추정한 짝. 볼트 짝짓기 초안에서 확인">짝 확인 필요</span>}
       </td>

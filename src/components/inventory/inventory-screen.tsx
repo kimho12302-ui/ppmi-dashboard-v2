@@ -21,10 +21,14 @@ import {
   GROUPS, SCALE_TONE, STATUS_TONE, coupangSourceLabel, coupangText, fmtInt, fmtManWon, fmtSpeed, fmtWon, md, scaleTitle, type InventoryResponse, type InventoryRowX,
 } from "./inventory-ui";
 import { ExpiryCell, ExpiryInline, expiryMobileText } from "./expiry-cell";
+import { ProductName } from "./product-name";
 
 /** 데스크톱 표 칸 너비 (머리줄과 행이 같은 값을 쓴다) */
 // 유통기한(2026-12-02, expiry-cell.tsx)은 2xl(1536px~)에서만 맨 끝 칸. 그보다 좁으면 상품명 아래 한 줄(칸을 늘 두면 1366~1440 에서 상품명 칸이 거의 0)
-const COLS = "md:grid-cols-[minmax(0,1.5fr)_56px_72px_60px_80px_68px_minmax(200px,2.1fr)_44px_74px_92px_84px] 2xl:grid-cols-[minmax(0,1.5fr)_56px_72px_60px_80px_68px_minmax(200px,2.1fr)_44px_74px_92px_84px_88px]";
+// 2026-12-03 「상품명이 잘려 어느 상품인지 모른다」: 남은 날 막대 칸 최소를 200 → 180px 로 줄여 상품명 칸을 넓힘(1366 에서 약 130px).
+//   이름은 두 줄까지, 용량은 아래 줄 맨 앞에 진하게(product-name.tsx).
+//   표(한 줄 격자)는 1360px 폭부터. 그보다 좁으면 상품명 칸이 50px 아래로 줄거나(1280) 칸 최소 합(약 890px)이 안 들어가 오른쪽이 잘리므로 휴대폰처럼 세 줄로
+const COLS = "min-[1360px]:grid-cols-[minmax(0,1.5fr)_56px_72px_60px_80px_68px_minmax(180px,2.1fr)_44px_74px_92px_84px] 2xl:grid-cols-[minmax(0,1.5fr)_56px_72px_60px_80px_68px_minmax(200px,2.1fr)_44px_74px_92px_84px_88px]";
 
 export function InventoryScreen() {
   const [data, setData] = useState<InventoryResponse | null>(null);
@@ -394,7 +398,7 @@ function ValueCard({ cards }: { cards: ReturnType<typeof buildCards> }) {
 
 function HeaderRow() {
   return (
-    <div className={`hidden md:grid ${COLS} gap-2 items-end px-4 py-1.5 bg-muted/40 text-[11px] text-muted-foreground`}>
+    <div className={`hidden min-[1360px]:grid ${COLS} gap-2 items-end px-4 py-1.5 bg-muted/40 text-[11px] text-muted-foreground`}>
       <span>상품</span><span className="text-right">위킵</span><span className="text-right">쿠팡</span><span className="text-right">이동·내부</span>
       <span className="text-right">입고 예정</span><span className="text-right">하루 출고</span><RunwayAxis /><span className="text-right">소진일</span>
       <span>상태</span><span className="text-right" title="최근 90일 판매 매출 기준 ABC 등급">판매 규모</span><span className="text-right">재고 가치</span>
@@ -431,21 +435,19 @@ function Row({ row, asOf, first, active, onClick }: { row: InventoryRowX; asOf: 
   const both = row.coupang !== null && row.coupang_per_day !== null;
   const name = (
     <span className="min-w-0">
-      <span className="block truncate text-sm">{row.bare_name}</span>
-      <span className="block truncate text-[11px] text-muted-foreground">
-        {[row.supplier, ...row.tags.filter((t) => t === "파손" || t === "마케팅용"), row.note ? `메모: ${row.note}` : null,
+      <ProductName name={row.bare_name} full={row.name}
+        sub={[row.supplier, ...row.tags.filter((t) => t === "파손" || t === "마케팅용"), row.note ? `메모: ${row.note}` : null,
           row.confidence !== "확실" && !row.confirmed ? `매칭 ${row.confidence}` : null,
-          row.held ? (row.last_shipout ? `마지막 출고 ${md(row.last_shipout)}` : "읽은 기간 출고 없음") : null].filter(Boolean).join(" · ") || BRAND_LABEL[row.brand]}
-      </span>
+          row.held ? (row.last_shipout ? `마지막 출고 ${md(row.last_shipout)}` : "읽은 기간 출고 없음") : null].filter(Boolean).join(" · ") || BRAND_LABEL[row.brand]} />
       <OptionAlertBadge row={row} />
-      <span className="hidden md:block 2xl:hidden"><ExpiryInline expiry={row.expiry} /></span>
+      <span className="hidden min-[1360px]:block 2xl:hidden"><ExpiryInline expiry={row.expiry} /></span>
     </span>
   );
   return (
     <button type="button" onClick={onClick} aria-expanded={active} data-tour={first ? "inventory-row" : undefined}
       className={`w-full text-left border-t first:border-t-0 px-3 sm:px-4 py-2 hover:bg-muted/40 ${active ? "bg-muted/50" : ""}`}>
       {/* 데스크톱: 한 줄 */}
-      <div className={`hidden md:grid ${COLS} gap-2 items-center num text-xs`}>
+      <div className={`hidden min-[1360px]:grid ${COLS} gap-2 items-center num text-xs`}>
         {name}
         <span className="text-right">{fmtInt(row.available)}{both && <span className="block text-[10px] text-muted-foreground">{fmtDays(row.runway_wekeep)}</span>}</span>
         <span className="text-right text-muted-foreground" title={coupangTitle(row)}>
@@ -469,7 +471,7 @@ function Row({ row, asOf, first, active, onClick }: { row: InventoryRowX; asOf: 
         <span className="hidden 2xl:block text-right"><ExpiryCell expiry={row.expiry} /></span>
       </div>
       {/* 휴대폰: 세 줄 */}
-      <div className="md:hidden space-y-1.5">
+      <div className="min-[1360px]:hidden space-y-1.5">
         <div className="flex items-start gap-2">{name}<span className="ml-auto shrink-0 flex items-center gap-1"><ScaleBadge row={row} /><Badge status={row.status} coupangMissing={row.coupang_missing} /></span></div>
         <RunwayBar row={row} asOf={asOf} />
         <p className="num text-[11px] text-muted-foreground">

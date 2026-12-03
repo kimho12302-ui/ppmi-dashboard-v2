@@ -523,6 +523,25 @@ export function parseWekeepName(name: string): { brand: InvBrand; supplier: stri
   return { brand, supplier: isSaip ? supplierTag : brand === "nutty" ? "너티" : null, tags, bare: rest };
 }
 
+// ── 상품명 끝의 용량·구분 (2026-12-03 김호 「상품명이 잘려 어느 상품인지 모른다」) ──
+// 같은 이름에 100g · 7kg · (미디움) 12kg 처럼 용량만 다른 SKU 가 여럿이라 끝 토막은 절대 자르지 않고 따로 진하게 보인다.
+/** 끝에서 떼어 낼 토막 하나: (괄호) · 숫자+단위 · 크기 말 · ×묶음. 앞은 띄어쓰기여야 한다 */
+const SIZE_TOKEN = /\s+(\([^()]*\)|[\d.,]+\s*(?:kg|mg|ml|g|l|개입|개|매|입|본입|봉|팩|포|정|캔|병|박스|칸|세트|ea)|미니|미디움|미디엄|스몰|라지|맥시|[x×*]\s*\d+)$/i;
+/** 끝 토막을 최대 이만큼 뗀다(「퀴노아 캣 유리너리 오리 50g 5개」 → 「50g 5개」) */
+const SIZE_TOKENS_MAX = 3;
+/** 상품명 → 앞 이름 + 끝 용량·구분. 끝 토막이 없으면 tail 은 빈 문자열(앞 이름이 비게 되면 떼지 않음) */
+export function splitSizeTail(name: string): { head: string; tail: string } {
+  let head = String(name ?? "").trim();
+  const tail: string[] = [];
+  for (let i = 0; i < SIZE_TOKENS_MAX; i += 1) {
+    const m = head.match(SIZE_TOKEN);
+    if (!m || m.index === undefined || m.index === 0) break;
+    tail.unshift(m[1]);
+    head = head.slice(0, m.index).trimEnd();
+  }
+  return { head, tail: tail.join(" ") };
+}
+
 /** 「[파손]」「[마케팅용]」 머리표가 붙은 위킵 상품명(판매 재고가 아닌 따로 둔 재고) */
 export function isTaggedName(name: string): boolean {
   return parseWekeepName(name).tags.some((t) => t === "파손" || t === "마케팅용");

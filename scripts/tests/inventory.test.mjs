@@ -7,7 +7,7 @@ import {
   computeInventory, forecastLine, dailyThrough, DEFAULT_THRESHOLDS, coupangWindowFor, isRealDate, extractSheetCosts, matchSheetCosts,
   gradeByCumulative, buildBrandTabs, inBrandTab, ownSaipTabs, supplierFromName, summarizeCoupangRg,
   rgOptionStatus, rgOptionRunway, pendingRgInbounds, rgOptionAlerts, RG_OPTION_SOON_DAYS,
-  lastBatchFor, arrivalBatches, underOneBatch, oneBatchReason,
+  lastBatchFor, arrivalBatches, underOneBatch, oneBatchReason, splitSizeTail,
 } from "../../src/lib/inventory.ts";
 
 const day = (ymd, sku, o = {}) => ({
@@ -846,4 +846,19 @@ test("computeInventory: 소량 과재고는 정상으로, 이유 앞에 한 번 
   assert.deepEqual(by.S.last_batch, { qty: 5, date: "2026-09-20", basis: "order" });
   assert.equal(by.B.status, "over");
   assert.equal(res.cards.card.over, res.rows.filter((r) => r.status === "over").length);
+});
+
+test("상품명 끝 용량·구분 떼기: (미디움) 12kg · 미니 2.5kg · 12Kg · 50g 5개 · 용량 없음", () => {
+  assert.deepEqual(splitSizeTail("오션 독 대구&오렌지 (미디움) 12kg"), { head: "오션 독 대구&오렌지", tail: "(미디움) 12kg" });
+  assert.deepEqual(splitSizeTail("퀴노아 독 오리 코코넛 강황 미니 2.5kg"), { head: "퀴노아 독 오리 코코넛 강황", tail: "미니 2.5kg" });
+  assert.deepEqual(splitSizeTail("파미나 N&D 펌킨 멧돼지&사과 12Kg"), { head: "파미나 N&D 펌킨 멧돼지&사과", tail: "12Kg" });
+  assert.deepEqual(splitSizeTail("퀴노아 캣 유리너리 오리 50g 5개"), { head: "퀴노아 캣 유리너리 오리", tail: "50g 5개" });
+  assert.deepEqual(splitSizeTail("아이언펫 배변봉투 2개입"), { head: "아이언펫 배변봉투", tail: "2개입" });
+  assert.deepEqual(splitSizeTail("너티사운드_냠 1본입"), { head: "너티사운드_냠", tail: "1본입" });
+  assert.deepEqual(splitSizeTail("오션 독 대구&오렌지"), { head: "오션 독 대구&오렌지", tail: "" });
+  // 띄어쓰기 없이 붙은 괄호·이름 전체가 토막인 것은 떼지 않음
+  assert.deepEqual(splitSizeTail("000000(박스단위)"), { head: "000000(박스단위)", tail: "" });
+  assert.deepEqual(splitSizeTail("스몰브리드 독 치킨 1.5kg"), { head: "스몰브리드 독 치킨", tail: "1.5kg" });
+  assert.deepEqual(splitSizeTail("12kg"), { head: "12kg", tail: "" });
+  assert.deepEqual(splitSizeTail("폼텍 LS-3102 200매 40칸 바코드용 라벨지"), { head: "폼텍 LS-3102 200매 40칸 바코드용 라벨지", tail: "" });
 });
