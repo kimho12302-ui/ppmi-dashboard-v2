@@ -122,7 +122,7 @@ export function ProductStockChart({ row, asOf, data, failed, days, onDays }: Pro
                 <Line type="linear" dataKey="forecast" stroke={FORECAST_COLOR} strokeWidth={1.8} strokeDasharray="5 4" dot={false}
                   connectNulls={false} isAnimationActive={false} {...activeDotProps} />
                 {(["plan0", "plan1"] as const).map((k) => (
-                  <Line key={k} type="linear" dataKey={k} stroke={PLAN_COLOR} strokeWidth={1.6} strokeDasharray="2 3" dot={false}
+                  <Line key={k} type="linear" dataKey={k} stroke={PLAN_COLOR} strokeWidth={2} strokeDasharray="4 3" dot={false}
                     connectNulls={false} isAnimationActive={false} activeDot={false} />
                 ))}
                 {planRows.filter((r) => dates.has(r.date)).map((r) => (

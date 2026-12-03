@@ -21,11 +21,12 @@ export function OrderCompareTable({ view }: { view: CompareView }) {
         ? <p className="px-2 py-1.5 text-[11px] text-muted-foreground">이 기간에 {order ? "발주" : "입고"}가 없습니다. 기간을 넓혀 보세요.</p>
         : (
           <div className="max-h-48 overflow-auto">
-            <table className="w-full text-xs num">
+            {/* 좁은 화면(375)에서는 칸을 접지 않고 옆으로 밀어 본다 */}
+            <table className="w-full min-w-[30rem] text-xs num">
               <thead className="sticky top-0 bg-card text-muted-foreground">
                 <tr>
                   {[order ? "발주일" : "입고일", order ? "발주 수량" : "입고 수량", "그때 예상 하루", "실제 하루", "차이"].map((h) => (
-                    <th key={h} className="px-2 py-1 text-right first:text-left font-medium">{h}</th>
+                    <th key={h} className="px-2 py-1 text-right first:text-left font-medium whitespace-nowrap">{h}</th>
                   ))}
                 </tr>
               </thead>
@@ -41,12 +42,12 @@ function CompareLine({ r, order }: { r: CompareRow; order: boolean }) {
   const span = r.actualFrom > r.actualTo ? "구간 없음" : `${md(r.actualFrom)} ~ ${md(r.actualTo)}${r.ongoing ? " 진행 중" : ""}`;
   return (
     <tr className="border-t align-top">
-      <td className="px-2 py-1 text-left">
+      <td className="px-2 py-1 text-left whitespace-nowrap">
         {r.date}
         {!order && r.through !== r.date && <span className="block text-[10px] text-muted-foreground">~{md(r.through)} 나눠 들어옴</span>}
         {order && r.suppliers.length > 0 && <span className="block text-[10px] text-muted-foreground">{r.suppliers.join(" · ")}</span>}
       </td>
-      <td className="px-2 py-1 text-right">{fmtInt(r.qty)}개</td>
+      <td className="px-2 py-1 text-right whitespace-nowrap">{fmtInt(r.qty)}개</td>
       <td className="px-2 py-1 text-right">
         {r.expected === null ? <span className="text-muted-foreground">판단 불가</span> : `${fmt1(r.expected)}개`}
         <span className="block text-[10px] text-muted-foreground">

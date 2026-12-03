@@ -13,7 +13,7 @@ export const ARRIVAL_COLOR = "#2563eb";
 /** 바닥 빨간 줄(재고 0·판매중지) */
 export const FLAG_COLOR = "var(--sig-danger)";
 /** 발주(입고) 때 예상 점선과 ◆(제품별 상세 그래프, 2026-12-03). 오늘부터 예상(주황)과 다른 색 */
-export const PLAN_COLOR = "#7c3aed";
+export const PLAN_COLOR = "#8b5cf6";
 /** 추정·이어 그린 막대 투명도(기록 막대보다 옅게) */
 export const EST_OPACITY = 0.35;
 
