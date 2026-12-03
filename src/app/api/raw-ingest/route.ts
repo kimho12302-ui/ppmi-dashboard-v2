@@ -98,9 +98,10 @@ async function postImpl(req: NextRequest) {
   if (body.source === "listing-price") {
     const denied = collectorKeyDenied(req, false);
     if (denied) return denied;
-    const v = validateListingRows(body.rows);
+    // 판매가 없는 줄(못 읽음)은 그 줄만 건너뛰고 응답 skipped 에 센다. 한국 날짜 오늘보다 뒤 snap_date 는 400
+    const v = validateListingRows(body.rows, kstDate());
     if (!v.ok) return NextResponse.json({ error: v.error, details: v.details }, { status: 400 });
-    const res = await ingestListingPrice(v.value);
+    const res = await ingestListingPrice(v.value, v.skipped);
     return NextResponse.json(res.body, { status: res.status });
   }
 

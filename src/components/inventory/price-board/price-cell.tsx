@@ -22,7 +22,9 @@ export function PriceCell({ cell, bundle }: { cell: Cell; bundle: number | null 
     <div className={`rounded-md border px-2 py-1.5 text-left ${cell.on_sale ? "" : "opacity-50"}`} title={title}
       style={tone ? { background: tone.surface, borderColor: tone.border } : { borderColor: "var(--border)" }}>
       <div className="flex items-baseline gap-1.5">
-        <span className="num text-sm font-semibold" style={tone ? { color: tone.color } : undefined}>{won(cell.sale_price)}</span>
+        {cell.price_unknown
+          ? <span className="text-sm font-semibold" style={{ color: "var(--sig-warn)" }} title="판매가 0원은 못 읽은 값으로 봅니다. 개당가·마진·비교에서 뺐습니다">0원(확인 필요)</span>
+          : <span className="num text-sm font-semibold" style={tone ? { color: tone.color } : undefined}>{won(cell.sale_price)}</span>}
         {cell.discount_pct ? <span className="num text-[10px] text-muted-foreground">{cell.discount_pct}%</span> : null}
         {cell.url && (
           <a href={cell.url} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()}
@@ -32,7 +34,7 @@ export function PriceCell({ cell, bundle }: { cell: Cell; bundle: number | null 
       {cell.list_price !== null && cell.list_price > cell.sale_price && (
         <div className="num text-[10px] text-muted-foreground"><span className="line-through">{won(cell.list_price)}</span> 정상가</div>
       )}
-      {bundle !== null && bundle > 1 && <div className="num text-[11px]">개당 {won(cell.unit_price)}</div>}
+      {bundle !== null && bundle > 1 && !cell.price_unknown && <div className="num text-[11px]">개당 {won(cell.unit_price)}</div>}
       {showCustomer && <div className="num text-[10px] text-muted-foreground" title="쿠폰까지 뺀 값(판매처가 알려 줄 때만). 개당가 비교에는 안 씀">고객가 {won(cell.customer_price)}</div>}
       <div className="flex flex-wrap gap-x-1.5 text-[10px] text-muted-foreground">
         {!cell.on_sale && <span>{cell.status || "판매 안 함"}</span>}

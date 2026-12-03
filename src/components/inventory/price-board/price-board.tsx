@@ -7,7 +7,7 @@
 //   가격 쓰기(대시보드에서 판매처 가격 바꾸기)는 없다(김호 결정 대기). 칸 부품(price-cell.tsx)에 「수정」을 붙일 자리만 둔다.
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { inBrandTab } from "@/lib/inventory";
-import { SPREAD_ALERT_PCT, brandGuess, type BoardGroup, type BoardRow, type Cell } from "@/lib/price-board-core";
+import { SPREAD_ALERT_PCT, isStaleColumn, type BoardRow, type Cell } from "@/lib/price-board-core";
 import { FinePrint } from "@/components/ui/fine-print";
 import { fmtInt, fmtSpeed, md, type InventoryRowX } from "../inventory-ui";
 import { PriceCell, FLAG_TONE } from "./price-cell";
@@ -102,29 +102,31 @@ function Ready({ data, tabKey, own, stock, busy, notice, open, setOpen, alertOnl
   const groups = useMemo(() => data.groups.filter((g) => inBrandTab({ brand: g.brand, supplier: g.supplier }, tabKey, own)), [data.groups, tabKey, own]);
   const shown = alertOnly ? groups.filter((g) => g.alert) : groups;
   const alerts = groups.filter((g) => g.alert).length;
-  const unmatched = useMemo(() => data.unmatched.filter((u) => {
-    if (tabKey === "all") return true;
-    const c = u.suggested?.sku_no ? data.catalog.find((x) => x.sku_no === u.suggested!.sku_no) : null;
-    const brand = c ? (c.brand as BoardGroup["brand"]) : brandGuess(u.brand);
-    return inBrandTab({ brand, supplier: c?.supplier ?? (brand === "nutty" ? "너티" : null) }, tabKey, own);
-  }), [data.unmatched, data.catalog, tabKey, own]);
+  // 브랜드 탭은 서버가 정한다(u.tab: 제안 제품 → 수집기 brand 글자·상품명). 못 정한 것은 「전체」 탭에만 보이고 다른 탭에서는 개수만
+  const unmatched = useMemo(() => data.unmatched.filter((u) => tabKey === "all" || (!!u.tab && inBrandTab(u.tab, tabKey, own))), [data.unmatched, tabKey, own]);
+  const untabbed = tabKey === "all" ? 0 : data.unmatched.filter((u) => !u.tab).length;
   const cols = data.columns;
   const colLabel = (k: string) => cols.find((c) => c.key === k)?.label ?? k;
-  const stale = (d: string | null) => !!d && !!data.latest && d < data.latest;
+  const stale = (d: string | null) => isStaleColumn(d, data.today);
 
   return (
     <div className="space-y-3">
       <FinePrint id="inventory-price-rule" tour="inventory-price-rule"
-        summary={<>개당가 = 판매가 ÷ 묶음 수 · 판매처끼리 {SPREAD_ALERT_PCT}% 넘게 차이 나면 색 · 마진은 수수료 빼기 전</>}
+        summary={<>개당가 = 판매가 ÷ 묶음 수 · 판매처끼리 {SPREAD_ALERT_PCT}% 이상 차이 나면 색 · 마진은 수수료 빼기 전</>}
         after={<button type="button" onClick={reload} className="underline underline-offset-2 text-foreground">새로 읽기</button>}>
         <p>
           칸의 큰 숫자는 판매가(판매자 즉시할인을 뺀, 상품 페이지에 보이는 값)입니다. 작은 줄: 정상가(할인 전)와 할인율, 묶음이면 개당가, 쿠폰까지 뺀 고객가(판매처가 알려 줄 때만, 판매가와 다를 때).
-          개당가 비교와 차이 경보는 판매가로만 냅니다(쿠팡만 고객가를 알아서 고객가로 비교하면 쿠팡만 싸게 보임). 판매중지·품절 칸은 흐리게 보이고 비교에서 빠집니다.
+          판매가 0원은 못 읽은 값으로 보고 「0원(확인 필요)」로 보이며 개당가·마진·비교·변경 이력에서 뺍니다. 개당가 비교와 차이 경보는 판매가로만 냅니다(쿠팡만 고객가를 알아서 고객가로 비교하면 쿠팡만 싸게 보임). 판매중지·품절 칸은 흐리게 보이고 비교에서 빠집니다.
           차이 경보: 같은 묶음 수 줄에서 판매 중인 판매처가 둘 이상이고 최저 개당가 대비 최고가 {SPREAD_ALERT_PCT}% 이상. 최저 칸은 파랑, 기준 넘게 비싼 칸은 주황.
           원가는 설정 &gt; 재고 &gt; 원가(시트 정본) × 묶음 수, 마진 = 판매 중 최저 판매가 − 원가(판매처 수수료·배송비 빼기 전). 하루 출고·남은 날은 재고 표와 같은 값입니다.
           가격은 아침 수집이 판매처 화면에서 읽어 하루 한 번 쌓이고, 전날과 다르면 「바뀐 가격」 이력에 남습니다. 대시보드에서 판매처 가격을 바꾸는 기능은 아직 없습니다.
         </p>
       </FinePrint>
+      {data.warnings.length > 0 && (
+        <div className="rounded-lg border px-3 py-2 text-xs" style={{ background: "var(--sig-warn-surface)", borderColor: "var(--sig-warn-border)", color: "var(--sig-warn)" }}>
+          {data.warnings.join(" · ")}
+        </div>
+      )}
       {notice && <p className="text-xs" style={{ color: notice.startsWith("저장 못 함") ? "var(--sig-danger)" : "var(--muted-foreground)" }}>{notice}</p>}
 
       <section data-tour="inventory-price-table" className="rounded-xl border bg-card overflow-hidden">
@@ -134,7 +136,7 @@ function Ready({ data, tabKey, own, stock, busy, notice, open, setOpen, alertOnl
           {alerts > 0 && (
             <button type="button" onClick={() => setAlertOnly(!alertOnly)} aria-pressed={alertOnly}
               className="rounded-md border px-2 py-0.5 text-xs" style={{ color: FLAG_TONE.high.color, borderColor: FLAG_TONE.high.border, background: alertOnly ? FLAG_TONE.high.surface : undefined }}>
-              차이 {SPREAD_ALERT_PCT}% 넘는 제품 {alerts}{alertOnly ? " · 전체 보기" : ""}
+              차이 {SPREAD_ALERT_PCT}% 이상 제품 {alerts}{alertOnly ? " · 전체 보기" : ""}
             </button>
           )}
           {data.out_of_scope > 0 && <span className="ml-auto text-xs text-muted-foreground" title="밸런스랩 스토어는 재고 화면 범위 밖이라 표에 넣지 않음">범위 밖 {data.out_of_scope}개 제외</span>}
@@ -153,8 +155,8 @@ function Ready({ data, tabKey, own, stock, busy, notice, open, setOpen, alertOnl
                     <th key={c.key} className="text-left font-normal px-1.5 py-1.5 min-w-[130px]">
                       <span className="block text-foreground">{c.label}</span>
                       <span className="num text-[10px]" style={stale(c.snap_date) ? { color: "var(--sig-warn)" } : undefined}
-                        title={stale(c.snap_date) ? "이 판매처는 최근 수집에서 빠져 옛 날짜 값입니다" : "이 판매처 가격을 읽은 날"}>
-                        {md(c.snap_date)} 읽음
+                        title={!c.snap_date ? "이 판매처 가격 수집이 아직 없습니다" : stale(c.snap_date) ? "읽은 날이 한국 날짜 오늘보다 하루 넘게 지났습니다(수집이 멈췄을 수 있음)" : "이 판매처 가격을 읽은 날"}>
+                        {c.snap_date ? `${md(c.snap_date)} 읽음` : "수집 없음"}
                       </span>
                     </th>
                   ))}
@@ -200,6 +202,7 @@ function Ready({ data, tabKey, own, stock, busy, notice, open, setOpen, alertOnl
         )}
       </section>
 
+      {untabbed > 0 && <p className="text-xs text-muted-foreground">브랜드를 못 정한 연결 안 된 상품 {untabbed}개는 「전체」 탭에서 보입니다.</p>}
       <UnmatchedTable items={unmatched} catalog={data.catalog} columnLabel={colLabel} busy={busy} onSave={(p) => save(p)} />
     </div>
   );

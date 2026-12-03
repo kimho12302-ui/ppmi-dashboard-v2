@@ -14,11 +14,12 @@ import { kstDate } from "@/lib/date";
 import { loadComponentRows } from "@/lib/product-components-server";
 import { KEY_MISSING_MESSAGE, WRONG_KEY_MESSAGE, isPermissionDenied } from "@/lib/review-cs-core";
 import {
-  CHANGE_LOOKBACK_DAYS, CHANGE_TABLE, DIFF_LOOKBACK_DAYS, LISTING_TABLE, MAP_CHECK_DAYS, MAP_TABLE, PRICE_SETUP_MESSAGE, SNAPSHOT_LOOKBACK_DAYS,
-  buildBoard, dedupeListingRows, diffSnapshots, groupForDiff, latestPerColumn, latestPerListing, listingKey,
-  type Board, type ChangeRow, type ListingRow, type MapItem, type MapRow, type ProductInfo,
+  CHANGE_LOOKBACK_DAYS, CHANGE_TABLE, LISTING_TABLE, MAP_CHECK_DAYS, MAP_TABLE, PRICE_SETUP_MESSAGE, SNAPSHOT_LOOKBACK_DAYS,
+  buildBoard, latestPerColumn, listingKey,
+  type Board, type ChangeRow, type ListingRow, type MapItem, type MapRow, type ProductInfo, type Skipped,
 } from "@/lib/price-board-core";
-import { buildCatalog, suggestListing, type CatalogItem, type CatalogSourceRow, type RgMapLike } from "@/lib/price-board-match";
+import { buildCatalog, productTab, suggestListing, tabFromText, type CatalogItem, type CatalogSourceRow, type RgMapLike } from "@/lib/price-board-match";
+import { IngestStepError, runListingIngest, type IngestPort } from "@/lib/price-board-ingest";
 
 type DbError = { code?: string; message?: string } | null | undefined;
 export type Outcome = { status: number; body: Record<string, unknown> };
@@ -58,58 +59,50 @@ function normalizeListing(r: Record<string, unknown>): ListingRow {
   };
 }
 
-/**
- * 같은 (판매처, 스토어)에서 snap_date 보다 앞선 줄 중 상품마다 가장 최근 값(최근 DIFF_LOOKBACK_DAYS 일).
- * 날짜 하나로 고르지 않는다: 쿠팡 판매자배송·로켓그로스처럼 한 스토어의 조각이 따로 들어와 어제 한쪽이 빠졌어도
- * 그 상품의 마지막 값과 비교한다.
- */
-async function previousValues(db: SupabaseClient, channel: string, store: string, snapDate: string): Promise<{ date: string | null; rows: ListingRow[] }> {
-  const rows = await fetchAll<Record<string, unknown>>(
-    db.from(LISTING_TABLE).select("snap_date,channel,store,product_id,option_id,list_price,sale_price,customer_price")
-      .eq("channel", channel).eq("store", store).lt("snap_date", snapDate).gte("snap_date", addDays(snapDate, -DIFF_LOOKBACK_DAYS))
-      .order("snap_date").order("product_id"),
-    "option_id",
-  );
-  const last = latestPerListing(rows.map(normalizeListing));
-  const date = last.reduce<string | null>((m, r) => (m === null || r.snap_date > m ? r.snap_date : m), null);
-  return { date, rows: last };
+/** 적재 흐름(src/lib/price-board-ingest.ts)에 끼우는 실제 DB 포트 */
+function ingestPort(db: SupabaseClient): IngestPort {
+  return {
+    previousRows: async (channel, store, since, before) => {
+      const rows = await fetchAll<Record<string, unknown>>(
+        db.from(LISTING_TABLE).select("snap_date,channel,store,product_id,option_id,list_price,sale_price,customer_price")
+          .eq("channel", channel).eq("store", store).lt("snap_date", before).gte("snap_date", since)
+          .order("snap_date").order("product_id"),
+        "option_id",
+      );
+      return rows.map(normalizeListing);
+    },
+    upsertListings: async (rows) => {
+      for (let i = 0; i < rows.length; i += CHUNK) {
+        const { error } = await db.from(LISTING_TABLE).upsert(rows.slice(i, i + CHUNK), { onConflict: "snap_date,channel,store,product_id,option_id" });
+        if (error) throw error;
+      }
+    },
+    deleteChangeKeys: async (keys) => {
+      for (let i = 0; i < keys.length; i += 200) {
+        const { error } = await db.from(CHANGE_TABLE).delete().in("dedup_key", keys.slice(i, i + 200));
+        if (error) throw error;
+      }
+    },
+    upsertChanges: async (rows) => {
+      for (let i = 0; i < rows.length; i += CHUNK) {
+        const { error } = await db.from(CHANGE_TABLE).upsert(rows.slice(i, i + CHUNK), { onConflict: "dedup_key" });
+        if (error) throw error;
+      }
+    },
+  };
 }
 
-/**
- * 가격 스냅샷 적재(검사는 호출하는 쪽에서 끝냄). 직전 스냅샷과 비교해 바뀐 칸을 이력에 적는다.
- * 이력 줄은 dedup_key 로 upsert 해 같은 날 다시 보내도 두 번 적히지 않는다.
- */
-export async function ingestListingPrice(rows: readonly ListingRow[]): Promise<Outcome> {
+/** 가격 스냅샷 적재(검사는 호출하는 쪽에서 끝냄). 흐름은 runListingIngest. skipped = 검사에서 건너뛴 줄(판매가 없음) */
+export async function ingestListingPrice(rows: readonly ListingRow[], skipped: Skipped): Promise<Outcome> {
   const db = getSupabaseAdmin();
   if (!db) return { status: 503, body: { ok: false, setupNeeded: true, error: KEY_MISSING_MESSAGE } };
-  const { rows: unique, duplicates } = dedupeListingRows(rows);
-  const collectedAt = new Date().toISOString();
-  const changes: ChangeRow[] = [];
-  const prevDates: Record<string, string | null> = {};
   try {
-    for (const g of groupForDiff(unique)) {
-      const prev = await previousValues(db, g.channel, g.store, g.snap_date);
-      prevDates[`${g.channel}|${g.store}|${g.snap_date}`] = prev.date;
-      changes.push(...diffSnapshots(prev.rows, g.rows, g.snap_date));
-    }
+    const res = await runListingIngest(ingestPort(db), rows, new Date().toISOString());
+    return { status: 200, body: { ok: true, table: LISTING_TABLE, ...res, skipped } };
   } catch (e) {
-    return failOutcome("직전 스냅샷 읽기", asDbError(e));
+    if (e instanceof IngestStepError) return failOutcome(e.step, asDbError(e.cause));
+    return failOutcome("적재", asDbError(e));
   }
-  let written = 0;
-  for (let i = 0; i < unique.length; i += CHUNK) {
-    const slice = unique.slice(i, i + CHUNK).map((r) => ({ ...r, collected_at: collectedAt }));
-    const { error } = await db.from(LISTING_TABLE).upsert(slice, { onConflict: "snap_date,channel,store,product_id,option_id" });
-    if (error) return failOutcome("가격 저장", error);
-    written += slice.length;
-  }
-  let logged = 0;
-  for (let i = 0; i < changes.length; i += CHUNK) {
-    const slice = changes.slice(i, i + CHUNK);
-    const { error } = await db.from(CHANGE_TABLE).upsert(slice, { onConflict: "dedup_key" });
-    if (error) return failOutcome("변경 이력 저장", error);
-    logged += slice.length;
-  }
-  return { status: 200, body: { ok: true, table: LISTING_TABLE, written, duplicates, changes: logged, previous_dates: prevDates } };
 }
 
 // ── 화면 읽기 ──
@@ -122,6 +115,21 @@ async function readAnon<T>(table: string, select: string, order: string, tie: st
   } catch (error) {
     if (isMissingTable(error as { code?: string })) return [];
     throw error;
+  }
+}
+
+/**
+ * 제안·원가 재료 표 읽기. 못 읽거나 비었으면 빈 목록과 경고 한 줄(화면에 보인다. 조용히 「제안 없음」으로 넘어가지 않게, 12-03 리뷰).
+ * ★ 이 재료 표(wekeep_sku_map·inventory_costs·product_components·coupang_rg_sku_map)는 아직 익명 키로 쓰기가 열려 있다.
+ *   누가 고쳐 넣으면 제안·원가가 틀어질 수 있다. 보호(RLS·관리자 키 전환)는 2단계 과제(기획 7-4절 「익명 쓰기 회수」).
+ */
+async function readSource<T>(label: string, read: () => Promise<T[]>): Promise<{ rows: T[]; warning: string | null }> {
+  try {
+    const rows = await read();
+    return { rows, warning: rows.length ? null : `${label} 표가 비어 있음(연결 제안·원가가 빠짐)` };
+  } catch (e) {
+    console.error(`[price-board ${label}]`, asDbError(e)?.message ?? "");
+    return { rows: [], warning: `${label} 표를 못 읽음(연결 제안·원가가 빠짐)` };
   }
 }
 
@@ -139,7 +147,8 @@ export function productInfos(catalog: readonly CatalogItem[], costs: readonly Co
 
 export type BoardLoad =
   | { kind: "setup"; why: string }
-  | { kind: "ok"; board: Board; dates: Record<string, string>; catalog: { key: string; sku_no: string; brand: string; supplier: string | null }[]; latest: string | null };
+  | { kind: "ok"; board: Board; dates: Record<string, string>; catalog: { key: string; sku_no: string; brand: string; supplier: string | null }[]; latest: string | null;
+    today: string; warnings: string[] };
 
 /** 화면 한 번 그릴 값 전부. 재고 계산(187일 출고)은 돌리지 않는다. 하루 출고·남은 날은 화면이 이미 가진 재고 행에서 sku_no 로 붙인다 */
 export async function loadBoard(): Promise<BoardLoad> {
@@ -167,17 +176,22 @@ export async function loadBoard(): Promise<BoardLoad> {
         .order("channel").order("store").order("product_id"), "option_id"),
       fetchAll<ChangeRow>(db.from(CHANGE_TABLE).select("id,detected_at,snap_date,channel,store,product_id,option_id,field,before,after,source,note")
         .gte("snap_date", changeFrom).order("snap_date", { ascending: false }), "id"),
-      readAnon<CatalogSourceRow>("wekeep_sku_map", "sku_no,product_name,product_code,barcode,component,brand,supplier,exclude", "sku_no", null),
-      readAnon<CostRow>("inventory_costs", "cost_key,sku_no,cost", "cost_key", null),
-      loadComponentRows(),
-      readAnon<RgMapLike>("coupang_rg_sku_map", "vendor_item_id,sku_no,qty", "vendor_item_id", "sku_no"),
+      readSource("위킵 매칭표", () => readAnon<CatalogSourceRow>("wekeep_sku_map", "sku_no,product_name,product_code,barcode,component,brand,supplier,exclude", "sku_no", null)),
+      readSource("원가", () => readAnon<CostRow>("inventory_costs", "cost_key,sku_no,cost", "cost_key", null)),
+      readSource("판매 구성표", () => loadComponentRows()),
+      readSource("쿠팡 로켓그로스 매칭표", () => readAnon<RgMapLike>("coupang_rg_sku_map", "vendor_item_id,sku_no,qty", "vendor_item_id", "sku_no")),
     ]);
   } catch (e) {
     const why = setupWhy(asDbError(e));
     if (why) return { kind: "setup", why };
     throw e;
   }
-  const [listings, maps, changes, wk, costs, components, rg] = loaded;
+  const [listings, maps, changes, wkSrc, costSrc, compSrc, rgSrc] = loaded;
+  const warnings = [wkSrc, costSrc, compSrc, rgSrc].map((x) => x.warning).filter((w): w is string => !!w);
+  const wk = wkSrc.rows;
+  const costs = costSrc.rows;
+  const components = compSrc.rows;
+  const rg = rgSrc.rows;
 
   const { rows, dates } = latestPerColumn((listings as Record<string, unknown>[]).map(normalizeListing));
   const catalog = buildCatalog(wk as CatalogSourceRow[]);
@@ -188,9 +202,11 @@ export async function loadBoard(): Promise<BoardLoad> {
     products: productInfos(catalog, costs as CostRow[]),
     changes: (changes as ChangeRow[]).map((c) => ({ ...c, before: num(c.before), after: num(c.after) })),
     suggest: (r) => suggestListing(r, ctx, rows),
+    productTab: (key) => productTab(key, catalog, components),
+    listingTab: (r) => tabFromText(r.brand, r.product_name),
   });
   return {
-    kind: "ok", board, dates, latest,
+    kind: "ok", board, dates, latest, today: kstDate(), warnings,
     catalog: catalog.map((c) => ({ key: c.key, sku_no: c.sku_no, brand: c.brand, supplier: c.supplier })),
   };
 }

@@ -45,26 +45,32 @@ export interface CatalogSourceRow {
 
 const BRANDS: readonly InvBrand[] = ["nutty", "saip", "ironpet", "other"];
 
-/** 위킵 매칭표 → 제품 후보. 판정 제외(exclude) SKU 는 뺀다. 같은 제품 이름이 둘이면 먼저 나온 SKU 하나만 */
+/**
+ * 위킵 매칭표 → 제품 후보(위킵 SKU 하나에 하나). 판정 제외(exclude) SKU 는 뺀다.
+ * 구성 품목 이름이 같은 SKU 가 여럿이면(고네이티브 40g 맛보기 4종이 한 이름) 합치지 않고 위킵 이름(머리표 뗀 것)으로 가른다.
+ * 그래도 같으면 SKU 번호 끝 4자리를 붙인다. 제품 이름(key)은 가격판 묶음 이름이라 SKU 마다 달라야 한다
+ */
 export function buildCatalog(rows: readonly CatalogSourceRow[]): CatalogItem[] {
-  const out: CatalogItem[] = [];
-  const seen = new Set<string>();
-  const sorted = [...rows].sort((a, b) => (a.sku_no < b.sku_no ? -1 : a.sku_no > b.sku_no ? 1 : 0));
-  for (const r of sorted) {
-    if (r.exclude || !r.sku_no) continue;
+  const sorted = [...rows].filter((r) => !r.exclude && r.sku_no).sort((a, b) => (a.sku_no < b.sku_no ? -1 : a.sku_no > b.sku_no ? 1 : 0));
+  const base = sorted.map((r) => {
     const parsed = parseWekeepName(r.product_name ?? "");
+    return { r, parsed, key: (r.component || parsed.bare || r.product_name || r.sku_no).trim() };
+  });
+  const count = new Map<string, number>();
+  for (const b of base) count.set(productKey(b.key), (count.get(productKey(b.key)) ?? 0) + 1);
+  const used = new Set<string>();
+  return base.map(({ r, parsed, key }) => {
+    let k = key;
+    if ((count.get(productKey(key)) ?? 0) > 1 && parsed.bare) k = parsed.bare.trim();
+    if (used.has(productKey(k))) k = `${k} (${r.sku_no.slice(-4)})`;
+    used.add(productKey(k));
     const brand = BRANDS.includes(r.brand as InvBrand) ? (r.brand as InvBrand) : parsed.brand;
-    const key = (r.component || parsed.bare || r.product_name || r.sku_no).trim();
-    const nk = productKey(key);
-    if (!nk || seen.has(nk)) continue;
-    seen.add(nk);
-    out.push({
-      key, sku_no: r.sku_no, brand, supplier: r.supplier ?? parsed.supplier,
+    return {
+      key: k, sku_no: r.sku_no, brand, supplier: r.supplier ?? parsed.supplier,
       product_code: clean(r.product_code), barcode: clean(r.barcode),
       names: [...new Set([r.component, parsed.bare].filter((s): s is string => !!s && !!s.trim()))],
-    });
-  }
-  return out;
+    };
+  });
 }
 const clean = (s: string | null | undefined) => (s && s.trim() && s.trim() !== "-" ? s.trim() : null);
 
@@ -92,7 +98,8 @@ const NUTTY_WEAK_ALIASES: readonly [string, string][] = [["고구마", "냠 단�
 /** 너티 별칭으로 고른 품목 이름들(중복 없음, 나온 순서). 단독 별칭이 걸리면 그것 하나 */
 export function nuttyComponentsIn(text: string, nuttyMarked = false): string[] {
   const t = productKey(text);
-  for (const [word, comp] of NUTTY_EXCLUSIVE) if (t.includes(productKey(word))) return [comp];
+  // 「맛보기」는 너티 표시가 있을 때만(파미나 맛보기 샘플이 너티 4종 세트로 붙던 것, 12-03 리뷰)
+  if (nuttyMarked) for (const [word, comp] of NUTTY_EXCLUSIVE) if (t.includes(productKey(word))) return [comp];
   const found: string[] = [];
   for (const [word, comp] of NUTTY_ALIASES) if (t.includes(productKey(word)) && !found.includes(comp)) found.push(comp);
   if (!found.length && nuttyMarked) {
@@ -301,11 +308,82 @@ const unitOf = (key: string): UnitSpec | null => NUTTY_UNITS[key] ?? null;
 const setSuggestion = (name: string, basis: string[], confidence: Confidence): Suggestion =>
   ({ product_key: name.slice(0, 80), sku_no: null, bundle_qty: null, confidence, basis });
 
+// ── 섞음 세트 이름 ──
+// 판매처마다 세트 이름이 달라(「[1+1] 냠 바삭 세트」·「S 너티 사운드 시리즈 / 양갱(냠) + 칩(바삭)」) 이름으로는 같은 줄에 안 모인다.
+// 그래서 구성(품목 × 수량)으로 이름을 정한다. 판매 구성표에 같은 구성의 판매 상품이 있으면 그 이름(가장 짧은 것), 없으면 「세트 냠 단호박×1 + 바삭 닭가슴살×1」.
+// 구성이 다른 옵션(냠+바삭 vs 냠2+바삭2)은 이름이 달라 다른 줄이 된다.
+export interface SetPart { component: string; qty: number }
+export const SET_PREFIX = "세트 ";
+const compositionSig = (parts: readonly SetPart[]) =>
+  [...parts].map((p) => `${productKey(p.component)}×${p.qty}`).sort().join("+");
+export function setKey(parts: readonly SetPart[], components: readonly ComponentRow[]): string {
+  const sig = compositionSig(parts);
+  const by = new Map<string, SetPart[]>();
+  for (const r of components) by.set(r.sale_product, [...(by.get(r.sale_product) ?? []), { component: r.component, qty: Number(r.qty) }]);
+  // 세 품목 이상 묶음(설날·크리스마스 선물세트)은 구성이 같아도 다른 상품이라 이름으로 모으지 않는다
+  const named = [...by].filter(([, ps]) => ps.length === 2 && compositionSig(ps) === sig).map(([n]) => n)
+    .sort((a, b) => a.length - b.length || (a < b ? -1 : 1));
+  if (named.length) return named[0];
+  const merged = new Map<string, number>();
+  for (const p of parts) merged.set(p.component, (merged.get(p.component) ?? 0) + p.qty);
+  return `${SET_PREFIX}${[...merged].sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([c, q]) => `${c}×${q}`).join(" + ")}`.slice(0, 80);
+}
+/** 「양갱(냠)2개 + 칩(바삭)」 → 냠×2, 바삭×1. 조각마다 너티 품목이 하나씩 안 잡히면 품목마다 1. 「N세트」면 곱한다 */
+export function nuttySetParts(title: string, option: string): { parts: SetPart[]; sure: boolean } {
+  const text = `${title} ${option}`;
+  const comps = nuttyComponentsIn(text, true);
+  const times = Number(option.match(/(\d+)\s*세트/)?.[1] ?? 1) || 1;
+  const segs = option.split("+").map((x) => x.trim()).filter(Boolean);
+  const perSeg = segs.map((seg) => ({ comps: nuttyComponentsIn(seg, true), n: Number(seg.match(/(\d+)\s*개(?!입)/)?.[1] ?? 1) }));
+  if (segs.length > 1 && perSeg.every((x) => x.comps.length === 1) && perSeg.every((x) => x.n <= 10)) {
+    return { parts: perSeg.map((x) => ({ component: x.comps[0], qty: x.n * times })), sure: true };
+  }
+  return { parts: comps.map((c) => ({ component: c, qty: times })), sure: segs.length <= 1 || perSeg.every((x) => x.n <= 10) };
+}
+
+/** 가격판 제품 이름 → 브랜드·공급사(세트·위킵에 없는 이름 포함). 모르면 null */
+export function productTab(key: string, catalog: readonly CatalogItem[], components: readonly ComponentRow[]): { brand: InvBrand; supplier: string | null } | null {
+  const item = catalog.find((c) => c.key === key);
+  if (item) return { brand: item.brand, supplier: item.supplier };
+  const names = key.startsWith(SET_PREFIX)
+    ? key.slice(SET_PREFIX.length).split(" + ").map((x) => x.replace(/×\d+$/, "").trim())
+    : components.filter((r) => productKey(r.sale_product) === productKey(key)).map((r) => r.component);
+  for (const n of names) {
+    const c = findByComponent(catalog, n);
+    if (c) return { brand: c.brand, supplier: c.supplier };
+  }
+  const row = components.find((r) => productKey(r.sale_product) === productKey(key) || names.some((n) => productKey(r.component) === productKey(n)));
+  if (row && (row.brand === "nutty" || row.brand === "saip" || row.brand === "ironpet")) return { brand: row.brand, supplier: row.brand === "nutty" ? "너티" : null };
+  return null;
+}
+
+// ── 수집기 brand 글자·상품명 → 브랜드 탭 ──
+// 수집기 brand 칸은 판매처 원문이라 「Farmina(Italy)」「famina」「파미나」처럼 제각각이고 카페24는 비어 있다. 상품명까지 같이 본다.
+// 벳라이프는 파미나 브랜드 상품이지만 재고 화면에서 따로 탭이라 먼저 본다.
+const SUPPLIER_WORDS: readonly [RegExp, InvBrand, string | null][] = [
+  [/너티/, "nutty", "너티"],
+  [/벳라이프|vet\s*life/i, "saip", "벳라이프"],
+  [/farmina|famina|파미나/i, "saip", "파미나"],
+  [/고네이티브|go\s*native/i, "saip", "고네이티브"],
+  [/오리젠|orijen/i, "saip", "오리젠"],
+  [/테라카니스|terra\s*canis/i, "saip", "테라카니스"],
+  [/닥터레이|레이앤이본/, "saip", "레이앤이본"],
+  [/게더|gather/i, "saip", "게더"],
+  [/^나우$|나우 독|나우 캣|now fresh/i, "saip", "나우"],
+  [/아이언펫/, "ironpet", null],
+];
+export function tabFromText(brand: string | null | undefined, name: string | null | undefined): { brand: InvBrand; supplier: string | null } | null {
+  for (const src of [brand ?? "", name ?? ""]) {
+    if (!src.trim()) continue;
+    for (const [re, b, sup] of SUPPLIER_WORDS) if (re.test(src.trim())) return { brand: b, supplier: sup };
+  }
+  return null;
+}
+
 /** 판매처 상품 한 줄 → 제품·묶음 수 제안. 아무것도 못 찾으면 null */
 export function suggestListing(l: ListingLike, ctx: MatchContext, siblings: readonly ListingLike[] = []): Suggestion | null {
   const title = l.product_name ?? "";
   const opt = l.option_name ?? "";
-  const text = `${title} ${opt}`.trim();
 
   // 1·2. 쿠팡 로켓그로스 매칭표(자기 옵션, 없으면 같은 상품·같은 옵션명 형제)
   if (l.channel === "coupang") {
@@ -315,7 +393,10 @@ export function suggestListing(l: ListingLike, ctx: MatchContext, siblings: read
     const rows = own.length ? own : sib ? ctx.rgMap.filter((m) => String(m.vendor_item_id) === sib.option_id) : [];
     if (rows.length) {
       const src = own.length ? "쿠팡 로켓그로스 매칭표" : `같은 상품 로켓그로스 옵션 ${sib!.option_id} 의 매칭표`;
-      if (rows.length > 1) return setSuggestion(stripTailParens(title) || text, [src, "여러 품목 → 세트"], own.length ? "high" : "medium");
+      if (rows.length > 1) {
+        const parts = rows.map((m) => ({ component: ctx.catalog.find((c) => c.sku_no === m.sku_no)?.key ?? m.sku_no, qty: Number(m.qty) || 1 }));
+        return setSuggestion(setKey(parts, ctx.components), [src, `여러 품목 → 세트(${parts.map((p) => `${p.component}×${p.qty}`).join(" + ")})`], own.length ? "high" : "medium");
+      }
       const item = ctx.catalog.find((c) => c.sku_no === rows[0].sku_no);
       if (item) return { product_key: item.key, sku_no: item.sku_no, bundle_qty: Number(rows[0].qty) || 1, confidence: own.length ? "high" : "medium", basis: [`${src}: ${item.key} ×${rows[0].qty}`] };
     }
@@ -356,7 +437,8 @@ function nameSuggestion(l: ListingLike, ctx: MatchContext): Suggestion | null {
   // 3. 판매 구성표
   const cm = componentMatch(title, ctx.components) ?? (opt ? componentMatch(text, ctx.components) : null);
   if (cm) {
-    if (cm.parts.length > 1) return setSuggestion(cm.sale, [`판매 구성표 「${cm.sale}」: 여러 품목 → 세트`], "high");
+    // 두 품목 섞음은 구성으로 이름을 맞춰 판매처끼리 모으고, 세 품목 이상 선물세트는 구성표 판매 상품 이름 그대로
+    if (cm.parts.length > 1) return setSuggestion(cm.parts.length > 2 ? cm.sale : setKey(cm.parts, ctx.components), [`판매 구성표 「${cm.sale}」: 여러 품목 → 세트`], "high");
     const p = cm.parts[0];
     const item = findByComponent(ctx.catalog, p.component);
     const exact = productKey(cm.sale) === productKey(stripTailParens(title));
@@ -376,7 +458,11 @@ function nameSuggestion(l: ListingLike, ctx: MatchContext): Suggestion | null {
   // 4. 너티 별칭(너티 표시가 있거나 사입 후보에 안 걸릴 때)
   const looksNutty = /너티/.test(text) || l.brand === "너티" || l.brand === "nutty";
   const nutty = nuttyComponentsIn(text, looksNutty);
-  if (nutty.length > 1) return setSuggestion(stripTailParens(title) || text, [`너티 품목 ${nutty.join("·")} → 세트`], looksNutty ? "medium" : "low");
+  if (nutty.length > 1) {
+    const sp = nuttySetParts(title, opt);
+    return setSuggestion(setKey(sp.parts, ctx.components), [`너티 품목 ${nutty.join("·")} → 세트`, ...(sp.sure ? [] : ["세트 안 수량을 못 읽음 → 확인 필요"])],
+      looksNutty && sp.sure ? "medium" : "low");
+  }
   if (nutty.length === 1) {
     const saip = saipMatch(text, ctx.catalog);
     if (looksNutty || !saip.best) {
@@ -394,10 +480,17 @@ function nameSuggestion(l: ListingLike, ctx: MatchContext): Suggestion | null {
   const saip = saipMatch(text, ctx.catalog);
   if (saip.best) {
     const b = extractBundle(title, opt, null, l.bundle_qty ?? null);
+    // 위킵 이름 낱말이 하나라도 빠지면(돼지고기 ↔ 연어처럼 맛만 다른 상품) 확신 낮음(12-03 리뷰)
+    const partial = saip.score < 0.999;
+    // 위킵 SKU 가 「N개」 묶음인데 판매처 이름에 그 「N개」가 없으면 단품을 묶음 SKU 에 붙인 것일 수 있다(퀴노아 50g ↔ 50g 5개)
+    const packed = [saip.best.key, ...saip.best.names].map((n) => stripTailParens(n).match(/(\d+)\s*개(?!입)\s*$/)).find(Boolean);
+    const packMiss = !!packed && !new RegExp(`(^|[^\\d])${packed[1]}\\s*개(?!입)`).test(text);
+    const extra = [...(partial ? ["위킵 이름 낱말 일부가 판매처 이름에 없음 → 확인 필요"] : []),
+      ...(packMiss ? [`위킵 SKU 는 ${packed![1]}개 묶음인데 판매처 이름에 없음 → 확인 필요`] : [])];
     return {
       product_key: saip.best.key, sku_no: saip.best.sku_no, bundle_qty: b.qty,
-      confidence: minConf(saip.sure ? "high" : "medium", b.confidence),
-      basis: [`이름 낱말 겹침 ${Math.round(saip.score * 100)}% → ${saip.best.key}`, ...b.basis],
+      confidence: partial || packMiss ? "low" : minConf(saip.sure ? "high" : "medium", b.confidence),
+      basis: [`이름 낱말 겹침 ${Math.round(saip.score * 100)}% → ${saip.best.key}`, ...b.basis, ...extra],
       ...(saip.others.length ? { candidates: saip.others } : {}),
     };
   }

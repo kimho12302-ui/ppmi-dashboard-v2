@@ -7,6 +7,10 @@ export type PriceBoardResponse =
   | (Pick<Board, "groups" | "unmatched" | "out_of_scope"> & {
     setupNeeded: false;
     latest: string | null;
+    /** 한국 날짜 오늘(열 읽은 날 경고 기준) */
+    today: string;
+    /** 제안·원가 재료 표를 못 읽었거나 비었을 때 */
+    warnings: string[];
     dates: Record<string, string>;
     columns: Column[];
     catalog: CatalogEntry[];

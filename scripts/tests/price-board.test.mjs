@@ -7,9 +7,13 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   validateListingRows, dedupeListingRows, diffSnapshots, latestPerColumn, latestPerListing, buildBoard, summarizeRow, validateMapItems,
-  columnKey, discountPct, listingKey, groupForDiff, isOutOfScope, brandGuess, SPREAD_ALERT_PCT,
+  columnKey, discountPct, listingKey, groupForDiff, isOutOfScope, brandGuess, isStaleColumn, SPREAD_ALERT_PCT,
 } from "../../src/lib/price-board-core.ts";
-import { buildCatalog, extractBundle, suggestListing, packedSkuFix, NUTTY_UNITS, nuttyComponentsIn, optionKey, nameScore } from "../../src/lib/price-board-match.ts";
+import {
+  buildCatalog, extractBundle, suggestListing, packedSkuFix, NUTTY_UNITS, nuttyComponentsIn, optionKey, nameScore,
+  setKey, nuttySetParts, productTab, tabFromText,
+} from "../../src/lib/price-board-match.ts";
+import { runListingIngest } from "../../src/lib/price-board-ingest.ts";
 
 const fx = JSON.parse(readFileSync(new URL("./fixtures/price-board-catalog.json", import.meta.url), "utf8"));
 const catalog = buildCatalog(fx.wekeep_sku_map);
@@ -83,7 +87,12 @@ test("제안: 냠+바삭 섞음 세트는 묶음 수 없음(세트)", () => {
   assert.equal(s.sku_no, null);
 });
 test("제안: 맛보기 세트는 네 품목 이름이 다 있어도 한 SKU", () => {
-  assert.deepEqual(nuttyComponentsIn("[맛보기 샘플] 너티 4가지 구성 세트 (냠+퓨레+에너젯바+제로껌)"), ["4종 맛보기 세트"]);
+  assert.deepEqual(nuttyComponentsIn("[맛보기 샘플] 너티 4가지 구성 세트 (냠+퓨레+에너젯바+제로껌)", true), ["4종 맛보기 세트"]);
+});
+test("제안: 너티 표시가 없는 맛보기 샘플(파미나)은 너티 4종 세트로 붙지 않는다", () => {
+  assert.deepEqual(nuttyComponentsIn("[맛보기 샘플] 파미나 N&D 캣 4종", false), []);
+  const s = suggestListing(listing("[맛보기 샘플] 파미나 N&D 캣 4종", null, { channel: "smartstore", store: "ironpet", brand: "famina" }), ctx);
+  assert.notEqual(s?.product_key, "4종 맛보기 세트");
 });
 test("제안: 게더 샘플은 고네이티브로 붙지 않는다(모델명 칸이 틀려도 이름 우선)", () => {
   const s = suggestListing(listing("게더 앤드레스 밸리 50g + 비건 프리에이커 치킨 50g", null, { channel: "smartstore", store: "ironpet", brand: null }), ctx);
@@ -152,10 +161,10 @@ test("적재 검사: https 가 아닌 주소는 그 칸만 null", () => {
   assert.match(v.value[1].url, /^https:/);
 });
 test("적재 검사: 한 줄이라도 틀리면 전부 거절하고 사유", () => {
-  const v = validateListingRows([row(), row({ sale_price: null }), row({ channel: "naver" }), row({ snap_date: "2026-02-30" }), row({ url: 5 }), row({ sale_price: -1 }), row({ on_sale: "Y" })]);
+  const v = validateListingRows([row(), row({ sale_price: null }), row({ channel: "naver" }), row({ snap_date: "2026-02-30" }), row({ url: 5 }), row({ sale_price: -1 }), row({ on_sale: "Y" }), row({ sale_price: "9000" })], "2026-12-03");
   assert.equal(v.ok, false);
-  assert.equal(v.details.length, 6);
-  assert.match(v.details[0], /^1번 줄: sale_price/);
+  assert.equal(v.details.length, 6, "판매가 null 은 틀린 형식이 아니라 건너뜀");
+  assert.match(v.details[0], /^2번 줄: channel/);
   assert.equal(validateListingRows([]).ok, false);
   assert.equal(validateListingRows("x").ok, false);
 });
@@ -236,7 +245,8 @@ test("표: 에너젯바 3개 묶음 개당가(기획 예시 5,610 ~ 9,333)와 �
     suggest: (r) => suggestListing(r, ctx),
   });
   assert.equal(board.out_of_scope, 1);
-  assert.deepEqual(board.columns.map((c) => c.key), ["smartstore:ironpet", "coupang:seller", "coupang:rocket_growth", "cafe24:shop1"]);
+  assert.deepEqual(board.columns.map((c) => c.key), ["smartstore:ironpet", "coupang:seller", "coupang:rocket_growth", "cafe24:shop1", "cafe24:shop3"]);
+  assert.equal(board.columns[4].snap_date, null, "수집 없는 열도 그린다(화면 「수집 없음」)");
   const g = board.groups[0];
   assert.equal(g.product_key, "에너젯바");
   assert.deepEqual(g.rows.map((r) => r.bundle_qty), [1, 3]);
@@ -303,4 +313,150 @@ test("연결 쓰기 검사: 확인·세트·끊기, 잘못된 값", () => {
   assert.equal(validateMapItems({ items: [] }).ok, false);
   assert.equal(validateMapItems(null).ok, false);
   assert.equal(listingKey({ channel: "a", store: "b", product_id: "c", option_id: "" }), "a|b|c|");
+});
+
+// ── 2차(12-03 코드 리뷰 반영) ──
+const fxRows = JSON.parse(readFileSync(new URL("./fixtures/price-board-listings.json", import.meta.url), "utf8")).rows;
+
+test("실제 수집 파일(줄인 것) 세 벌이 검사를 통과하고 판매가 없는 줄은 건너뛴다", () => {
+  for (const ch of ["smartstore", "coupang", "cafe24"]) {
+    const rows = fxRows[ch];
+    const v = validateListingRows(rows, "2026-12-03");
+    assert.equal(v.ok, true, `${ch}: ${v.ok ? "" : JSON.stringify(v.details)}`);
+    const nulls = rows.filter((r) => r.sale_price === null || r.sale_price === undefined).length;
+    assert.equal(v.skipped.count, nulls);
+    assert.equal(v.value.length, rows.length - nulls);
+  }
+  assert.ok(fxRows.cafe24.some((r) => r.sale_price === null), "카페24 판매가 null 줄이 fixture 에 있어야 한다");
+});
+test("검사: 판매가 없는 줄만 오면 거절, 한국 오늘보다 뒤 날짜는 거절", () => {
+  assert.equal(validateListingRows([row({ sale_price: null })], "2026-12-03").ok, false);
+  const fut = validateListingRows([row({ snap_date: "2026-12-04" })], "2026-12-03");
+  assert.equal(fut.ok, false);
+  assert.match(fut.details[0], /오늘/);
+  assert.equal(validateListingRows([row({ snap_date: "2026-12-03" })], "2026-12-03").ok, true);
+});
+test("0원 판매가: 못 읽음으로 보고 개당가·마진·비교·변경 이력에서 뺀다", () => {
+  const a = row({ product_id: "z", sale_price: 0 });
+  const b = row({ channel: "cafe24", store: "shop1", sales_type: null, product_id: "y", option_id: "", sale_price: 9000 });
+  const board = buildBoard({ rows: [a, b], maps: [map(a, "에너젯바", 1, "s"), map(b, "에너젯바", 1, "s")],
+    products: [{ key: "에너젯바", sku_no: "s", brand: "nutty", supplier: "너티", unit_cost: 3000 }], changes: [], suggest: () => null });
+  const r = board.groups[0].rows[0];
+  const zero = r.cells["coupang:seller"][0];
+  assert.equal(zero.price_unknown, true);
+  assert.equal(zero.unit_price, null);
+  assert.equal(zero.margin, null);
+  assert.equal(r.min_unit, 9000);
+  assert.equal(r.margin_min, 6000);
+  assert.equal(diffSnapshots([row({ sale_price: 9000 })], [row({ sale_price: 0 })], "2026-12-03").length, 0);
+  assert.equal(diffSnapshots([row({ list_price: 0 })], [row({ list_price: 12000 })], "2026-12-03").length, 0);
+});
+test("열 읽은 날: 한국 오늘 기준 하루 넘게 지나면 경고(모든 열이 같이 멈춰도)", () => {
+  assert.equal(isStaleColumn("2026-12-03", "2026-12-03"), false);
+  assert.equal(isStaleColumn("2026-12-02", "2026-12-03"), false);
+  assert.equal(isStaleColumn("2026-12-01", "2026-12-03"), true);
+  assert.equal(isStaleColumn(null, "2026-12-03"), true);
+});
+test("차이 경보와 칸 색은 같은 기준(반올림 전, 15% 이상)", () => {
+  const c = (column, unit_price) => ({ column, unit_price, on_sale: true });
+  const hi = c("y", 1150);
+  const s = summarizeRow([c("x", 1000), hi]);
+  assert.equal(s.alert, true);
+  assert.equal(s.flags.get(hi), "high");
+  const s2 = summarizeRow([c("x", 1000), c("y", 1149)]);
+  assert.equal(s2.alert, false);
+  assert.equal(s2.flags.size, 0);
+});
+test("사입 제안: 위킵 이름 낱말이 빠지면(맛만 다름) 확신 낮음", () => {
+  const cat = buildCatalog([{ sku_no: "1", brand: "saip", supplier: "파미나", product_name: "[사입][파미나]펌킨 독 돼지고기 사과 석류 미니 알갱이 2.5kg", component: null }]);
+  const s = suggestListing(listing("파미나 N&D 펌킨 독 연어 사과 석류 미니 알갱이 2.5kg", null, { channel: "smartstore", store: "ironpet", brand: "famina" }), { catalog: cat, components: [], rgMap: [] });
+  assert.ok(s, "0.8 이상이라 제안은 나온다");
+  assert.equal(s.confidence, "low");
+});
+test("사입 제안: 위킵 SKU 가 「5개」 묶음인데 판매처 이름에 5개가 없으면(단품) 확신 낮음", () => {
+  const cat = buildCatalog([{ sku_no: "72569247249746", brand: "saip", supplier: "파미나", product_name: "[사입][파미나]퀴노아 캣 유리너리 오리 50g 5개", component: null }]);
+  const s = suggestListing(listing("파미나 N&D 퀴노아 캣 유리너리 오리 50g", null, { channel: "smartstore", store: "ironpet", brand: "famina" }), { catalog: cat, components: [], rgMap: [] });
+  assert.equal(s.sku_no, "72569247249746");
+  assert.equal(s.confidence, "low");
+  assert.ok(s.basis.some((b) => /5개 묶음/.test(b)));
+});
+test("섞음 세트: 판매처가 달라도 같은 구성이면 같은 이름, 구성이 다르면 다른 이름, 선물세트는 구성이 같아도 따로", () => {
+  const cafe = suggestListing(listing("S 너티 사운드 시리즈", "양갱(냠) + 칩(바삭)", { channel: "cafe24", store: "shop1", option_id: "a" }), ctx);
+  const rg = fx.coupang_rg_sku_map.reduce((m, r) => (m.set(r.vendor_item_id, [...(m.get(r.vendor_item_id) ?? []), r]), m), new Map());
+  const setVid = [...rg].find(([, rs]) => rs.length > 1)?.[0];
+  const coupang = suggestListing(listing("[1+1] 너티 사운드 냠 바삭 세트 160+80g", "1세트 고구마/닭가슴살 240g", { option_id: String(setVid) }), ctx);
+  assert.equal(cafe.bundle_qty, null);
+  assert.equal(cafe.product_key, coupang.product_key);
+  const two = suggestListing(listing("S 너티 사운드 시리즈", "양갱(냠)2개 + 칩(바삭)2개", { channel: "cafe24", store: "shop1", option_id: "b" }), ctx);
+  assert.notEqual(two.product_key, cafe.product_key);
+  assert.deepEqual(nuttySetParts("[1+1] 냠 바삭 세트", "2세트 고구마/닭가슴살").parts.map((p) => p.qty), [2, 2]);
+  const xmas = suggestListing(listing("너티 크리스마스 선물세트", "단일상품", { option_id: "c" }), ctx);
+  const lunar = suggestListing(listing("너티 강아지 설날 선물세트", null, { option_id: "d" }), ctx);
+  assert.notEqual(xmas.product_key, lunar.product_key);
+  assert.equal(setKey([{ component: "x", qty: 1 }, { component: "y", qty: 2 }], []), "세트 x×1 + y×2");
+});
+test("브랜드 탭: 세트는 구성 품목 브랜드, 수집기 brand 글자·상품명으로 사입 공급처", () => {
+  assert.equal(productTab("세트 냠 단호박×1 + 바삭 닭가슴살×1", catalog, fx.product_components)?.brand, "nutty");
+  assert.deepEqual(tabFromText("Farmina(Italy)", "파미나 N&D 오션 캣"), { brand: "saip", supplier: "파미나" });
+  assert.deepEqual(tabFromText("famina", null), { brand: "saip", supplier: "파미나" });
+  assert.deepEqual(tabFromText("Farmina(Italy)", "파미나 벳라이프 처방식 독 레날 2kg")?.supplier, "파미나", "brand 글자가 먼저");
+  assert.deepEqual(tabFromText(null, "파미나 벳라이프 처방식 독 레날 2kg")?.supplier, "벳라이프");
+  assert.deepEqual(tabFromText("닥터레이", null), { brand: "saip", supplier: "레이앤이본" });
+  assert.equal(tabFromText(null, "신규 회원 웰컴 쿠폰팩"), null);
+  const board = buildBoard({ rows: [row({ product_id: "q", brand: "오리젠", product_name: "오리젠 독 퍼피 2kg" })], maps: [], products: [], changes: [],
+    suggest: () => null, listingTab: (r) => tabFromText(r.brand, r.product_name) });
+  assert.deepEqual(board.unmatched[0].tab, { brand: "saip", supplier: "오리젠" });
+});
+test("위킵 이름이 같은 SKU 도 합치지 않는다(고네이티브 40g 4종)", () => {
+  const four = catalog.filter((c) => /40g/.test(c.names.join(" ")) && c.supplier === "고네이티브");
+  assert.equal(four.length, 4);
+  assert.equal(new Set(four.map((c) => c.key)).size, 4);
+});
+
+// ── 적재 흐름(가짜 DB) ──
+function fakePort() {
+  const listings = new Map();
+  const changes = new Map();
+  const calls = [];
+  return {
+    listings, changes, calls,
+    port: {
+      previousRows: async (channel, store, since, before) => [...listings.values()].filter((r) => r.channel === channel && r.store === store && r.snap_date >= since && r.snap_date < before),
+      upsertListings: async (rows) => { calls.push(["listings", rows[0]?.snap_date]); for (const r of rows) listings.set(`${r.snap_date}|${listingKey(r)}`, r); },
+      deleteChangeKeys: async (keys) => { for (const k of keys) changes.delete(k); },
+      upsertChanges: async (rows) => { for (const r of rows) changes.set(r.dedup_key, r); },
+    },
+  };
+}
+test("적재 흐름: 여러 날짜는 날짜순, 앞 날짜가 뒤 날짜의 직전 값", async () => {
+  const f = fakePort();
+  const res = await runListingIngest(f.port, [row({ snap_date: "2026-12-03", sale_price: 8000 }), row({ snap_date: "2026-12-02", sale_price: 9000 })], "t");
+  assert.deepEqual(f.calls.map((c) => c[1]), ["2026-12-02", "2026-12-03"]);
+  assert.equal(res.changes, 1);
+  assert.equal([...f.changes.values()][0].before, 9000);
+});
+test("적재 흐름: 같은 날 고친 값으로 다시 보내면 옛 이력을 지우고 새로 쓴다", async () => {
+  const f = fakePort();
+  await runListingIngest(f.port, [row({ snap_date: "2026-12-02", sale_price: 9000 })], "t");
+  await runListingIngest(f.port, [row({ snap_date: "2026-12-03", sale_price: 8000 })], "t");
+  assert.equal(f.changes.size, 1);
+  await runListingIngest(f.port, [row({ snap_date: "2026-12-03", sale_price: 9000 })], "t");
+  assert.equal(f.changes.size, 0, "값이 원래대로면 이력이 사라진다");
+  await runListingIngest(f.port, [row({ snap_date: "2026-12-03", sale_price: 7000 })], "t");
+  assert.equal([...f.changes.values()][0].after, 7000);
+  assert.equal(f.changes.size, 1);
+});
+test("적재 흐름: 쿠팡 판매자배송·로켓그로스를 따로 보내도 서로의 이력을 지우지 않는다", async () => {
+  const f = fakePort();
+  const seller = (p) => row({ sales_type: "seller", option_id: "s", sale_price: p });
+  const rg = (p) => row({ sales_type: "rocket_growth", option_id: "r", sale_price: p });
+  await runListingIngest(f.port, [{ ...seller(9000), snap_date: "2026-12-02" }, { ...rg(9000), snap_date: "2026-12-02" }], "t");
+  await runListingIngest(f.port, [seller(8000)], "t");
+  await runListingIngest(f.port, [rg(8500)], "t");
+  assert.equal(f.changes.size, 2);
+});
+test("적재 흐름: 단계 실패는 단계 이름과 함께 던진다", async () => {
+  const f = fakePort();
+  f.port.upsertListings = async () => { throw { code: "XX", message: "boom" }; };
+  await assert.rejects(runListingIngest(f.port, [row()], "t"), (e) => e.step === "가격 저장");
 });
