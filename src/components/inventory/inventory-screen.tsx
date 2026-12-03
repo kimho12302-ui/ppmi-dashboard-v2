@@ -115,7 +115,7 @@ export function InventoryScreen() {
               sub={`남은 날 ≤ 주의 일수${cards.card.late ? ` · 입고 지연 ${cards.card.late} 포함` : ""}`} held={ready.scale ? cards.card.held_order : undefined} />
             <CountCard status="soon" n={cards.card.soon} {...cardProps("soon")} sub={`≤ 30일 · 입고 대기 ${cards.card.incoming}`} />
             <CountCard status="restock" n={cards.card.restock} {...cardProps("restock")} sub="쿠팡만 부족, 위킵엔 있음 · 발주 아님" />
-            <CountCard status="over" n={cards.card.over} {...cardProps("over")} sub="남은 날 > 60일, 1회 발주량보다 많음" />
+            <CountCard status="over" n={cards.card.over} {...cardProps("over")} sub="남은 날 60일 넘음 (한 번 발주량 이하이고 120일 안이면 제외)" />
             <ValueCard cards={cards} />
           </section>
 
@@ -146,7 +146,7 @@ export function InventoryScreen() {
               그런 날이 {MIN_STOCK_DAYS}일 미만이면 {RATE_DAYS_WIDE}일로 넓히고 그래도 모자라면 「판단 불가」(파미나·고네이티브 발주서와 같은 기준, 못 파는 양 = 사입은 (총재고 − 가용)과 (하자 + 유보) 중 큰 쪽, 너티는 하자 + 유보) · 남은 날 = (위킵 가용 + 이동 + 내부) ÷ 하루 출고.
               너티는 쿠팡 재고 ÷ 쿠팡 하루 판매도 따로 계산해 짧은 쪽으로 판정
               <CoupangRule data={ready} />.
-              발주 필요 ≤ 주의 일수(사입 15 · 너티 20) · 곧 발주 ≤ 30 · 과재고 &gt; 60일(재고가 한 번 발주량 이하이면 과재고 아님). 발주를 넣으면 입고 대기.
+              발주 필요 ≤ 주의 일수(사입 15 · 너티 20) · 곧 발주 ≤ 30 · 과재고 &gt; 60일(재고가 한 번 발주량 = 최근 3회 발주 중 최대 이하이고 남은 날 120일 이하이면 과재고 아님). 발주를 넣으면 입고 대기.
             </p>
             <ScaleRule data={ready} />
           </FinePrint>
