@@ -25,3 +25,11 @@ test("buildDashboardHealth 가 이슈로 넣는다", () => {
   assert.ok(h.issues.some((x) => x.key === "coupang-keyword-daily-lag"));
   assert.ok(!buildDashboardHealth(base).issues.some((x) => x.key === "coupang-keyword-daily-lag"));
 });
+
+// 2026-12-03 사입 발주 기록(saip-order-lines)은 크론에 붙기 전까지 실행 유예 8일(src/lib/collector-grace.ts RUN_GRACE_DAYS, 검수 H2)
+test("실행 중단 기준일: 기본 2일, 발주 기록은 8일", async () => {
+  const { staleRunCutoffOf, RUN_GRACE_DAYS } = await import("../../src/lib/collector-grace.ts");
+  assert.equal(staleRunCutoffOf("wekeep-inventory", "2026-12-03"), "2026-12-01");
+  assert.equal(staleRunCutoffOf("saip-order-lines", "2026-12-03"), "2026-11-25");
+  assert.equal(RUN_GRACE_DAYS["saip-order-lines"], 8);
+});

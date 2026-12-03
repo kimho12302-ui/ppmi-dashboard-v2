@@ -1,5 +1,6 @@
 import { supabase } from "@/lib/supabase";
 import { kstDate } from "@/lib/date";
+import { staleRunCutoffOf } from "@/lib/collector-grace";
 import { fetchAll } from "@/lib/db";
 
 const DAY_MS = 86400000;
@@ -336,7 +337,7 @@ export async function getSourceStatuses(): Promise<{
   referenceDate: string;
 }> {
   const yesterday = kstDate(-1);
-  const staleRunCutoff = kstDate(-2);
+  const today = kstDate();
 
   const latestPromise = latestDates(SOURCE_DEFS);
   const { data: hbData } = await supabase
@@ -347,7 +348,7 @@ export async function getSourceStatuses(): Promise<{
 
   const collectors = hbRows
     .filter((h) => !PSEUDO_HB_SOURCES.has(h.source))
-    .map((h) => classifyCollector(h, yesterday, staleRunCutoff))
+    .map((h) => classifyCollector(h, yesterday, staleRunCutoffOf(h.source, today)))
     .sort((a, b) => (a.health === "running" ? 1 : 0) - (b.health === "running" ? 1 : 0));
 
   // 소스 15개의 최신일을 표마다 한 번에 읽는다(위 latestDates). 하트비트와 동시에.
@@ -383,7 +384,7 @@ export async function getSourceStatuses(): Promise<{
         //   토큰 인증 실패가 "수집은 됐고 집행이 0"(no_activity)으로 표시됐다.
         //   측정 불가를 0 으로 표기한 셈이고, 사장님이 "메타를 안 돌렸나"로 읽었다.
         if (hb?.ok === false) reason = "auth_failed";
-        else if (!lastRun || lastRun < staleRunCutoff) reason = "collector_stopped";
+        else if (!lastRun || lastRun < staleRunCutoffOf(hb?.source ?? "", today)) reason = "collector_stopped";
         else if (heartbeatDataDate && dayDiff(yesterday, heartbeatDataDate) > FROZEN_THRESHOLD_DAYS) reason = "data_frozen";
         else reason = "unknown";
       }
