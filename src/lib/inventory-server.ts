@@ -358,7 +358,7 @@ export async function loadInventoryInputs(window: number): Promise<LoadedInputs>
   const speedFrom = addDays(kstDate(), -SPEED_LOOKBACK_DAYS);
   const from = scaleWindow && !(scaleWindow instanceof Error) && scaleWindow.from < speedFrom ? scaleWindow.from : speedFrom;
 
-  const [snapshot, daily, mapDb, stocks, orders, notes, rules, costs, coupang, scale, coupangRg] = await Promise.all([
+  const [snapshot, daily, mapDb, stocks, orders, notes, rules, costs, coupang, scale, coupangRg, orderLines] = await Promise.all([
     dev ? Promise.resolve(devSnapshot(dev)) : latestSnapshotDb(missing),
     dev ? Promise.resolve(devDaily(dev, from)) : dailyDb(from, missing),
     readTable<SkuMapRow>("wekeep_sku_map", () => supabase.from("wekeep_sku_map").select("*"), missing),
@@ -374,6 +374,7 @@ export async function loadInventoryInputs(window: number): Promise<LoadedInputs>
       ? Promise.resolve(scaleWindow instanceof Error ? scaleWindow : new Error("판매 원장에 너티·사입 판매가 없음"))
       : salesScaleInput(scaleWindow, index).catch((e: unknown) => (e instanceof Error ? e : new Error(String(e)))),
     dev ? Promise.resolve(devCoupangRg(dev)) : coupangRgDb().catch((e: unknown) => (e instanceof Error ? e : new Error(String(e)))),
+    loadAllOrderLines(),
   ]);
   const rgError = coupangRg instanceof Error ? coupangRg : null;
   if (rgError) console.error("[inventory] 쿠팡 RG 읽기 실패, 손 입력으로 대체:", rgError.message);
@@ -397,7 +398,7 @@ export async function loadInventoryInputs(window: number): Promise<LoadedInputs>
       skuCosts: pick("inventory_costs", costs, mock.costs),
       coupangRg: coupangRg instanceof Error ? null : coupangRg,
       coupangSales: coupang.sales, coupangWindow: coupang.window, coupangUnmapped: coupang.unmapped,
-      salesScale: scale instanceof Error ? null : scale, window, today: kstDate() },
+      salesScale: scale instanceof Error ? null : scale, orderLines, window, today: kstDate() },
   };
 }
 
@@ -439,6 +440,24 @@ function devOrderLines(): OrderLineRow[] | null {
   const p = process.env.INVENTORY_DEV_ORDER_LINES_FILE;
   if (!p || !existsSync(p)) return null;
   return readJson<{ rows?: OrderLineRow[] }>(p).rows ?? [];
+}
+
+/**
+ * 모든 SKU 의 발주 줄(공급사별 최신 묶음). 재고 표의 「한 번 발주량」(과재고 예외, inventory.ts lastBatchFor)에 쓴다.
+ * 표가 없거나 못 읽으면 null: 화면은 죽이지 않고 위킵 입고 묶음으로 대신한다
+ */
+export async function loadAllOrderLines(): Promise<OrderLineRow[] | null> {
+  const dev = devOrderLines();
+  const rows = dev ?? await fetchAll<OrderLineRow>(
+    supabase.from(ORDER_LINES_TABLE).select(ORDER_LINE_COLS).order("supplier").order("order_date"), "line_key",
+  ).catch((e: unknown) => {
+    if (!isMissingTable(e as { code?: string })) console.error("[inventory] 발주 기록(전체) 읽기 실패, 입고 기준으로 대신:", (e as { message?: string })?.message ?? String(e));
+    return null;
+  });
+  if (!rows) return null;
+  const latest: Record<string, string> = {};
+  for (const l of rows) if (!latest[l.supplier] || Date.parse(l.read_at) > Date.parse(latest[l.supplier])) latest[l.supplier] = l.read_at;
+  return latestBatchLines(rows, latest);
 }
 
 export async function loadOrderLines(sku: string): Promise<{ status: OrdersStatus; lines: OrderLineRow[] }> {

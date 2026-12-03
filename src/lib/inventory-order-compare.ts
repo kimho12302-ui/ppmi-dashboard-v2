@@ -15,10 +15,10 @@
 // 점선 = 출발 재고에서 예상 하루씩 줄어든 선, 다음 이벤트 날(없으면 기간 끝)까지, 0 에서 멈춤. 사이에 들어온 입고는 더하지 않는다
 //   (실제 막대만 늘어난다). 이어지는 두 구간이 한 선으로 붙지 않게 plan0 · plan1 을 번갈아 쓴다.
 
-import { addDays, dateRange, orderSpeed, type DailyRow, type DayPoint } from "./inventory";
+import { addDays, dateRange, orderSpeed, BATCH_ARRIVAL_GAP_DAYS, type DailyRow, type DayPoint } from "./inventory";
 
 /** 입고 묶기: 앞 입고일과 이 일수 이하로 떨어진 입고는 같은 건으로 본다(나눠 들어온 한 발주) */
-export const ARRIVAL_GAP_DAYS = 2;
+export const ARRIVAL_GAP_DAYS = BATCH_ARRIVAL_GAP_DAYS;
 /** 차이 %가 이만큼 넘으면 색을 칠한다 */
 export const DIFF_MARK_PCT = 10;
 /** 발주서(saip_order.py)가 다루는 공급사. 발주 기록 표가 없을 때 「발주 기록 표 없음」을 띄울 상품 */

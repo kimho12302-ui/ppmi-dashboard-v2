@@ -818,6 +818,60 @@ export function statusFromRunway(runway: number, t: Thresholds): "order" | "soon
   return "ok";
 }
 
+// ── 한 번 발주량 (2026-12-03 김호 「위킵에 4개 남은 게 뭔데 과재고지?」) ──
+// 재고가 그 상품을 한 번 들여오는 양 이하이면 남은 날이 길어도 과재고로 보지 않는다(정상). 더 적게는 살 수 없는 양이라서.
+// 「한 번 발주량」 = 지금 창고 재고를 만든 1회분. 아직 안 들어온 발주는 넣지 않는다
+// (12-03 실측: 오션 독 대구&오렌지 (미디움) 12kg 은 11-26 에 2개 발주했지만 입고 전이라 그 앞 10-21 의 5개가 기준).
+/** 입고 묶기: 앞 입고일과 이 일수 이하로 떨어진 입고는 같은 건(나눠 들어온 한 발주). inventory-order-compare.ts ARRIVAL_GAP_DAYS 와 같은 값 */
+export const BATCH_ARRIVAL_GAP_DAYS = 2;
+/** 발주 기록 한 줄(raw_saip_order_lines 공급사별 최신 묶음). 서버가 넘긴다 */
+export interface OrderBatchRow { sku_no: string | null; order_date: string; qty: number }
+export interface LastBatch {
+  qty: number;
+  /** 발주 기준이면 발주일, 입고 기준이면 묶음 첫 입고일 */
+  date: string;
+  basis: "order" | "arrival";
+}
+/** 위킵 입고(shipin_qty > 0)를 gap 일 안 묶음으로. 날짜 순 */
+export function arrivalBatches(daily: readonly Pick<DailyRow, "ymd" | "shipin_qty">[], gap = BATCH_ARRIVAL_GAP_DAYS): { date: string; through: string; qty: number }[] {
+  const days = [...daily].filter((r) => r.shipin_qty > 0).sort((a, b) => (a.ymd < b.ymd ? -1 : a.ymd > b.ymd ? 1 : 0));
+  const out: { date: string; through: string; qty: number }[] = [];
+  for (const r of days) {
+    const last = out.at(-1);
+    if (last && r.ymd <= addDays(last.through, gap)) out[out.length - 1] = { ...last, qty: last.qty + r.shipin_qty, through: r.ymd };
+    else out.push({ date: r.ymd, through: r.ymd, qty: r.shipin_qty });
+  }
+  return out;
+}
+/**
+ * 한 SKU 의 한 번 발주량. 순서:
+ *   1) 읽은 기간 마지막 입고(묶음 끝날) 이전·당일 발주 중 가장 최근 발주(같은 날 여러 줄은 합)
+ *   2) 그런 발주가 없으면 마지막 입고 묶음 수량(너티·닥터레이처럼 발주 기록이 없는 상품)
+ *   3) 읽은 기간에 입고가 없고 발주 줄만 있으면 마지막 발주
+ *   4) 둘 다 없으면 null(지금 규칙 그대로)
+ */
+export function lastBatchFor(orders: readonly Pick<OrderBatchRow, "order_date" | "qty">[], daily: readonly Pick<DailyRow, "ymd" | "shipin_qty">[]): LastBatch | null {
+  const byDate = new Map<string, number>();
+  for (const o of orders) if (Number(o.qty) > 0 && isRealDate(o.order_date)) byDate.set(o.order_date, (byDate.get(o.order_date) ?? 0) + Number(o.qty));
+  const orderDays = [...byDate.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1));
+  const arrival = arrivalBatches(daily).at(-1) ?? null;
+  if (arrival) {
+    const done = orderDays.filter(([d]) => d <= arrival.through).at(-1);
+    return done ? { qty: done[1], date: done[0], basis: "order" } : { qty: arrival.qty, date: arrival.date, basis: "arrival" };
+  }
+  const last = orderDays.at(-1);
+  return last ? { qty: last[1], date: last[0], basis: "order" } : null;
+}
+/** 과재고인데 재고 합이 한 번 발주량 이하인가(그러면 정상으로 돌린다) */
+export function underOneBatch(status: InvStatus, totalStock: number, batch: LastBatch | null): boolean {
+  return status === "over" && batch !== null && batch.qty > 0 && totalStock <= batch.qty;
+}
+const mdOf = (ymd: string) => `${Number(ymd.slice(5, 7))}/${Number(ymd.slice(8, 10))}`;
+/** 판정 이유 앞머리: 「한 번 발주량(5개, 10/21 발주) 이하라 과재고 아님」 */
+export function oneBatchReason(batch: LastBatch): string {
+  return `한 번 발주량(${batch.qty}개, ${mdOf(batch.date)} ${batch.basis === "order" ? "발주" : "입고"}) 이하라 과재고 아님`;
+}
+
 // ── 한 SKU 의 판정 ──
 export interface InventoryRow {
   sku_no: string;
@@ -896,6 +950,8 @@ export interface InventoryRow {
   held: boolean;
   /** 읽은 날짜별 안에서 마지막으로 위킵 출고가 있던 날(보류 행에 같이 보임). 없으면 null */
   last_shipout: string | null;
+  /** 한 번 발주량(lastBatchFor). 재고가 이 이하이면 과재고로 보지 않는다. null = 발주·입고 기록 없음 */
+  last_batch: LastBatch | null;
 }
 
 export interface ComputeInput {
@@ -923,6 +979,11 @@ export interface ComputeInput {
    * 없거나 null 이면 등급을 매기지 않는다(못 읽은 것을 「판매 없음」으로 보지 않음). daily 는 이 기간을 덮어야 출고 대체값이 맞다
    */
   salesScale?: SalesScaleInput | null;
+  /**
+   * 사입 발주 기록(raw_saip_order_lines 공급사별 최신 묶음). 한 번 발주량(lastBatchFor)에 쓴다.
+   * 없거나 null 이면 위킵 입고 묶음으로 대신한다(못 읽은 것은 발주가 없던 것이 아님: 입고로 대신할 뿐)
+   */
+  orderLines?: readonly OrderBatchRow[] | null;
   window?: number;
   /** 오늘(KST). 입고 예정일이 지났는지, 미래 기준일 손 입력을 거를 때 쓴다. 없으면 스냅샷 날짜 */
   today?: string;
@@ -1031,6 +1092,11 @@ export function computeInventory(input: ComputeInput): InventoryResult {
   // 미래 기준일 손 입력은 쓰지 않는다(오타 한 줄이 최신값을 영원히 덮지 않게)
   const stockBy = latestBy((input.stocks ?? []).filter((s) => s.as_of <= today), (s) => `${s.sku_no}|${s.location}`, (s) => s.as_of);
   const noteBySku = new Map((input.notes ?? []).map((n) => [n.sku_no, n]));
+  const orderLinesBySku = new Map<string, OrderBatchRow[]>();
+  for (const l of input.orderLines ?? []) {
+    if (!l.sku_no) continue;
+    orderLinesBySku.set(l.sku_no, [...(orderLinesBySku.get(l.sku_no) ?? []), l]);
+  }
   const openOrders = new Map<string, OrderRow[]>();
   for (const o of input.orders ?? []) {
     if (o.status !== "ordered") continue;
@@ -1173,6 +1239,12 @@ export function computeInventory(input: ComputeInput): InventoryResult {
         status = "restock";
       }
     }
+    // 재고가 한 번 발주량 이하이면 남은 날이 길어도 과재고 아님(더 적게는 못 산다). 발주 기록 → 위킵 입고 묶음 순
+    const batch = lastBatchFor(orderLinesBySku.get(s.sku_no) ?? [], dailyBySku.get(s.sku_no) ?? []);
+    if (underOneBatch(status, total, batch)) {
+      status = "ok";
+      reason = `${oneBatchReason(batch!)} · ${reason}`;
+    }
     const baseStatus = status;
     if (incoming && (status === "soldout" || status === "order" || status === "soon")) {
       // 입고 예정일이 지난 발주는 덮지 않는다(기한 없이 품절·발주 필요를 가리면 안 됨) → 입고 지연
@@ -1249,6 +1321,7 @@ export function computeInventory(input: ComputeInput): InventoryResult {
       scale: NO_SCALE,
       held: false,
       last_shipout: lastShipout(dailyBySku.get(s.sku_no) ?? [], through),
+      last_batch: batch,
     };
   });
 

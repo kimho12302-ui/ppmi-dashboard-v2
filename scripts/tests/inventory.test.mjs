@@ -7,6 +7,7 @@ import {
   computeInventory, forecastLine, dailyThrough, DEFAULT_THRESHOLDS, coupangWindowFor, isRealDate, extractSheetCosts, matchSheetCosts,
   gradeByCumulative, buildBrandTabs, inBrandTab, ownSaipTabs, supplierFromName, summarizeCoupangRg,
   rgOptionStatus, rgOptionRunway, pendingRgInbounds, rgOptionAlerts, RG_OPTION_SOON_DAYS,
+  lastBatchFor, arrivalBatches, underOneBatch, oneBatchReason,
 } from "../../src/lib/inventory.ts";
 
 const day = (ymd, sku, o = {}) => ({
@@ -784,4 +785,65 @@ test("쿠팡 옵션별 목록이 재고 응답에 실린다(제품 이름은 위
   assert.equal(stale.coupang_rg.fresh, false);
   assert.equal(stale.rows[0].coupang_rg, null);
   assert.equal(stale.coupang_options.length, 1);
+});
+
+// ── 한 번 발주량 이하는 과재고 아님 (2026-12-03 김호 「위킵에 4개 남은 게 뭔데 과재고지?」) ──
+test("한 번 발주량: 마지막 입고 이전 발주 중 최근 것, 아직 안 들어온 더 작은 발주는 안 씀", () => {
+  // 오션 독 대구&오렌지 (미디움) 12kg 12-03 실례: 10-21 5개 발주 → 11-05 5개 입고, 11-26 2개 발주는 입고 전
+  const orders = [
+    { order_date: "2026-08-04", qty: 5 }, { order_date: "2026-10-21", qty: 5 }, { order_date: "2026-11-26", qty: 2 },
+  ];
+  const daily = [day("2026-08-14", "X", { shipin_qty: 5 }), day("2026-11-05", "X", { shipin_qty: 5 })];
+  assert.deepEqual(lastBatchFor(orders, daily), { qty: 5, date: "2026-10-21", basis: "order" });
+  // 같은 날 여러 줄은 합
+  assert.deepEqual(lastBatchFor([{ order_date: "2026-10-21", qty: 3 }, { order_date: "2026-10-21", qty: 2 }], daily).qty, 5);
+});
+
+test("한 번 발주량: 발주 기록이 없으면 마지막 입고 묶음(2일 안 나눠 들어온 건 합)", () => {
+  const daily = [
+    day("2026-09-01", "N", { shipin_qty: 100 }),
+    day("2026-10-10", "N", { shipin_qty: 30 }), day("2026-10-12", "N", { shipin_qty: 20 }), day("2026-10-20", "N", { shipout_qty: 3 }),
+  ];
+  assert.deepEqual(arrivalBatches(daily).map((b) => [b.date, b.qty]), [["2026-09-01", 100], ["2026-10-10", 50]]);
+  assert.deepEqual(lastBatchFor([], daily), { qty: 50, date: "2026-10-10", basis: "arrival" });
+  // 3일 떨어지면 따로
+  assert.equal(arrivalBatches([day("2026-10-10", "N", { shipin_qty: 30 }), day("2026-10-13", "N", { shipin_qty: 20 })]).length, 2);
+});
+
+test("한 번 발주량: 입고가 없고 발주만 있으면 마지막 발주, 둘 다 없으면 null", () => {
+  assert.deepEqual(lastBatchFor([{ order_date: "2026-11-26", qty: 2 }], []), { qty: 2, date: "2026-11-26", basis: "order" });
+  assert.equal(lastBatchFor([], []), null);
+  // 0 이하 수량·틀린 날짜는 버린다
+  assert.equal(lastBatchFor([{ order_date: "2026-11-26", qty: 0 }, { order_date: "2026-13-01", qty: 5 }], []), null);
+});
+
+test("과재고 예외: 재고가 한 번 발주량 이하면 정상, 넘으면 과재고 그대로", () => {
+  const b = { qty: 5, date: "2026-10-21", basis: "order" };
+  assert.equal(underOneBatch("over", 4, b), true);
+  assert.equal(underOneBatch("over", 5, b), true);
+  assert.equal(underOneBatch("over", 6, b), false);
+  assert.equal(underOneBatch("ok", 4, b), false);
+  assert.equal(underOneBatch("over", 4, null), false);
+  assert.equal(oneBatchReason(b), "한 번 발주량(5개, 10/21 발주) 이하라 과재고 아님");
+});
+
+test("computeInventory: 소량 과재고는 정상으로, 이유 앞에 한 번 발주량, 카드 숫자 = 필터 행 수", () => {
+  const daily = [day("2026-10-01", "S", { shipin_qty: 5, center_qty: 0 }), day("2026-10-01", "B", { shipin_qty: 5, center_qty: 0 })];
+  // 재고 있던 날 하루 출고 0.036 수준: 56일 중 2개 출고
+  for (let i = 0; i < 56; i += 1) {
+    const d = new Date(Date.UTC(2026, 8, 15 + i)).toISOString().slice(0, 10);
+    const out = i % 28 === 0 ? 1 : 0;
+    daily.push(day(d, "S", { center_qty: 4, shipout_qty: out }), day(d, "B", { center_qty: 40, shipout_qty: out }));
+  }
+  const res = computeInventory({
+    snapshot: [snap("S", "[사입][파미나]오션 독 대구&오렌지 (미디움) 12kg", 4), snap("B", "[사입][파미나]큰 재고 12kg", 40)],
+    daily, map: [], orderLines: [{ sku_no: "S", order_date: "2026-09-20", qty: 5 }, { sku_no: "S", order_date: "2026-11-09", qty: 2 }],
+    today: "2026-11-10",
+  });
+  const by = Object.fromEntries(res.rows.map((r) => [r.sku_no, r]));
+  assert.equal(by.S.status, "ok");
+  assert.match(by.S.reason, /^한 번 발주량\(5개, 9\/20 발주\) 이하라 과재고 아님 · /);
+  assert.deepEqual(by.S.last_batch, { qty: 5, date: "2026-09-20", basis: "order" });
+  assert.equal(by.B.status, "over");
+  assert.equal(res.cards.card.over, res.rows.filter((r) => r.status === "over").length);
 });

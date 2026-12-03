@@ -110,7 +110,7 @@ export function InventoryScreen() {
               sub={`남은 날 ≤ 주의 일수${cards.card.late ? ` · 입고 지연 ${cards.card.late} 포함` : ""}`} held={ready.scale ? cards.card.held_order : undefined} />
             <CountCard status="soon" n={cards.card.soon} {...cardProps("soon")} sub={`≤ 30일 · 입고 대기 ${cards.card.incoming}`} />
             <CountCard status="restock" n={cards.card.restock} {...cardProps("restock")} sub="쿠팡만 부족, 위킵엔 있음 · 발주 아님" />
-            <CountCard status="over" n={cards.card.over} {...cardProps("over")} sub="남은 날 > 60일" />
+            <CountCard status="over" n={cards.card.over} {...cardProps("over")} sub="남은 날 > 60일 · 한 번 발주량 이하 빼고" />
             <ValueCard cards={cards} />
           </section>
 
