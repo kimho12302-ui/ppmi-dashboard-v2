@@ -46,6 +46,7 @@ function CompareLine({ r, order }: { r: CompareRow; order: boolean }) {
         {r.date}
         {!order && r.through !== r.date && <span className="block text-[10px] text-muted-foreground">~{md(r.through)} 나눠 들어옴</span>}
         {order && r.suppliers.length > 0 && <span className="block text-[10px] text-muted-foreground">{r.suppliers.join(" · ")}</span>}
+        {r.startCarried && <span className="block text-[10px] text-muted-foreground" title="위킵이 그날 행을 안 줘서 전날 마감 재고를 이어 그린 값에서 점선을 시작">기록 없는 날(재고 이어 그림)</span>}
       </td>
       <td className="px-2 py-1 text-right whitespace-nowrap">{fmtInt(r.qty)}개</td>
       <td className="px-2 py-1 text-right">
