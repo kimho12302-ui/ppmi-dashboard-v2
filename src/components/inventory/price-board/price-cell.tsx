@@ -29,7 +29,7 @@ export function PriceCell({ cell, bundle }: { cell: Cell; bundle: number | null 
             className="ml-auto text-[10px] text-muted-foreground underline underline-offset-2 hover:text-foreground">열기</a>
         )}
       </div>
-      {cell.list_price !== null && cell.list_price !== cell.sale_price && (
+      {cell.list_price !== null && cell.list_price > cell.sale_price && (
         <div className="num text-[10px] text-muted-foreground"><span className="line-through">{won(cell.list_price)}</span> 정상가</div>
       )}
       {bundle !== null && bundle > 1 && <div className="num text-[11px]">개당 {won(cell.unit_price)}</div>}

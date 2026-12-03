@@ -29,8 +29,12 @@ export const PRICE_FIELD_LABEL: Record<PriceField, string> = { list_price: "정�
 export const SPREAD_ALERT_PCT = 15;
 /** 한 요청에 받는 줄 수 상한 */
 export const INGEST_MAX_ROWS = 5000;
-/** 화면이 읽는 스냅샷 기간: 전체 최신 날짜에서 이만큼 앞까지 안에서 (판매처, 스토어)별 최신 날짜를 고른다 */
+/** 화면이 읽는 스냅샷 기간: 전체 최신 날짜에서 이만큼 앞까지 안에서 열(판매처 화면)별 최신 날짜를 고른다 */
 export const SNAPSHOT_LOOKBACK_DAYS = 14;
+/** 바뀐 가격 감지: 이 기간 안의 그 상품 마지막 값과 비교한다(더 오래 안 읽힌 상품은 새 상품처럼 이력 없음) */
+export const DIFF_LOOKBACK_DAYS = 30;
+/** 연결 쓰기 때 「스냅샷에 있는 상품인지」 보는 기간 */
+export const MAP_CHECK_DAYS = 30;
 /** 화면 이력 기간 */
 export const CHANGE_LOOKBACK_DAYS = 180;
 /** 범위 밖 스토어(밸런스랩은 재고 화면에 없다, 기획 3절) */
@@ -171,7 +175,8 @@ export function validateListingRow(raw: unknown, i: number): Validated<ListingRo
     if (v === undefined) return fail(`${k} 는 문자열 또는 null`);
     t[k] = v;
   }
-  if (t.url && !/^https:\/\//.test(t.url)) return fail("url 은 https:// 로 시작");
+  // https 가 아닌 주소는 그 칸만 버린다(주소 하나 때문에 그 스토어 하루치가 통째로 거절되지 않게)
+  if (t.url && !/^https:\/\//.test(t.url)) t.url = null;
   return {
     ok: true,
     value: {
@@ -269,14 +274,29 @@ const columnRank = (key: string) => {
 };
 export const isOutOfScope = (r: { channel: string; store: string }) => OUT_OF_SCOPE_STORES.includes(`${r.channel}:${r.store}`);
 
-/** (판매처, 스토어)별 최신 날짜의 줄만. 한 판매처 수집이 빠진 날 그 열이 통째로 사라지지 않게 판매처마다 고른다 */
-export function latestPerStore<T extends { channel: string; store: string; snap_date: string }>(rows: readonly T[]): { rows: T[]; dates: Record<string, string> } {
+/**
+ * 열(판매처 화면)별 최신 날짜의 줄만. 한 판매처 수집이 빠진 날 그 열이 통째로 사라지지 않게 열마다 고른다.
+ * 쿠팡은 판매자배송과 로켓그로스가 같은 업체코드(store)라도 수집 조각이 따로라 열 키(columnKey)로 가른다.
+ * dates 의 키는 열 키다.
+ */
+export function latestPerColumn<T extends { channel: string; store: string; sales_type?: string | null; snap_date: string }>(rows: readonly T[]): { rows: T[]; dates: Record<string, string> } {
   const latest = new Map<string, string>();
   for (const r of rows) {
-    const k = `${r.channel}|${r.store}`;
+    const k = columnKey(r);
     if ((latest.get(k) ?? "") < r.snap_date) latest.set(k, r.snap_date);
   }
-  return { rows: rows.filter((r) => latest.get(`${r.channel}|${r.store}`) === r.snap_date), dates: Object.fromEntries(latest) };
+  return { rows: rows.filter((r) => latest.get(columnKey(r)) === r.snap_date), dates: Object.fromEntries(latest) };
+}
+
+/** 상품마다 가장 최근 줄 하나(바뀐 가격 감지의 「직전 값」. 한 판매처 화면이 빠진 날이 있어도 그 상품의 마지막 값과 비교) */
+export function latestPerListing<T extends { channel: string; store: string; product_id: string; option_id: string; snap_date: string }>(rows: readonly T[]): T[] {
+  const by = new Map<string, T>();
+  for (const r of rows) {
+    const k = listingKey(r);
+    const cur = by.get(k);
+    if (!cur || cur.snap_date < r.snap_date) by.set(k, r);
+  }
+  return [...by.values()];
 }
 
 // ── 표 만들기 ──

@@ -62,7 +62,7 @@ export function PriceBoard({ tabKey, own, invRows }: { tabKey: string; own: read
 
   const stock = useMemo(() => {
     const m = new Map<string, StockInfo>();
-    for (const r of invRows) m.set(r.sku_no, { per_day: r.speed.unknown ? null : r.speed.perDay, runway: r.runway, name: r.name });
+    for (const r of invRows) m.set(r.sku_no, { per_day: r.speed.unknown ? null : r.speed.perDay, runway: r.runway, name: r.bare_name || r.name });
     return m;
   }, [invRows]);
 
@@ -79,6 +79,14 @@ export function PriceBoard({ tabKey, own, invRows }: { tabKey: string; own: read
     return (
       <div className="rounded-lg border px-3 py-2 text-sm" style={{ background: "var(--sig-warn-surface)", borderColor: "var(--sig-warn-border)", color: "var(--sig-warn)" }}>
         가격판 준비 전입니다: {data.why}. Supabase SQL Editor 에서 <code>docs/sql/2026-12-03-price-board.sql</code> 을 실행하고, 아침 수집이 가격을 한 번 보내면 표가 보입니다.
+      </div>
+    );
+  }
+  if (data.latest === null) {
+    return (
+      <div className="rounded-lg border px-3 py-2 text-sm text-muted-foreground">
+        아직 수집된 판매처 가격이 없습니다. 아침 수집(판매처 3곳 가격 읽기)이 한 번 돌면 표가 보입니다.
+        <button type="button" onClick={load} className="ml-2 underline underline-offset-2 text-foreground">다시 읽기</button>
       </div>
     );
   }
@@ -161,7 +169,8 @@ function Ready({ data, tabKey, own, stock, busy, notice, open, setOpen, alertOnl
                     <Fragment key={g.product_key}>
                       <tr className="border-b bg-muted/30">
                         <td colSpan={cols.length + 3} className="px-3 py-1.5">
-                          <span className="font-semibold text-sm">{g.product_key}</span>
+                          {/* 이름은 재고 표와 같게(위킵 이름). 연결 이름(product_key)은 마우스 올림 */}
+                          <span className="font-semibold text-sm" title={`연결 이름: ${g.product_key}`}>{s?.name ?? g.product_key}</span>
                           <span className="num ml-2 text-muted-foreground">개당 {won(g.min_unit)}{g.max_unit !== g.min_unit ? ` ~ ${won(g.max_unit)}` : ""}</span>
                           {g.alert && <span className="ml-2 rounded px-1.5 py-px text-[10px] font-medium border" style={{ color: FLAG_TONE.high.color, borderColor: FLAG_TONE.high.border, background: FLAG_TONE.high.surface }}>판매처 차이</span>}
                           <span className="num ml-2 text-muted-foreground">원가 {g.unit_cost === null ? "-" : won(g.unit_cost)}</span>

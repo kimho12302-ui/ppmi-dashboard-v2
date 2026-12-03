@@ -324,14 +324,27 @@ export function suggestListing(l: ListingLike, ctx: MatchContext, siblings: read
   const code = codeMatch(l, ctx.catalog);
   const named = nameSuggestion(l, ctx);
   if (named && code && named.sku_no && named.sku_no !== code.sku_no) {
-    return { ...named, confidence: "low", basis: [...named.basis, `판매자코드는 ${code.key} 를 가리킴(이름을 따름) → 확인 필요`] };
+    return packedSkuFix({ ...named, confidence: "low", basis: [...named.basis, `판매자코드는 ${code.key} 를 가리킴(이름을 따름) → 확인 필요`] }, ctx.catalog);
   }
-  if (named) return named;
+  if (named) return packedSkuFix(named, ctx.catalog);
   if (code) {
     const b = extractBundle(title, opt, unitOf(code.key), l.bundle_qty ?? null);
-    return { product_key: code.key, sku_no: code.sku_no, bundle_qty: b.qty, confidence: minConf("medium", b.confidence), basis: [`판매자코드·바코드 → ${code.key}`, ...b.basis] };
+    return packedSkuFix({ product_key: code.key, sku_no: code.sku_no, bundle_qty: b.qty, confidence: minConf("medium", b.confidence), basis: [`판매자코드·바코드 → ${code.key}`, ...b.basis] }, ctx.catalog);
   }
   return null;
+}
+
+/**
+ * 위킵 SKU 자체가 묶음인 경우(위킵 이름 「퀴노아 캣 유리너리 오리 50g 5개」): 판매처 이름 끝 「5개」를 또 곱하면 개당가·원가가 5배 어긋난다.
+ * 위킵 이름의 「N개」와 읽은 묶음 수가 같으면 1로 둔다. 쿠팡 RG 매칭표 값(사람이 확인함)에는 쓰지 않는다
+ */
+export function packedSkuFix(s: Suggestion, catalog: readonly CatalogItem[]): Suggestion {
+  if (!s.sku_no || !s.bundle_qty || s.bundle_qty <= 1) return s;
+  const item = catalog.find((c) => c.sku_no === s.sku_no);
+  if (!item) return s;
+  const packed = [item.key, ...item.names].map((n) => stripTailParens(n).match(/(\d+)\s*개(?!입)\s*$/)).find(Boolean);
+  if (!packed || Number(packed[1]) !== s.bundle_qty) return s;
+  return { ...s, bundle_qty: 1, basis: [...s.basis, `위킵 SKU 가 이미 ${packed[1]}개 묶음 → 1`] };
 }
 
 /** 이름으로 고르기(구성표 → 너티 별칭 → 사입 낱말) */

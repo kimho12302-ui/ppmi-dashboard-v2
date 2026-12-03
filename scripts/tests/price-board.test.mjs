@@ -6,10 +6,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  validateListingRows, dedupeListingRows, diffSnapshots, latestPerStore, buildBoard, summarizeRow, validateMapItems,
+  validateListingRows, dedupeListingRows, diffSnapshots, latestPerColumn, latestPerListing, buildBoard, summarizeRow, validateMapItems,
   columnKey, discountPct, listingKey, groupForDiff, isOutOfScope, brandGuess, SPREAD_ALERT_PCT,
 } from "../../src/lib/price-board-core.ts";
-import { buildCatalog, extractBundle, suggestListing, NUTTY_UNITS, nuttyComponentsIn, optionKey, nameScore } from "../../src/lib/price-board-match.ts";
+import { buildCatalog, extractBundle, suggestListing, packedSkuFix, NUTTY_UNITS, nuttyComponentsIn, optionKey, nameScore } from "../../src/lib/price-board-match.ts";
 
 const fx = JSON.parse(readFileSync(new URL("./fixtures/price-board-catalog.json", import.meta.url), "utf8"));
 const catalog = buildCatalog(fx.wekeep_sku_map);
@@ -120,6 +120,14 @@ test("제안: 판매 구성표보다 긴 이름 「2개입」에 잘못 붙지 �
   assert.equal(s.product_key, "에너젯바");
   assert.equal(s.bundle_qty, 3);
 });
+test("제안: 위킵 SKU 자체가 5개 묶음이면 판매처 「5개」를 곱하지 않는다", () => {
+  const cat = buildCatalog([{ sku_no: "72569247249746", brand: "saip", supplier: "파미나", product_name: "[사입][파미나]퀴노아 캣 유리너리 오리 50g 5개", component: null }]);
+  const s = suggestListing(listing("파미나 N&D 퀴노아 캣 유리너리 오리 크렌베리 캐모마일 50g 5개 고양이 사료", null, { channel: "smartstore", store: "ironpet", brand: null }),
+    { catalog: cat, components: [], rgMap: [] });
+  assert.equal(s.sku_no, "72569247249746");
+  assert.equal(s.bundle_qty, 1);
+  assert.equal(packedSkuFix({ product_key: "x", sku_no: "72569247249746", bundle_qty: 2, confidence: "high", basis: [] }, cat).bundle_qty, 2, "다른 수면 그대로");
+});
 test("제안: 아무것도 못 찾으면 null", () => {
   assert.equal(suggestListing(listing("신규 회원 4만원 웰컴 쿠폰팩!", null, { channel: "cafe24", store: "shop1", brand: null }), ctx), null);
 });
@@ -137,8 +145,14 @@ test("적재 검사: 숫자 상품번호는 문자열로", () => {
   assert.equal(v.value[0].product_id, "16398441523");
   assert.equal(v.value[0].option_id, "96117368113");
 });
+test("적재 검사: https 가 아닌 주소는 그 칸만 null", () => {
+  const v = validateListingRows([row({ url: "http://x" }), row({ option_id: "2", url: "https://smartstore.naver.com/ppmi/products/1" })]);
+  assert.equal(v.ok, true);
+  assert.equal(v.value[0].url, null);
+  assert.match(v.value[1].url, /^https:/);
+});
 test("적재 검사: 한 줄이라도 틀리면 전부 거절하고 사유", () => {
-  const v = validateListingRows([row(), row({ sale_price: null }), row({ channel: "naver" }), row({ snap_date: "2026-02-30" }), row({ url: "http://x" }), row({ sale_price: -1 }), row({ on_sale: "Y" })]);
+  const v = validateListingRows([row(), row({ sale_price: null }), row({ channel: "naver" }), row({ snap_date: "2026-02-30" }), row({ url: 5 }), row({ sale_price: -1 }), row({ on_sale: "Y" })]);
   assert.equal(v.ok, false);
   assert.equal(v.details.length, 6);
   assert.match(v.details[0], /^1번 줄: sale_price/);
@@ -169,10 +183,29 @@ test("변경 감지: 바뀐 칸만, 새 상품·null 은 아님, dedup_key 고�
 });
 
 // ── 표 ──
-test("판매처별 최신 날짜: 한 판매처가 빠진 날에도 그 판매처 옛 날짜를 쓴다", () => {
-  const r = latestPerStore([row({ snap_date: "2026-12-02" }), row({ snap_date: "2026-12-03" }), row({ channel: "cafe24", store: "shop1", snap_date: "2026-12-01" })]);
+test("열별 최신 날짜: 한 판매처가 빠진 날에도 그 판매처 옛 날짜를 쓴다", () => {
+  const r = latestPerColumn([row({ snap_date: "2026-12-02" }), row({ snap_date: "2026-12-03" }), row({ channel: "cafe24", store: "shop1", snap_date: "2026-12-01" })]);
   assert.equal(r.rows.length, 2);
-  assert.deepEqual(r.dates, { "coupang|A01490552": "2026-12-03", "cafe24|shop1": "2026-12-01" });
+  assert.deepEqual(r.dates, { "coupang:seller": "2026-12-03", "cafe24:shop1": "2026-12-01" });
+});
+test("열별 최신 날짜: 쿠팡 로켓그로스만 오늘 들어와도 판매자배송 열(어제)은 남는다", () => {
+  const r = latestPerColumn([
+    row({ sales_type: "seller", option_id: "s1", snap_date: "2026-12-02" }),
+    row({ sales_type: "rocket_growth", option_id: "r1", snap_date: "2026-12-02" }),
+    row({ sales_type: "rocket_growth", option_id: "r1", snap_date: "2026-12-03" }),
+  ]);
+  assert.deepEqual(r.rows.map((x) => `${x.option_id}@${x.snap_date}`).sort(), ["r1@2026-12-03", "s1@2026-12-02"]);
+  assert.deepEqual(r.dates, { "coupang:seller": "2026-12-02", "coupang:rocket_growth": "2026-12-03" });
+});
+test("변경 감지 직전 값: 상품마다 가장 최근 줄(어제 빠진 판매자배송은 그제 값과 비교)", () => {
+  const prev = latestPerListing([
+    row({ sales_type: "seller", option_id: "s1", snap_date: "2026-12-01", sale_price: 9900 }),
+    row({ sales_type: "rocket_growth", option_id: "r1", snap_date: "2026-12-01", sale_price: 9500 }),
+    row({ sales_type: "rocket_growth", option_id: "r1", snap_date: "2026-12-02", sale_price: 9400 }),
+  ]);
+  const ch = diffSnapshots(prev, [row({ option_id: "s1", sale_price: 8900 }), row({ option_id: "r1", sale_price: 9400 })], "2026-12-03");
+  assert.equal(ch.length, 1);
+  assert.deepEqual([ch[0].option_id, ch[0].before, ch[0].after], ["s1", 9900, 8900]);
 });
 test("열 키·할인율·범위 밖·브랜드", () => {
   assert.equal(columnKey({ channel: "coupang", store: "A01490552", sales_type: "rocket_growth" }), "coupang:rocket_growth");

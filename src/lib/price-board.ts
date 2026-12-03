@@ -14,8 +14,8 @@ import { kstDate } from "@/lib/date";
 import { loadComponentRows } from "@/lib/product-components-server";
 import { KEY_MISSING_MESSAGE, WRONG_KEY_MESSAGE, isPermissionDenied } from "@/lib/review-cs-core";
 import {
-  CHANGE_LOOKBACK_DAYS, CHANGE_TABLE, LISTING_TABLE, MAP_TABLE, PRICE_SETUP_MESSAGE, SNAPSHOT_LOOKBACK_DAYS,
-  buildBoard, dedupeListingRows, diffSnapshots, groupForDiff, latestPerStore, listingKey,
+  CHANGE_LOOKBACK_DAYS, CHANGE_TABLE, DIFF_LOOKBACK_DAYS, LISTING_TABLE, MAP_CHECK_DAYS, MAP_TABLE, PRICE_SETUP_MESSAGE, SNAPSHOT_LOOKBACK_DAYS,
+  buildBoard, dedupeListingRows, diffSnapshots, groupForDiff, latestPerColumn, latestPerListing, listingKey,
   type Board, type ChangeRow, type ListingRow, type MapItem, type MapRow, type ProductInfo,
 } from "@/lib/price-board-core";
 import { buildCatalog, suggestListing, type CatalogItem, type CatalogSourceRow, type RgMapLike } from "@/lib/price-board-match";
@@ -58,19 +58,21 @@ function normalizeListing(r: Record<string, unknown>): ListingRow {
   };
 }
 
-/** 같은 (판매처, 스토어)에서 snap_date 보다 앞선 가장 최근 날짜의 줄 */
-async function previousSnapshot(db: SupabaseClient, channel: string, store: string, snapDate: string): Promise<{ date: string | null; rows: ListingRow[] }> {
-  const { data, error } = await db.from(LISTING_TABLE).select("snap_date").eq("channel", channel).eq("store", store)
-    .lt("snap_date", snapDate).order("snap_date", { ascending: false }).limit(1);
-  if (error) throw error;
-  const date = (data as { snap_date: string }[] | null)?.[0]?.snap_date ?? null;
-  if (!date) return { date: null, rows: [] };
+/**
+ * 같은 (판매처, 스토어)에서 snap_date 보다 앞선 줄 중 상품마다 가장 최근 값(최근 DIFF_LOOKBACK_DAYS 일).
+ * 날짜 하나로 고르지 않는다: 쿠팡 판매자배송·로켓그로스처럼 한 스토어의 조각이 따로 들어와 어제 한쪽이 빠졌어도
+ * 그 상품의 마지막 값과 비교한다.
+ */
+async function previousValues(db: SupabaseClient, channel: string, store: string, snapDate: string): Promise<{ date: string | null; rows: ListingRow[] }> {
   const rows = await fetchAll<Record<string, unknown>>(
-    db.from(LISTING_TABLE).select("channel,store,product_id,option_id,list_price,sale_price,customer_price")
-      .eq("channel", channel).eq("store", store).eq("snap_date", date).order("product_id"),
+    db.from(LISTING_TABLE).select("snap_date,channel,store,product_id,option_id,list_price,sale_price,customer_price")
+      .eq("channel", channel).eq("store", store).lt("snap_date", snapDate).gte("snap_date", addDays(snapDate, -DIFF_LOOKBACK_DAYS))
+      .order("snap_date").order("product_id"),
     "option_id",
   );
-  return { date, rows: rows.map(normalizeListing) };
+  const last = latestPerListing(rows.map(normalizeListing));
+  const date = last.reduce<string | null>((m, r) => (m === null || r.snap_date > m ? r.snap_date : m), null);
+  return { date, rows: last };
 }
 
 /**
@@ -86,7 +88,7 @@ export async function ingestListingPrice(rows: readonly ListingRow[]): Promise<O
   const prevDates: Record<string, string | null> = {};
   try {
     for (const g of groupForDiff(unique)) {
-      const prev = await previousSnapshot(db, g.channel, g.store, g.snap_date);
+      const prev = await previousValues(db, g.channel, g.store, g.snap_date);
       prevDates[`${g.channel}|${g.store}|${g.snap_date}`] = prev.date;
       changes.push(...diffSnapshots(prev.rows, g.rows, g.snap_date));
     }
@@ -177,7 +179,7 @@ export async function loadBoard(): Promise<BoardLoad> {
   }
   const [listings, maps, changes, wk, costs, components, rg] = loaded;
 
-  const { rows, dates } = latestPerStore((listings as Record<string, unknown>[]).map(normalizeListing));
+  const { rows, dates } = latestPerColumn((listings as Record<string, unknown>[]).map(normalizeListing));
   const catalog = buildCatalog(wk as CatalogSourceRow[]);
   const ctx = { catalog, components, rgMap: rg as RgMapLike[] };
   const board = buildBoard({
@@ -200,13 +202,21 @@ export async function writeMap(items: readonly MapItem[], who: string): Promise<
   const db = getSupabaseAdmin();
   if (!db) return { status: 503, body: { ok: false, setupNeeded: true, error: KEY_MISSING_MESSAGE } };
 
-  // 1. 스냅샷에 있는 상품인지(아무 날짜든)
+  // 1. 최근 스냅샷에 있는 상품인지. 한 번에 1,000행 상한이 있어 fetchAll(기본키 순서)로 다 읽는다
   const ids = [...new Set(items.map((i) => i.product_id))];
   const known = new Set<string>();
-  for (let i = 0; i < ids.length; i += 100) {
-    const { data, error } = await db.from(LISTING_TABLE).select("channel,store,product_id,option_id").in("product_id", ids.slice(i, i + 100)).limit(5000);
-    if (error) return failOutcome("상품 확인", error);
-    for (const r of (data ?? []) as { channel: string; store: string; product_id: string; option_id: string }[]) known.add(listingKey(r));
+  const since = addDays(kstDate(), -MAP_CHECK_DAYS);
+  try {
+    for (let i = 0; i < ids.length; i += 100) {
+      const rows = await fetchAll<{ channel: string; store: string; product_id: string; option_id: string }>(
+        db.from(LISTING_TABLE).select("snap_date,channel,store,product_id,option_id").in("product_id", ids.slice(i, i + 100)).gte("snap_date", since)
+          .order("snap_date").order("channel").order("store").order("product_id"),
+        "option_id",
+      );
+      for (const r of rows) known.add(listingKey({ ...r, option_id: r.option_id ?? "" }));
+    }
+  } catch (e) {
+    return failOutcome("상품 확인", asDbError(e));
   }
   const missing = items.filter((i) => !known.has(listingKey(i)));
   if (missing.length) return { status: 400, body: { ok: false, error: `가격 스냅샷에 없는 상품 ${missing.length}개`, details: missing.slice(0, 10).map(listingKey) } };
