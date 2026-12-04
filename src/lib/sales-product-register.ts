@@ -157,6 +157,21 @@ export interface RegisterDeps {
   listItems(): Promise<{ data: ItemCodeRow[]; error: DbError | null }>;
   /** 기존 POST /api/sales-match 흐름(saveMatch) */
   saveMatch(body: { key: string; code: string; note: string | null; warehouse?: string }): Promise<ApiResult>;
+  /**
+   * 제품 정본 표(2026-12-04, PRODUCT_MASTER_WRITE=on 일 때만). 있으면 시트 A~E 쓰기 대신 「정본 표에 줄 추가 → 시트 A~G 되쓰기」
+   * (src/lib/product-master-flow.ts addRow). 검사 순서·응답 모양은 시트 길과 같다. 없으면 예전 길(readSheet·writeRow)
+   */
+  master?: MasterRegisterPort;
+}
+
+/** 「새 품목 등록」이 제품 정본 표에 쓰는 길 */
+export interface MasterRegisterPort {
+  /** 정본 표의 코드 있는 줄 전부(사용 안 함 포함, 겹침 검사용)와 쓰인 브랜드명 전부. 못 읽으면 throw */
+  products(): Promise<{ items: ProductListItem[]; brands: string[] }>;
+  /** 새 줄이 들어갈 시트 행(미리보기). 못 정하면 오류 글 */
+  planRow(): Promise<{ ok: true; value: number } | { ok: false; error: string }>;
+  /** 정본 표에 넣고 시트에 되쓴다. 응답 {ok, row:{sheet_row}, sheetState, warnings} 또는 {ok:false, error} */
+  add(fields: { code: string; category: string; brand_ko: string; lineup: string; product: string }, newBrandConfirmed: boolean): Promise<ApiResult>;
 }
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -199,6 +214,8 @@ export async function registerProduct(deps: RegisterDeps, body: unknown): Promis
     if (seeded.error) return fail(500, `매칭표 읽기 실패: ${seeded.error.message}`);
     if (!seeded.data) return fail(409, NOT_SEEDED_MESSAGE, { notSeeded: true });
   }
+
+  if (deps.master) return registerToMaster(deps, deps.master, input);
 
   let sheet: ProductSheet;
   try {
@@ -254,8 +271,12 @@ export async function registerProduct(deps: RegisterDeps, body: unknown): Promis
     warnings.push(`${row}행 다시 읽기 실패(등록은 됐을 수 있습니다): ${errText(e)}`);
   }
 
-  if (!input.key) return { status: 200, body: { ok: true, registered, warnings } };
+  return finishWithMatch(deps, input, registered, warnings);
+}
 
+/** 매칭 저장(key 가 있으면). 시트 길과 정본 길이 같이 쓴다 */
+async function finishWithMatch(deps: RegisterDeps, input: RegisterInput, registered: { row: number; values: string[] }, warnings: string[]): Promise<ApiResult> {
+  if (!input.key) return { status: 200, body: { ok: true, registered, warnings } };
   const res = await deps.saveMatch({ key: input.key, code: input.code, note: input.note, ...(input.warehouse ? { warehouse: input.warehouse } : {}) });
   const matchBody = res.body;
   if (res.status >= 400 && !matchBody.saved) {
@@ -265,7 +286,7 @@ export async function registerProduct(deps: RegisterDeps, body: unknown): Promis
         ...matchBody,
         ok: false,
         registered,
-        error: `${input.code} 는 「상품 목록」 ${row}행에 등록했지만 매칭표 저장은 못 했습니다: ${String(matchBody.error ?? "")}. 목록에서 ${input.code} 를 골라 다시 저장하세요`,
+        error: `${input.code} 는 「상품 목록」 ${registered.row}행에 등록했지만 매칭표 저장은 못 했습니다: ${String(matchBody.error ?? "")}. 목록에서 ${input.code} 를 골라 다시 저장하세요`,
       },
     };
   }
@@ -273,4 +294,50 @@ export async function registerProduct(deps: RegisterDeps, body: unknown): Promis
     status: res.status,
     body: { ...matchBody, registered, warnings: [...warnings, ...((matchBody.warnings as string[] | undefined) ?? [])] },
   };
+}
+
+/**
+ * 정본 표 길(2026-12-04). 검사 순서는 시트 길과 같다: 겹친 코드 → 새 브랜드 → 출하창고 → 행 정하기(dryRun) → 넣기.
+ * 정본 표에 들어가면 등록은 된 것이다(정본). 시트 되쓰기가 대기·충돌이어도 매칭 저장은 한다(코드 확인은 정본 표를 읽는다).
+ */
+async function registerToMaster(deps: RegisterDeps, master: MasterRegisterPort, input: RegisterInput): Promise<ApiResult> {
+  let list: { items: ProductListItem[]; brands: string[] };
+  try {
+    list = await master.products();
+  } catch (e) {
+    return fail(502, `제품 목록 표를 못 읽어 등록하지 않았습니다: ${errText(e)}`);
+  }
+  const existing = findExisting(list.items, input.code);
+  if (existing) {
+    return fail(409, `${existing.code} 는 「상품 목록」 ${existing.sheetRow}행에 이미 있습니다. 새로 등록하지 말고 목록에서 고르세요`, {
+      alreadyExists: true,
+      existing: { code: existing.code, name: existing.name, brand: existing.brand, category: existing.category, lineup: existing.lineup },
+    });
+  }
+  if (!list.brands.some((b) => b.trim() === input.brand.trim()) && !input.newBrandConfirmed) {
+    return fail(409, `${NEW_BRAND_WARNING}: ${input.brand}. 맞으면 「새 브랜드명으로 등록」을 확인하고 다시 저장하세요`, { newBrand: true, brand: input.brand });
+  }
+  if (input.key && input.warehouse) {
+    const bad = await checkWarehouse(deps, input.code, input.warehouse);
+    if (bad) return bad;
+  }
+  const values = [input.code, input.category, input.brand, input.lineup, input.name];
+  const plan = await master.planRow();
+  if (!plan.ok) return fail(409, plan.error);
+  if (input.dryRun) {
+    return { status: 200, body: { ok: true, dryRun: true, registered: null, wouldWrite: { row: plan.value, values }, wouldMatch: input.key } };
+  }
+  const added = await master.add(
+    { code: input.code, category: input.category, brand_ko: input.brand, lineup: input.lineup, product: input.name },
+    input.newBrandConfirmed,
+  );
+  if (added.status >= 400 || !added.body.ok) {
+    return fail(added.status >= 400 ? added.status : 500, `제품 목록 표에 넣지 못했습니다. 매칭표에도 넣지 않았습니다: ${String(added.body.error ?? "")}`, {
+      ...(added.body.alreadyExists ? { alreadyExists: true, existing: added.body.existing } : {}),
+      ...(added.body.newBrand ? { newBrand: true, brand: input.brand } : {}),
+    });
+  }
+  const row = Number((added.body.row as { sheet_row?: unknown } | undefined)?.sheet_row ?? plan.value);
+  const warnings = [...((added.body.warnings as string[] | undefined) ?? [])];
+  return finishWithMatch(deps, input, { row, values }, warnings);
 }
