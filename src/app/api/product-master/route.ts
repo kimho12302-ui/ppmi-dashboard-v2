@@ -48,10 +48,16 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ ok: false, error: `제품 목록 표를 못 읽었습니다: ${res.error.message ?? ""}` }, { status: 500, headers: NO_STORE });
     }
     const { rows, compare, sheetError } = res.data;
-    // 3단계(DB 가 정본)에서만 대조 결과로 DB 의 시트 상태 칸을 맞춘다(시트에는 안 쓴다)
-    const fixWarnings = flags.write && compare && compare.stateFixes.length ? await applyStateFixes(deps, compare) : [];
-    const fixed = new Map((compare?.stateFixes ?? []).map((f) => [f.id, f.to]));
-    const shown = flags.write ? rows.map((r) => (fixed.has(r.id) ? { ...r, sheet_state: fixed.get(r.id)! } : r)) : rows;
+    // 3단계(DB 가 정본)에서만 대조 결과로 DB 의 시트 상태 칸을 맞춘다(시트에는 안 쓴다).
+    // 맞춘 뒤 다시 읽어 새 updated_at 을 내려준다(옛 값을 주면 화면에서 바로 고칠 때 「그새 다른 사람이 고침」이 뜬다)
+    let shown = rows;
+    let fixWarnings: string[] = [];
+    if (flags.write && compare && compare.stateFixes.length) {
+      fixWarnings = await applyStateFixes(deps, compare);
+      const again = await deps.list();
+      if (!again.error) shown = again.data;
+      else fixWarnings.push(`시트 상태를 맞춘 뒤 다시 읽기 실패: ${again.error.message ?? ""}. 「새로 읽기」를 누르세요`);
+    }
     const linker = await loadWekeepLinker();
     const wekeep = linker.link ? Object.fromEntries(shown.map((r) => [r.id, linker.link!(r)])) : null;
     return NextResponse.json({

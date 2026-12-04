@@ -35,6 +35,12 @@ const PAGE = 60;
 
 const brandOf = (r: PmRow): Brand => (r.brand_key as BrandKey | null) ?? brandKeyOf(r.category, r.brand_ko) ?? "none";
 
+/** 쓰기 꺼짐(시트가 정본)일 때는 「시트에서 바뀜」·「시트에서 빔」으로 읽힌다 */
+function stateLabel(s: SheetState, writeOn: boolean): string {
+  if (writeOn) return SHEET_STATE_LABEL[s];
+  return s === "conflict" ? "시트에서 바뀜" : s === "pending" ? "시트에서 빔" : SHEET_STATE_LABEL[s];
+}
+
 function stateTone(s: SheetState) {
   return s === "synced" ? TONE.idle : s === "pending" ? TONE.warn : TONE.danger;
 }
@@ -265,11 +271,11 @@ export function ProductMasterTab() {
                       <td className="py-1.5 pr-2 num text-muted-foreground">{r.coupang_pid}</td>
                       <td className="py-1.5 pr-2 num">{r.smartstore_ad_pid}</td>
                       <td className="py-1.5 pr-2"><WekeepCell link={data.wekeep?.[r.id]} /></td>
-                      <td className="py-1.5"><span className="rounded border px-1 text-[10px] whitespace-nowrap" style={stateTone(st)}>{!writeOn && st === "conflict" ? "시트에서 바뀜" : SHEET_STATE_LABEL[st]}</span></td>
+                      <td className="py-1.5"><span className="rounded border px-1 text-[10px] whitespace-nowrap" style={stateTone(st)}>{stateLabel(st, writeOn)}</span></td>
                     </tr>
                     {isOpen && (
                       <tr><td colSpan={10} className="py-2">
-                        <RowDetail row={r} writeOn={writeOn} conflict={writeOn ? conflictById.get(r.id) ?? null : null} adPid={adPid} onDone={done} />
+                        <RowDetail key={`${r.id}:${r.updated_at}:${stateOf(r)}`} row={r} writeOn={writeOn} conflict={writeOn ? conflictById.get(r.id) ?? null : null} adPid={adPid} onDone={done} />
                       </td></tr>
                     )}
                   </Fragment>
@@ -290,7 +296,7 @@ export function ProductMasterTab() {
                   <div className="flex items-center gap-2 text-[11px]">
                     <span className="num text-muted-foreground">{r.sheet_row}행</span>
                     <span className="num font-medium">{r.code ?? "코드 없음"}</span>
-                    <span className="ml-auto rounded border px-1 text-[10px]" style={stateTone(st)}>{!writeOn && st === "conflict" ? "시트에서 바뀜" : SHEET_STATE_LABEL[st]}</span>
+                    <span className="ml-auto rounded border px-1 text-[10px]" style={stateTone(st)}>{stateLabel(st, writeOn)}</span>
                   </div>
                   <p className="text-sm font-medium leading-snug">{r.product}</p>
                   <p className="text-[11px] text-muted-foreground">
@@ -303,7 +309,7 @@ export function ProductMasterTab() {
                     <span>위킵 <WekeepCell link={data.wekeep?.[r.id]} /></span>
                   </p>
                 </button>
-                {isOpen && <div className="px-2 pb-2"><RowDetail row={r} writeOn={writeOn} conflict={writeOn ? conflictById.get(r.id) ?? null : null} adPid={adPid} onDone={done} /></div>}
+                {isOpen && <div className="px-2 pb-2"><RowDetail key={`${r.id}:${r.updated_at}:${stateOf(r)}`} row={r} writeOn={writeOn} conflict={writeOn ? conflictById.get(r.id) ?? null : null} adPid={adPid} onDone={done} /></div>}
               </li>
             );
           })}

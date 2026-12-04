@@ -115,6 +115,21 @@ test("9월 json 과 차이: 광고 상품번호 집합은 같다(84), 새 제품
   assert.equal(newNames.size, 17);
 });
 
+test("전환 전후 대조(9월 json → 정본 표): 광고 번호가 가리키는 제품·브랜드는 하나도 안 바뀌고, 이름 찾기는 새 이름 17개만 더해진다", () => {
+  const ex = buildExport(seeded());
+  const pidChanged = Object.keys(ex.by_smartstore_pid).filter((k) => {
+    const a = ex.by_smartstore_pid[k], b = SEPT.by_smartstore_pid[k];
+    return a.product !== b.product || a.brand !== b.brand || a.brand_ko !== b.brand_ko;
+  });
+  assert.deepEqual(pidChanged, []); // product-ads 광고·판매 연결은 전환해도 그대로
+  const now = lookupsFromExport(ex), before = lookupsFromExport(SEPT);
+  const names = new Set([...now.byProduct.keys(), ...before.byProduct.keys()]);
+  const changed = [...names].filter((n) => (now.byProduct.get(n)?.brand_ko ?? null) !== (before.byProduct.get(n)?.brand_ko ?? null));
+  assert.equal(changed.length, 17);
+  // 바뀐 것은 전부 9월에 없던 이름(없음 → 브랜드명). 있던 이름의 브랜드명이 바뀐 줄은 0
+  assert.ok(changed.every((n) => !before.byProduct.has(n) && now.byProduct.has(n)));
+});
+
 test("겹친 광고 번호 5쌍은 먼저 줄, 같은 이름은 나중 줄", () => {
   const rows = seeded();
   const l = lookupsFromExport(buildExport(rows));
