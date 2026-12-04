@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   validateListingRows, dedupeListingRows, diffSnapshots, latestPerColumn, latestPerListing, buildBoard, summarizeRow, validateMapItems,
-  columnKey, discountPct, listingKey, groupForDiff, isOutOfScope, brandGuess, isStaleColumn, saleState, columnRep, markPromo, droppedSincePrevious, quietHeadline, isPromoName, josaIGa, rowSentence, SPREAD_ALERT_PCT,
+  columnKey, discountPct, listingKey, groupForDiff, isOutOfScope, inScopeRows, brandGuess, isStaleColumn, saleState, columnRep, markPromo, droppedSincePrevious, quietHeadline, isPromoName, josaIGa, rowSentence, SPREAD_ALERT_PCT,
 } from "../../src/lib/price-board-core.ts";
 import {
   buildCatalog, extractBundle, suggestListing, packedSkuFix, NUTTY_UNITS, nuttyComponentsIn, optionKey, nameScore,
@@ -620,4 +620,15 @@ test("머리줄: 모든 줄이 비교 대상 없음이면 「한 곳에서만 �
   const none = { compare: { status: "none" } };
   assert.equal(quietHeadline({ rows: [none, none] }), "한 곳에서만 판매(비교 대상 없음)");
   assert.equal(quietHeadline({ rows: [none, { compare: { status: "diff" } }] }), "판매처 차이 없음");
+});
+
+test("범위 밖 스토어(카페24 3번 몰·밸런스랩)는 수집 누락 경고와 연결 쓰기에서도 빠진다(12-04 리뷰)", () => {
+  const r = (store, channel, snap_date, product_id) => ({ channel, store, sales_type: null, product_id, option_id: "", snap_date });
+  const all = [r("shop3", "cafe24", "2026-12-03", "a"), r("shop3", "cafe24", "2026-12-03", "b"), r("shop3", "cafe24", "2026-12-04", "a"),
+    r("shop1", "cafe24", "2026-12-03", "a"), r("shop1", "cafe24", "2026-12-04", "a")];
+  assert.ok("cafe24:shop3" in droppedSincePrevious(all), "거르기 전에는 잡힌다(재현)");
+  assert.deepEqual(Object.keys(droppedSincePrevious(inScopeRows(all))), []);
+  assert.deepEqual(Object.keys(latestPerColumn(inScopeRows(all)).dates), ["cafe24:shop1"]);
+  const v = validateMapItems({ items: [{ channel: "cafe24", store: "shop3", product_id: "72", option_id: "", product_key: "에너젯바", bundle_qty: 1 }] });
+  assert.equal(v.ok, false);
 });

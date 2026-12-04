@@ -272,7 +272,7 @@ function FixList({ fixes, empty, label, onPick }: { fixes: readonly FixItem[]; e
   );
 }
 
-/** 도움말: 소제목 넷(칸 숫자 / 주황 칸 / 비교에서 빠지는 것 / 자동 연결), 문단당 두 문장. 숨긴 열·밸런스랩 제외·새로 읽기는 끝에 */
+/** 도움말: 소제목 넷(칸 숫자 / 주황 칸 / 비교에서 빠지는 것 / 자동 연결), 문단당 두 문장. 숨긴 열·범위 밖 스토어(밸런스랩·카페24 3번 몰) 제외·새로 읽기는 끝에 */
 function Help({ data, hiddenCols, autoCount, reload }: { data: PriceBoardReady; hiddenCols: string[]; autoCount: number; reload: () => void }) {
   const w = data.wekeep;
   return (

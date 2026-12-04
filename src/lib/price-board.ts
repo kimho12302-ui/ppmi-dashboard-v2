@@ -15,7 +15,7 @@ import { loadComponentRows } from "@/lib/product-components-server";
 import { KEY_MISSING_MESSAGE, WRONG_KEY_MESSAGE, isPermissionDenied } from "@/lib/review-cs-core";
 import {
   CHANGE_LOOKBACK_DAYS, CHANGE_TABLE, LISTING_TABLE, MAP_CHECK_DAYS, MAP_TABLE, PRICE_SETUP_MESSAGE, SNAPSHOT_LOOKBACK_DAYS,
-  buildBoard, droppedSincePrevious, latestPerColumn, listingKey,
+  buildBoard, droppedSincePrevious, inScopeRows, latestPerColumn, listingKey,
   type Board, type ChangeRow, type ListingRow, type MapItem, type MapRow, type ProductInfo, type Skipped,
 } from "@/lib/price-board-core";
 import { buildCatalog, productTab, suggestListing, tabFromText, type CatalogItem, type CatalogSourceRow, type RgMapLike } from "@/lib/price-board-match";
@@ -250,8 +250,9 @@ export async function loadBoard(): Promise<BoardLoad> {
   const rg = rgSrc.rows;
 
   const allRows = (listings as Record<string, unknown>[]).map(normalizeListing);
-  const { rows, dates } = latestPerColumn(allRows);
-  const dropped = droppedSincePrevious(allRows);
+  const { rows } = latestPerColumn(allRows);
+  const { dates } = latestPerColumn(inScopeRows(allRows));
+  const dropped = droppedSincePrevious(inScopeRows(allRows));
   const catalog = buildCatalog(wk as CatalogSourceRow[]);
   const ctx = { catalog, components, rgMap: rg as RgMapLike[] };
   const wctx = { index: buildWekeepIndex(wekeep.rows), catalog, components, rgMap: rg as RgMapLike[], optionCount: productOptionCounts(rows),

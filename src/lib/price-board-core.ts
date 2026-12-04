@@ -302,6 +302,8 @@ const columnRank = (key: string) => {
 /** 열의 읽은 날이 한국 오늘 기준 하루 넘게 지났거나 없음(모든 열이 같이 멈춰도 보이게 오늘과 비교) */
 export const isStaleColumn = (snapDate: string | null, today: string) => !snapDate || snapDate < addDays(today, -1);
 export const isOutOfScope = (r: { channel: string; store: string }) => OUT_OF_SCOPE_STORES.includes(`${r.channel}:${r.store}`);
+/** 범위 안 줄만. buildBoard 를 안 거치는 계산(수집 누락 경고·열 날짜)에 쓴다. buildBoard 에는 전체를 넘긴다(out_of_scope 를 센다) */
+export const inScopeRows = <T extends { channel: string; store: string }>(rows: readonly T[]): T[] => rows.filter((r) => !isOutOfScope(r));
 
 /**
  * 열(판매처 화면)별 최신 날짜의 줄만. 한 판매처 수집이 빠진 날 그 열이 통째로 사라지지 않게 열마다 고른다.
@@ -764,6 +766,7 @@ export function validateMapItems(body: unknown): Validated<MapItem[]> {
     const product_id = idText(raw.product_id);
     const option_id = raw.option_id === "" || raw.option_id === null || raw.option_id === undefined ? "" : idText(raw.option_id);
     if (!store || !product_id || option_id === null) return fail("store·product_id·option_id 가 틀림");
+    if (isOutOfScope({ channel: raw.channel as string, store })) return fail("범위 밖 스토어(밸런스랩·안 쓰는 카페24 3번 몰)");
     const key = listingKey({ channel: raw.channel as string, store, product_id, option_id });
     if (seen.has(key)) return fail("같은 상품이 두 번");
     seen.add(key);
