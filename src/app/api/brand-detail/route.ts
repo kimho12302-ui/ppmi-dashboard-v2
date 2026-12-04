@@ -3,7 +3,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { supabase } from "@/lib/supabase";
 import { fetchAll } from "@/lib/db";
 import { isGonggu, isGongguAggregate, gongguSeller } from "@/lib/gonggu";
-import { masterByProduct } from "@/lib/product-master";
+import { loadMasterLookups } from "@/lib/product-master-server";
+import { masterByProductIn, type MasterLookups } from "@/lib/product-master-core";
 import { cachedGET } from "@/lib/api-cache";
 import { loadComponentIndex } from "@/lib/product-components-server";
 import { expandSales } from "@/lib/product-components";
@@ -16,6 +17,14 @@ async function getImpl(req: NextRequest) {
 
   if (brand === "all") {
     return NextResponse.json({ error: "brand parameter required" }, { status: 400 });
+  }
+
+  // 사입은 유통 브랜드를 제품 찾기 표로 가른다. 못 읽으면 빈 표로 계산하지 않고 알린다(2026-12-04, 200 이 아니라 캐시 안 됨)
+  let lookups: MasterLookups | null = null;
+  if (brand === "saip") {
+    const master = await loadMasterLookups();
+    if (!master.ok) return NextResponse.json({ error: master.error, productMasterError: true }, { status: 503 });
+    lookups = master.lookups;
   }
 
   try {
@@ -53,7 +62,7 @@ async function getImpl(req: NextRequest) {
     const lineupKey = (r: { product: string; sale_product?: string; lineup: string | null }): string => {
       if (brand === "nutty") return r.lineup || "기타";
       // 사입 판정은 오버뷰 카드와 공용 함수를 쓴다 (brand-groups.saipBrandKey). 판매 원장 이름으로 정본을 찾는다.
-      if (brand === "saip") return saipBrandKey({ product: r.sale_product ?? r.product, lineup: r.lineup }, p => masterByProduct(p)?.brand_ko || null);
+      if (brand === "saip") return saipBrandKey({ product: r.sale_product ?? r.product, lineup: r.lineup }, p => (lookups ? masterByProductIn(lookups, p)?.brand_ko : null) || null);
       if (brand === "balancelab") {
         // 검사 라인은 brand-groups 의 단일 분류기를 쓴다.
         // 이전에는 `includes("검사") → 큐모발검사` 하드코딩이라, 런칭 예정인
@@ -205,4 +214,4 @@ async function getImpl(req: NextRequest) {
 }
 
 // 5분 캐시·쓰기 후 무효화 (src/lib/api-cache.ts)
-export const GET = cachedGET(getImpl, ["product_sales", "product_components"], ["brand", "from", "to"]);
+export const GET = cachedGET(getImpl, ["product_sales", "product_components", "product_master"], ["brand", "from", "to"]);

@@ -173,8 +173,8 @@ export async function readProductList(): Promise<ProductListItem[]> {
   return parseProductList(res.data.values ?? []);
 }
 
-/** 시트 연결. 쓰기 범위는 「새 품목 등록」 쓰기에만 쓴다(읽기는 readonly) */
-function sheetsClient(write: boolean) {
+/** 시트 연결. 쓰기 범위는 「새 품목 등록」·제품 정본 되쓰기(src/lib/product-master-server.ts)에만 쓴다(읽기는 readonly) */
+export function sheetsClient(write: boolean) {
   const saKey = process.env.GOOGLE_SA_KEY;
   if (!saKey) throw new Error("GOOGLE_SA_KEY 가 설정되지 않았습니다");
   const auth = new google.auth.GoogleAuth({

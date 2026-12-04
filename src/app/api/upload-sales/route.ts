@@ -5,6 +5,7 @@ import { createClient } from "@supabase/supabase-js";
 import * as XLSX from "xlsx";
 import { triggerSheetSync } from "@/lib/github-dispatch";
 import { revalidateAfter } from "@/lib/api-cache";
+import { masterFlags, readProductListFromMaster } from "@/lib/product-master-server";
 import { GONGGU_LABEL, GONGGU_SCHEDULE_TABLE, resolveSalesLineup, type GongguWindow } from "@/lib/gonggu";
 
 export const maxDuration = 60;
@@ -207,11 +208,23 @@ async function postImpl(request: NextRequest) {
 
     const auth = getAuth();
     const sheets = google.sheets({ version: "v4", auth });
-    const plRes = await sheets.spreadsheets.values.get({
-      spreadsheetId: STATS_SHEET_ID,
-      range: "\uC0C1\uD488 \uBAA9\uB85D!A3:E1000",
-    });
-    const plRows = plRes.data.values || [];
+    // \uD488\uBAA9\uCF54\uB4DC \u2192 \uCE74\uD14C\uACE0\uB9AC\u00B7\uBE0C\uB79C\uB4DC\u00B7\uB77C\uC778\uC5C5\u00B7\uC81C\uD488. 3\uB2E8\uACC4(PRODUCT_MASTER_WRITE=on)\uBD80\uD130\uB294 \uC81C\uD488 \uC815\uBCF8 \uD45C\uC5D0\uC11C \uC77D\uB294\uB2E4(2026-12-04).
+    //   \uC2DC\uD2B8 \uB418\uC4F0\uAE30\uAC00 \uB300\uAE30 \uC911\uC778 \uC0C8 \uCF54\uB4DC\uB3C4 \u300C\uBBF8\uB4F1\uB85D \uD488\uBAA9\uCF54\uB4DC\u300D\uB85C \uB9C9\uD788\uC9C0 \uC54A\uAC8C. \uC0AC\uC6A9 \uC548 \uD568 \uC904\uB3C4 \uB123\uB294\uB2E4(\uACFC\uAC70 \uD310\uB9E4 \uCF54\uB4DC).
+    //   \uD45C\uB97C \uBABB \uC77D\uC73C\uBA74 \uC5C5\uB85C\uB4DC\uB97C \uC2E4\uD328\uC2DC\uD0A8\uB2E4(\uBE48 \uBAA9\uB85D\uC73C\uB85C \uACC4\uC18D\uD558\uBA74 \uBAA8\uB4E0 \uC904\uC774 \uBBF8\uB4F1\uB85D\uC73C\uB85C \uBE60\uC9C4\uB2E4).
+    //   \uBAA8\uC591\uC740 \uC2DC\uD2B8 A3:E1000 \uC77D\uAE30\uC640 \uAC19\uAC8C \uB9CC\uB4E0\uB2E4(0\uBC88 = 3\uD589, \uD589 \uBC88\uD638 \uADF8\uB300\uB85C). \uC544\uB798 \uB85C\uC9C1\uC740 \uADF8\uB300\uB85C\uB2E4.
+    let plRows: unknown[][];
+    if (masterFlags().write) {
+      const list = await readProductListFromMaster(true);
+      const grid: unknown[][] = [];
+      for (const p of list) grid[p.sheetRow - 3] = [p.code, p.category, p.brand, p.lineup, p.name];
+      plRows = Array.from(grid, (r) => r ?? []);
+    } else {
+      const plRes = await sheets.spreadsheets.values.get({
+        spreadsheetId: STATS_SHEET_ID,
+        range: "\uC0C1\uD488 \uBAA9\uB85D!A3:E1000",
+      });
+      plRows = plRes.data.values || [];
+    }
     const productListMap = new Map<string, any>();
     // 같은 품목코드가 두 줄에 있으면 **먼저 나온 줄을 남긴다.** 나중 줄로 덮으면 이미 잘 쓰이던
     // 상품의 브랜드가 소리 없이 바뀐다(2026-09-28 P00000CT_3 이 64행 파미나와 206행 너티에 겹쳐 있었다).

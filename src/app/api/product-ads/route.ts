@@ -4,9 +4,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { supabase } from "@/lib/supabase";
 import { fetchAll } from "@/lib/db";
 import { expandBrands } from "@/lib/brand-groups";
-import { masterByPid } from "@/lib/product-master";
+import { loadMasterLookups } from "@/lib/product-master-server";
+import { masterByPidIn } from "@/lib/product-master-core";
 import { blTestLineOrNull } from "@/lib/brand-groups";
-import { cachedGET } from "@/lib/api-cache";
+import { cachedGET, NO_CACHE_HEADER } from "@/lib/api-cache";
 import { isGonggu, isGongguAggregate } from "@/lib/gonggu";
 import { loadComponentIndex } from "@/lib/product-components-server";
 import { expandSales, isMultiComponent, productKey, singleComponentOf } from "@/lib/product-components";
@@ -44,7 +45,15 @@ async function getImpl(req: NextRequest) {
     // 제품 단위에서도 마찬가지라, 실판매를 같이 보여줘야 판단이 된다.
     let sq = supabase.from("product_sales").select("product,brand,channel,lineup,revenue,quantity").gte("date", from).lte("date", to);
     if (brand !== "all") sq = sq.in("brand", expandBrands(brand));
-    const [rows, salesRows, components] = await Promise.all([fetchAll(q), fetchAll<SaleRow>(sq), loadComponentIndex()]);
+    const [rows, salesRows, components, master] = await Promise.all([fetchAll(q), fetchAll<SaleRow>(sq), loadComponentIndex(), loadMasterLookups()]);
+    // ★ 제품 찾기 표(정본 표, PRODUCT_MASTER_SOURCE=db)를 못 읽으면 빈 표로 계산하지 않는다(광고·판매 연결이 조용히 빠진다).
+    //   알리고 캐시하지 않는다(2026-12-04 설계 6-1).
+    if (!master.ok) {
+      return NextResponse.json(
+        { available: false, productMasterError: true, products: [], lineups: [], reason: `${master.error}. 광고와 판매를 잇지 못해 표를 그리지 않았습니다. 잠시 뒤 새로고침하세요` },
+        { headers: { [NO_CACHE_HEADER]: "1" } },
+      );
+    }
 
     // ★ 판매는 구성표로 기본 품목까지 푼다(2026-11-09, src/lib/product-components.ts).
     //   「스트레스제로껌 2개」 광고와 「스트레스제로껌」 광고는 같은 품목(껌) 판매로 잇고,
@@ -125,7 +134,7 @@ async function getImpl(req: NextRequest) {
         return { group: `${b}|line|${adLine}|${productName}`, salesProduct: productName, basis: "line", saleKey: adLine };
       }
       // ② 스마트스토어 상품번호로 정본 조회(GFA 경로). ③ 광고 이름이 판매 원장·구성표에 그대로 있으면 그것.
-      const m = masterByPid(productId);
+      const m = masterByPidIn(master.lookups, productId);
       const name = m?.product
         ?? (linkedNames.has(key(b, productName)) || components.get(b, productName) ? productName : null);
       if (!name) return { group: `${b}|ad|${productName}`, salesProduct: null, basis: null, saleKey: null };
@@ -229,4 +238,4 @@ async function getImpl(req: NextRequest) {
 }
 
 // 5분 캐시·쓰기 후 무효화 (src/lib/api-cache.ts)
-export const GET = cachedGET(getImpl, ["ad_product_performance", "product_sales", "product_components"], ["brand", "from", "to"]);
+export const GET = cachedGET(getImpl, ["ad_product_performance", "product_sales", "product_components", "product_master"], ["brand", "from", "to"]);

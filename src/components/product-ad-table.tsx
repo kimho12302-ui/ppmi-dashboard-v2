@@ -41,6 +41,7 @@ interface LineupRow { lineup: string; brand: string; spend: number; conversion_v
 export function ProductAdTable({ from, to, brand }: { from: string; to: string; brand: string }) {
   const { data, loading } = useFetch<{
     available: boolean; products: ProductAdRow[]; lineups: LineupRow[]; linkedCount?: number; reason?: string; componentsReady?: boolean;
+    productMasterError?: boolean;
   }>(`/api/product-ads?from=${from}&to=${to}&brand=${brand}`);
 
   if (loading) {
@@ -48,6 +49,19 @@ export function ProductAdTable({ from, to, brand }: { from: string; to: string; 
       <Card><CardContent className="p-4">
         <h3 className="font-semibold text-sm mb-3">제품별 광고 성과</h3>
         <div className="h-24 bg-muted/50 rounded animate-pulse" />
+      </CardContent></Card>
+    );
+  }
+
+  // 제품 찾기 표(정본 표)를 못 읽었으면 빈 표로 보이지 않게 알린다(2026-12-04)
+  if (data && data.productMasterError) {
+    return (
+      <Card><CardContent className="p-4">
+        <h3 className="font-semibold text-sm mb-2">제품별 광고 성과</h3>
+        <p className="stamp px-2 py-1.5 rounded border inline-block" role="alert"
+           style={{ color: "var(--sig-danger)", backgroundColor: "var(--sig-danger-surface)", borderColor: "var(--sig-danger-border)" }}>
+          제품 목록을 못 읽음 · {data.reason}
+        </p>
       </CardContent></Card>
     );
   }
@@ -152,7 +166,8 @@ export function ProductAdTable({ from, to, brand }: { from: string; to: string; 
                   {p.actualRevenue === null
                     ? p.salesProduct && !(p.salesStores && p.salesStores.length)
                       ? <span className="text-muted-foreground" title={`광고 매체(${(p.unmappedChannels || []).join(", ")})가 어느 판매처로 손님을 보내는지 정해 두지 않았습니다`}>판매처 미정</span>
-                      : <span className="text-muted-foreground" title="판매와 이을 상품을 찾지 못했습니다. 상품 목록 시트 G열에 상품번호가 없고, 이름도 판매 원장·검사 라인과 맞지 않습니다">미연결</span>
+                      : <a className="text-muted-foreground underline decoration-dotted hover:text-foreground" href={`/settings?tab=products&adPid=${encodeURIComponent(p.product_id)}`}
+                           title="판매와 이을 상품을 찾지 못했습니다. 제품 목록에 이 광고 상품번호가 없고, 이름도 판매 원장·검사 라인과 맞지 않습니다. 누르면 제품 목록에서 이 번호를 넣을 줄을 고릅니다">미연결</a>
                     : formatCurrency(p.actualRevenue)}
                 </td>
                 <td className="py-2 text-right num font-medium"

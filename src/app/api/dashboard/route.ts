@@ -5,9 +5,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { prevPeriod } from "@/lib/date";
 import { supabase } from "@/lib/supabase";
 import { fetchAll } from "@/lib/db";
-import { masterByProduct } from "@/lib/product-master";
+import { loadMasterLookups } from "@/lib/product-master-server";
+import { masterByProductIn } from "@/lib/product-master-core";
 import { isGonggu, isGongguAggregate, isGongguInDailySales, formAByDateChannel, subtractFormAGonggu } from "@/lib/gonggu";
-import { cachedGET } from "@/lib/api-cache";
+import { cachedGET, NO_CACHE_HEADER } from "@/lib/api-cache";
 import { fetchSalesThrough, compareCut } from "@/lib/sales-through";
 import { loadComponentRows } from "@/lib/product-components-server";
 import { buildComponentIndex, expandSales } from "@/lib/product-components";
@@ -307,10 +308,13 @@ async function getImpl(req: NextRequest) {
     // ── 사입 유통 브랜드별 분해 (2026-09-30) ──
     // 사입은 우리 브랜드가 아니라 유통 대행이라 "사입" 한 줄로는 뭘 파는지 안 보인다.
     // 판정은 brand-detail 과 같은 공용 함수(saipBrandKey) — 두 화면이 갈리면 숫자가 달라진다.
+    // ★ 제품 찾기 표를 못 읽으면 사입 분해를 빈 표로 계산하지 않는다(전부 「기타」로 떨어진다). 알리고 캐시하지 않는다(2026-12-04)
+    const master = await loadMasterLookups();
+    const lookups = master.ok ? master.lookups : null;
     const saipAgg = new Map<string, { revenue: number; quantity: number }>();
-    for (const ps of prodData || []) {
+    for (const ps of lookups ? prodData || [] : []) {
       if (ps.brand !== "saip") continue;
-      const key = saipBrandKey(ps as { product: string; lineup: string | null }, p => masterByProduct(p)?.brand_ko || null);
+      const key = saipBrandKey(ps as { product: string; lineup: string | null }, p => (lookups ? masterByProductIn(lookups, p)?.brand_ko : null) || null);
       const e = saipAgg.get(key) || { revenue: 0, quantity: 0 };
       e.revenue += Number(ps.revenue || 0); e.quantity += Number(ps.quantity || 0);
       saipAgg.set(key, e);
@@ -459,11 +463,12 @@ async function getImpl(req: NextRequest) {
       },
       trend, channels, salesLastDate,
       brandRevenue, brandProfit, groupRevenue, blTestLines, petBrands, saipBrands,
+      ...(master.ok ? {} : { saipBrandsError: master.error }),
       salesByChannel, topProducts,
       // /sales 「TOP 10 제품」이 원본 상품 행(raw products)을 같은 규칙으로 풀 수 있게 구성표를 같이 보낸다(작다)
       ...(rawKeys.includes("products") ? { productComponents: componentRows } : {}),
       gongguSalesTotal,
-    });
+    }, master.ok ? undefined : { headers: { [NO_CACHE_HEADER]: "1" } });
   } catch (error) {
     console.error("Dashboard API error:", error);
     return NextResponse.json({ error: "Failed to fetch dashboard data" }, { status: 500 });
@@ -471,4 +476,4 @@ async function getImpl(req: NextRequest) {
 }
 
 // 5분 캐시·쓰기 후 무효화 (src/lib/api-cache.ts)
-export const GET = cachedGET(getImpl, ["daily_ad_spend", "daily_sales", "misc_costs", "product_costs", "product_sales", "shipping_costs", "product_components"], ["brand", "from", "lean", "raw", "to"]);
+export const GET = cachedGET(getImpl, ["daily_ad_spend", "daily_sales", "misc_costs", "product_costs", "product_sales", "shipping_costs", "product_components", "product_master"], ["brand", "from", "lean", "raw", "to"]);

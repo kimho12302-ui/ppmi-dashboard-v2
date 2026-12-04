@@ -60,6 +60,8 @@ interface DashboardData {
   blTestLines?: { key: string; label: string; preLaunch: boolean; revenue: number; quantity: number }[];
   petBrands?: { brand: string; label: string; revenue: number; orders: number }[];
   saipBrands?: { label: string; revenue: number; quantity: number }[];
+  /** 제품 찾기 표를 못 읽어 사입 유통 브랜드 분해를 못 했을 때(2026-12-04). 있으면 분해 대신 알림 */
+  saipBrandsError?: string;
   gongguSalesTotal: number;
 }
 
@@ -470,6 +472,11 @@ function OverviewInner() {
                             </span>
                           </div>
                           {/* 사입 하위: 유통 브랜드. 합은 사입 매출과 정확히 맞는다(같은 product_sales). */}
+                          {b.brand === "saip" && data?.saipBrandsError && (
+                            <p className="mt-0.5 ml-3 pl-2 border-l text-[11px]" style={{ color: "var(--sig-danger)" }} role="alert">
+                              유통 브랜드 분해 못 함: {data.saipBrandsError}
+                            </p>
+                          )}
                           {b.brand === "saip" && (data?.saipBrands || []).length > 0 && (
                             <div className="mt-0.5 ml-3 pl-2 border-l space-y-0.5">
                               {(data?.saipBrands || []).map(s => (

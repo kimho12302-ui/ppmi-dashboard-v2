@@ -3,7 +3,8 @@
 // 왜: 대시보드의 익명 키(NEXT_PUBLIC_SUPABASE_ANON_KEY)는 공개 저장소에 있다. 고객 문의·리뷰가 들어가는
 //   cs_inbox·review_inbox·cs_asks·cs_knowledge 는 RLS 를 켜고 anon·authenticated 권한을 주지 않는다
 //   (docs/sql/2026-12-01-review-cs.sql). 재고 화면 「가격」 보기의 raw_listing_price·listing_map·price_change_log 도 같다
-//   (docs/sql/2026-12-03-price-board.sql, src/lib/price-board.ts). 이 일곱 표는 이 클라이언트(RLS 우회)로만 읽고 쓴다.
+//   (docs/sql/2026-12-03-price-board.sql, src/lib/price-board.ts). 제품 정본 product_master·product_master_log 도 같다
+//   (docs/sql/2026-12-04-product-master.sql, src/lib/product-master-server.ts). 이 아홉 표는 이 클라이언트(RLS 우회)로만 읽고 쓴다.
 // ★ 그 밖의 표에 쓰지 말 것. 기존 화면은 그대로 src/lib/supabase.ts(익명 키)를 쓴다.
 // ★ 환경변수 이름에 NEXT_PUBLIC_ 을 붙이지 말 것(붙이면 브라우저 번들에 키가 들어간다).
 //   'server-only' 는 이 파일이 화면 코드에 import 되면 빌드를 실패시킨다(Next 내장 별칭).
