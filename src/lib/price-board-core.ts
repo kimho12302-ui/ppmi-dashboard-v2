@@ -402,7 +402,7 @@ export interface Cell {
   over_min: number | null;
   last_change: ChangeRow | null;
   /** 위킵 매칭관리로 자동 연결된 칸(사람 확인 없이). 근거는 화면 마우스 올림. 사람이 확인한 칸은 없음 */
-  auto?: { source: "wekeep"; basis: string[] } | null;
+  auto?: { source: "wekeep"; basis: string[]; summary: string } | null;
 }
 export type SaleState = "판매 중" | "품절" | "판매 중지" | "승인 반려";
 /** 판매처 원문 상태(「승인완료/판매꺼짐/재고0」「SUSPENSION」「진열F/판매F」…) → 넷으로 */
@@ -492,7 +492,7 @@ export interface BoardInput {
   unlinked?: ReadonlySet<string>;
 }
 /** 자동 연결 한 건(price-board-wekeep.ts AutoLink 와 같은 모양. 순환 import 를 피해 여기 둔다) */
-export interface AutoLinkLike { product_key: string; sku_no: string | null; bundle_qty: number | null; basis: string[] }
+export interface AutoLinkLike { product_key: string; sku_no: string | null; bundle_qty: number | null; basis: string[]; summary?: string }
 export interface Board {
   columns: Column[];
   groups: BoardGroup[];
@@ -643,7 +643,7 @@ export function buildBoard(input: BoardInput): Board {
       price_unknown: unknownPrice, promo: false, promo_hint: false, unit_price: unit, on_sale: r.on_sale !== false, status: r.status, stock: r.stock, item_winner: r.item_winner, auto_pricing: r.auto_pricing, url: r.url,
       margin, margin_pct: margin !== null && r.sale_price > 0 ? Math.round((margin / r.sale_price) * 1000) / 10 : null,
       state: saleState(r), rep: false, flag: null, over_min: null, last_change: lastChange.get(key) ?? null,
-      auto: autoLink ? { source: "wekeep", basis: autoLink.basis } : null,
+      auto: autoLink ? { source: "wekeep", basis: autoLink.basis, summary: autoLink.summary ?? autoLink.product_key } : null,
     });
   }
 

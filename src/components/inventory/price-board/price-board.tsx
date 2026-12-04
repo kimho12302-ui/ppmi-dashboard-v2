@@ -11,7 +11,7 @@ import { inBrandTab } from "@/lib/inventory";
 import { SPREAD_ALERT_PCT, isStaleColumn, type BoardGroup } from "@/lib/price-board-core";
 import { FinePrint } from "@/components/ui/fine-print";
 import { md, type InventoryRowX } from "../inventory-ui";
-import { FLAG_TONE } from "./price-cell";
+import { AutoMark, FLAG_TONE } from "./price-cell";
 import { PriceTable } from "./price-table";
 import { PriceMobile } from "./price-mobile";
 import { columnLabelOf, groupSentence, rowId } from "./price-text";
@@ -21,13 +21,15 @@ import type { PriceBoardReady, PriceBoardResponse, StockInfo } from "./types";
 
 type RemoveItem = { channel: string; store: string; product_id: string; option_id: string; remove: true };
 type SaveItem = MapPayload | RemoveItem;
+/** 저장 뒤 알림. undoText = 「되돌리기」를 눌렀을 때 띄울 문구(자동 연결 칸을 풀었다 되돌리면 직접 확인으로 저장된다) */
+type Notice = { text: string; error: boolean; undo: SaveItem[] | null; undoText?: string };
 const keyOf = (i: { channel: string; store: string; product_id: string; option_id: string }) => ({ channel: i.channel, store: i.store, product_id: i.product_id, option_id: i.option_id });
 
 export function PriceBoard({ tabKey, own, invRows }: { tabKey: string; own: readonly string[]; invRows: readonly InventoryRowX[] }) {
   const [data, setData] = useState<PriceBoardResponse | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState<{ text: string; error: boolean; undo: SaveItem[] | null } | null>(null);
+  const [notice, setNotice] = useState<Notice | null>(null);
   const inflight = useRef<AbortController | null>(null);
 
   const load = useCallback(async () => {
@@ -47,14 +49,14 @@ export function PriceBoard({ tabKey, own, invRows }: { tabKey: string; own: read
   useEffect(() => { load(); return () => inflight.current?.abort(); }, [load]);
 
   /** 저장. undo = 이 저장을 되돌리는 요청(알림의 「되돌리기」) */
-  const save = useCallback(async (items: SaveItem[], undo: SaveItem[] | null) => {
+  const save = useCallback(async (items: SaveItem[], undo: SaveItem[] | null, opts: { text?: string; undoText?: string } = {}) => {
     setBusy(true);
     setNotice(null);
     try {
       const res = await fetch("/api/price-board/map", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ items }) });
       const json = await res.json();
       if (!res.ok || !json.ok) throw new Error([json.error, ...(json.details ?? [])].filter(Boolean).join(" · ") || String(res.status));
-      setNotice({ text: json.removed ? `연결 ${json.removed}개를 풀었습니다` : `${json.saved}개를 확인했습니다`, error: false, undo });
+      setNotice({ text: opts.text ?? (json.removed ? `연결 ${json.removed}개를 풀었습니다` : `${json.saved}개를 확인했습니다`), error: false, undo, undoText: opts.undoText });
       await load();
     } catch (e) {
       setNotice({ text: `저장 못 함: ${e instanceof Error ? e.message : String(e)}`, error: true, undo: null });
@@ -98,8 +100,8 @@ export function PriceBoard({ tabKey, own, invRows }: { tabKey: string; own: read
 
 function Ready({ data, tabKey, own, stock, busy, notice, save, reload }: {
   data: PriceBoardReady; tabKey: string; own: readonly string[]; stock: Map<string, StockInfo>; busy: boolean;
-  notice: { text: string; error: boolean; undo: SaveItem[] | null } | null;
-  save: (items: SaveItem[], undo: SaveItem[] | null) => void; reload: () => void;
+  notice: Notice | null;
+  save: (items: SaveItem[], undo: SaveItem[] | null, opts?: { text?: string; undoText?: string }) => void; reload: () => void;
 }) {
   const [open, setOpen] = useState<string | null>(null);
   const [alertOnly, setAlertOnly] = useState(false);
@@ -123,6 +125,8 @@ function Ready({ data, tabKey, own, stock, busy, notice, save, reload }: {
   const unmatched = useMemo(() => data.unmatched.filter((u) => tabKey === "all" || (!!u.tab && inBrandTab(u.tab, tabKey, own))), [data.unmatched, tabKey, own]);
   const untabbed = tabKey === "all" ? 0 : data.unmatched.filter((u) => !u.tab).length;
   const connected = groups.reduce((n, g) => n + g.rows.reduce((m, r) => m + Object.values(r.cells).flat().length, 0), 0);
+  // 이 탭에서 위킵 매칭으로 자동 연결된 판매처 상품 수(리뷰 L3: 서버 전체 수가 아니라 탭 기준)
+  const autoCount = groups.reduce((n, g) => n + g.rows.reduce((m, r) => m + Object.values(r.cells).flat().filter((c) => c.auto).length, 0), 0);
 
   const jump = (g: BoardGroup) => {
     const row = g.rows.find((r) => r.bundle_qty === g.top_bundle && r.alert);
@@ -133,7 +137,8 @@ function Ready({ data, tabKey, own, stock, busy, notice, save, reload }: {
     requestAnimationFrame(() => document.querySelector(`[data-price-row="${CSS.escape(id)}"]`)?.scrollIntoView({ behavior: "smooth", block: "center" }));
   };
   const unlink = (t: UnlinkTarget) => save([{ ...keyOf(t.cell), remove: true }],
-    [{ ...keyOf(t.cell), product_key: t.product_key, sku_no: t.sku_no, bundle_qty: t.bundle_qty }]);
+    [{ ...keyOf(t.cell), product_key: t.product_key, sku_no: t.sku_no, bundle_qty: t.bundle_qty }],
+    t.cell.auto ? { text: "자동 연결을 풀었습니다. 다음 수집에도 다시 붙지 않습니다", undoText: "되돌렸습니다. 이 상품은 이제 직접 확인으로 저장됐습니다(위킵 자동 연결 아님)" } : {});
 
   return (
     <div className="space-y-3">
@@ -180,11 +185,7 @@ function Ready({ data, tabKey, own, stock, busy, notice, save, reload }: {
           {data.warnings.map((w) => <p key={w}>{w}</p>)}
         </div>
       )}
-      {data.wekeep && data.wekeep.snap_date && (
-        <p className="text-xs text-muted-foreground" title="위킵 매칭관리(판매처 상품 → 위킵 SKU × 수량)와 번호 또는 상품명·옵션명이 정확히 같은 상품은 사람 확인 없이 연결합니다. 사람이 확인·수정한 연결이 언제나 이기고, 「연결 끊기」 한 상품은 다시 붙지 않습니다">
-          위킵 매칭관리({md(data.wekeep.snap_date)} 기준)로 자동 연결된 칸 {data.wekeep.auto}개. 칸의 「위킵」 표시에 마우스를 올리면 근거가 보입니다.
-        </p>
-      )}
+      {data.wekeep && <WekeepLine w={data.wekeep} auto={autoCount} />}
       {Object.keys(data.dropped ?? {}).length > 0 && (
         <p className="text-xs" style={{ color: "var(--sig-warn)" }}>
           직전 수집에 있던 상품이 이번에 안 들어옴(판매가를 못 읽었을 수 있음): {Object.entries(data.dropped ?? {}).map(([k, v]) => `${label(k)} ${v.missing}개(${md(v.prev_date)} → ${md(v.date)})`).join(", ")}
@@ -198,7 +199,7 @@ function Ready({ data, tabKey, own, stock, busy, notice, save, reload }: {
       {notice && (
         <p className="text-xs flex items-center gap-2" style={{ color: notice.error ? "var(--sig-danger)" : "var(--muted-foreground)" }}>
           {notice.text}
-          {notice.undo && <button type="button" disabled={busy} onClick={() => save(notice.undo!, null)} className="min-h-7 rounded border px-2 text-foreground hover:bg-muted disabled:opacity-50">되돌리기</button>}
+          {notice.undo && <button type="button" disabled={busy} onClick={() => save(notice.undo!, null, notice.undoText ? { text: notice.undoText } : {})} className="min-h-7 rounded border px-2 text-foreground hover:bg-muted disabled:opacity-50">되돌리기</button>}
         </p>
       )}
 
@@ -217,6 +218,7 @@ function Ready({ data, tabKey, own, stock, busy, notice, save, reload }: {
             <Legend tone={FLAG_TONE.low} text="판매처끼리 최저" />
             <Legend tone={FLAG_TONE.high} text={`${SPREAD_ALERT_PCT}% 이상 비쌈`} />
             <span className="inline-flex items-center gap-1"><span className="inline-block h-2.5 w-2.5 rounded-sm border" />판매 안 함(글씨 흐림)</span>
+            <span className="inline-flex items-center gap-1"><AutoMark />= 위킵 매칭으로 자동 연결</span>
           </span>
         </div>
         {((hiddenCols.length > 0 && groups.length > 0) || data.out_of_scope > 0) && (
@@ -234,7 +236,7 @@ function Ready({ data, tabKey, own, stock, busy, notice, save, reload }: {
             <div className="hidden sm:block">
               <PriceTable groups={shown} cols={cols} label={label} stock={stock} open={open} setOpen={setOpen} busy={busy} onUnlink={unlink} showCost={showCost} />
             </div>
-            <div className="sm:hidden"><PriceMobile groups={shown} cols={cols} label={label} /></div>
+            <div className="sm:hidden"><PriceMobile groups={shown} cols={cols} label={label} busy={busy} onUnlink={unlink} /></div>
           </>
         )}
         {idle.length > 0 && !alertOnly && (
@@ -248,7 +250,7 @@ function Ready({ data, tabKey, own, stock, busy, notice, save, reload }: {
                 <div className="hidden sm:block">
                   <PriceTable groups={idle} cols={cols} label={label} stock={stock} open={open} setOpen={setOpen} busy={busy} onUnlink={unlink} showCost={showCost} />
                 </div>
-                <div className="sm:hidden"><PriceMobile groups={idle} cols={cols} label={label} /></div>
+                <div className="sm:hidden"><PriceMobile groups={idle} cols={cols} label={label} busy={busy} onUnlink={unlink} /></div>
               </>
             )}
           </div>
@@ -256,9 +258,24 @@ function Ready({ data, tabKey, own, stock, busy, notice, save, reload }: {
       </section>
 
       {untabbed > 0 && <p className="text-xs text-muted-foreground">브랜드를 못 정한 연결 안 된 상품 {untabbed}개는 「전체」 탭에서 보입니다.</p>}
-      <UnmatchedTable items={unmatched} catalog={data.catalog} columnLabel={label} busy={busy} connected={connected}
+      <UnmatchedTable items={unmatched} catalog={data.catalog} columnLabel={label} busy={busy} connected={connected} autoConnected={autoCount}
         onSave={(p) => save(p, p.map((x) => ({ ...keyOf(x), remove: true as const })))} />
     </div>
+  );
+}
+
+/** 위킵 매칭 안내 한 줄. 오래됨·자동 끔 알림도 이 자리에 한 줄로(주황 상자 아님) */
+function WekeepLine({ w, auto }: { w: NonNullable<PriceBoardReady["wekeep"]>; auto: number }) {
+  const how = "근거는 「자동」 표시에 마우스를 올리면(좁은 화면은 줄을 누르면) 보입니다. 틀리면 그 줄 왼쪽 ▸ 를 눌러 「연결 풀기」";
+  if (!w.snap_date || w.state === "none") return <p className="text-xs text-muted-foreground">위킵 매칭표가 아직 없어 자동 연결이 꺼져 있습니다(아침 수집이 한 번 돌면 켜짐).</p>;
+  if (w.state === "off") {
+    return <p className="text-xs" style={{ color: "var(--sig-warn)" }}>위킵 매칭표가 {md(w.snap_date)} 뒤로 안 바뀌어(7일 넘음) 자동 연결을 껐습니다. 아래 「연결 확인 필요」에 제안으로 보입니다.</p>;
+  }
+  return (
+    <p className="text-xs text-muted-foreground" title="위킵 매칭관리(판매처 상품 → 위킵 제품 × 개수)와 상품 번호·지금 이름이 같거나 이름·옵션이 정확히 같은 상품은 직접 확인 없이 연결합니다. 직접 확인한 연결이 언제나 이기고, 「연결 풀기」 한 상품은 다시 붙지 않습니다">
+      위킵 매칭관리({md(w.snap_date)} 기준)로 판매처 상품 {auto}개를 자동으로 연결했습니다
+      {w.state === "stale" && <span style={{ color: "var(--sig-warn)" }}>(매칭표가 3일 넘게 안 바뀜, 그 뒤 위킵에서 바꾼 것은 빠졌을 수 있음)</span>}. {how}.
+    </p>
   );
 }
 

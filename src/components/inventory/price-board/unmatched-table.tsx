@@ -23,8 +23,8 @@ const toPayload = (u: UnmatchedListing): MapPayload | null => (u.suggested ? {
 } : null);
 const btn = "min-h-7 rounded border px-2 hover:bg-muted disabled:opacity-50";
 
-export function UnmatchedTable({ items, catalog, columnLabel, busy, connected, onSave }: {
-  items: readonly UnmatchedListing[]; catalog: readonly CatalogEntry[]; columnLabel: (key: string) => string; busy: boolean; connected: number;
+export function UnmatchedTable({ items, catalog, columnLabel, busy, connected, autoConnected = 0, onSave }: {
+  items: readonly UnmatchedListing[]; catalog: readonly CatalogEntry[]; columnLabel: (key: string) => string; busy: boolean; connected: number; autoConnected?: number;
   onSave: (payload: MapPayload[]) => void;
 }) {
   const [showOff, setShowOff] = useState(false);
@@ -104,7 +104,7 @@ export function UnmatchedTable({ items, catalog, columnLabel, busy, connected, o
     <section data-tour="inventory-price-unmatched" className="rounded-xl border bg-card overflow-hidden">
       <div className="flex flex-wrap items-center gap-2 px-3 sm:px-4 py-2.5">
         <span className="text-sm font-semibold">연결 확인 필요</span>
-        <span className="num text-sm text-muted-foreground">연결됨 {fmtInt(connected)} / 전체 {fmtInt(total)}</span>
+        <span className="num text-sm text-muted-foreground">연결됨 {fmtInt(connected)}{autoConnected > 0 ? `(자동 ${fmtInt(autoConnected)} 포함)` : ""} / 전체 {fmtInt(total)}</span>
         <div className="ml-auto flex flex-wrap items-center gap-2 text-xs">
           <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="상품 이름 찾기" aria-label="연결 확인 필요 상품 찾기"
             className="min-h-7 w-40 rounded border bg-background px-2" />

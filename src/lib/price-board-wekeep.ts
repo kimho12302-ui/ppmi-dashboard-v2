@@ -2,31 +2,34 @@
 //
 // ★ 김호 12-04: 「위킵하고 스마트스토어하고 같은 관리코드인데 직접 확인할 필요가 있는지」.
 //   위킵 매칭관리(판매처 상품 → 위킵 SKU × 수량)는 위킵·우리가 주문 출고용으로 이미 확정한 연결이다.
-//   그래서 가격 줄이 최신 위킵 매칭 스냅샷과 **번호 또는 이름+옵션이 정확히** 맞으면 사람 확인 없이 연결로 친다.
-//   맞는 것이 없거나, 맞는 매칭끼리 SKU·수량이 다르거나, 수량을 못 읽었거나, SKU 가 가격판 제품 목록(wekeep_sku_map)에 없으면
-//   자동 연결하지 않고 「연결 확인 필요」 제안으로 둔다. 비슷한 이름(낱말 겹침)으로는 절대 자동 연결하지 않는다.
+//   그래서 가격 줄이 최신 위킵 매칭 스냅샷과 **상품 번호와 지금 이름(+옵션)이 같거나, 이름+옵션이 정확히** 같으면 사람 확인 없이 연결로 친다.
+//   그 밖(번호만 같고 이름이 옛 이름, 옵션별로 갈림, 수량 모름, 제품 목록에 없는 SKU, 쿠팡 RG 매칭표와 다름, 구성을 못 정한 세트,
+//   스냅샷이 7일 넘음)은 자동 연결하지 않고 「연결 확인 필요」 제안으로 둔다. 비슷한 이름(낱말 겹침)으로는 절대 자동 연결하지 않는다.
 //
 // 자동 연결은 listing_map 에 쓰지 않고 읽을 때 계산한다(정본은 위킵 스냅샷 raw_wekeep_sku_mapping).
 //   위킵에서 매칭을 고치면 다음 날 스냅샷으로 저절로 따라가고, 사람이 확인한 listing_map 과 섞이지 않는다.
-// 우선순위: 사람이 확인한 listing_map > 사람이 「끊기」 한 기록(listing_unlink, 자동 연결을 되살리지 않음) > 위킵 자동 연결 > 제안.
+// 우선순위: 사람이 확인한 listing_map > 사람이 「연결 풀기」 한 기록(listing_unlink, 자동 연결을 되살리지 않음) > 위킵 자동 연결 > 제안.
 //
 // 맞추는 순서(먼저 걸린 층만 쓴다)
-//   1. 같은 판매처 번호
-//      스마트스토어: 위킵 channel_product_no(채널상품번호 또는 NS ID) = 가격 줄 url 의 products/{채널상품번호} 또는 product_id(원상품번호)
-//                    가격 줄은 상품 단위(옵션 없음)라 그 번호의 위킵 매칭이 옵션별로 갈리면(SKU·수량이 다르면) 제안으로
+//   1. 같은 판매처 상품 번호(숫자·코드만. 위킵의 NS ID(NS1x…)는 가격 줄에 없는 번호라 이 층에 안 쓰이고 2층 이름으로만 맞는다)
+//      스마트스토어: 위킵 channel_product_no = 가격 줄 url 의 products/{채널상품번호} 또는 product_id(원상품번호)
 //      쿠팡:        channel_product_no = product_id(sellerProductId) 이고 옵션명이 같음(낱말 순서 무시)
 //      카페24:      channel_product_no(P00000xx) = option_id 앞 8자 이고 옵션명이 같음(둘 다 빈 것 포함)
+//      ★ 번호가 같아도 위킵 줄 이름이 가격 줄의 지금 이름과 하나도 같지 않으면 자동 연결하지 않는다(12-04 리뷰 H1:
+//        카페24가 상품 번호를 다른 상품에 다시 쓴 일, 설날 세트 ↔ 크리스마스 세트). 확신 높음 제안으로 내린다
 //   2. 같은 판매처 이름: 상품명 + 옵션명이 공백 무시 정확히 같음(위킵 이름은 주문에 찍힌 이름이라 일부만 맞는다)
 //   3. 판매처 구분이 없는 「사입형B2C」「B2C」 매칭: 이름 정확 일치일 때만(「상품명 / 옵션명」 한 칸 형태도 본다)
 import type { CatalogItem, ListingLike, RgMapLike, Suggestion } from "./price-board-match";
 import { extractBundle, optionKey, setKey } from "./price-board-match";
-import type { ComponentRow } from "./product-components";
+import { productKey, type ComponentRow } from "./product-components";
 import { addDays } from "./inventory";
 
 export const WEKEEP_MAP_TABLE = "raw_wekeep_sku_mapping";
 export const UNLINK_TABLE = "listing_unlink";
 /** 위킵 매칭 스냅샷이 이보다 오래되면 화면에 한 줄 알림(자동 연결은 그대로 쓴다) */
 export const WEKEEP_STALE_DAYS = 3;
+/** 이보다 오래되면 자동 연결을 끄고 제안으로만(12-04 리뷰 M5) */
+export const WEKEEP_AUTO_OFF_DAYS = 7;
 export const WEKEEP_MAX_ROWS = 5000;
 
 export interface WekeepSku { sku_no: string; qty: number | null }
@@ -83,8 +86,10 @@ export interface AutoLink {
   /** null = 섞음 세트 */
   bundle_qty: number | null;
   mapping_nos: string[];
-  /** 화면 마우스 올림: 위킵 매칭 번호·상품명 */
+  /** 화면 마우스 올림: 일치 방식, 위킵에 등록된 이름 = 제품 × 개수 */
   basis: string[];
+  /** 한 줄 요약 「위킵 제품 × 몇 개」 */
+  summary: string;
 }
 export type WekeepMatch = { kind: "auto"; link: AutoLink } | { kind: "suggest"; suggestion: Suggestion } | null;
 
@@ -93,8 +98,12 @@ export interface WekeepContext {
   catalog: readonly CatalogItem[];
   components: readonly ComponentRow[];
   rgMap?: readonly RgMapLike[];
-  /** 그 판매처 상품 번호에 있는 서로 다른 옵션명 수(productOptionCounts). 없으면 번호만으로는 안 맞춘다 */
+  /** 그 판매처 상품 번호에 있는 서로 다른 옵션명 수(productOptionCounts). 없으면 옵션명이 다른 쿠팡 줄은 번호로 안 본다 */
   optionCount?: (l: ListingLike) => number;
+  /** 같은 상품의 다른 옵션(쿠팡 판매자배송 ↔ 로켓그로스) RG 매칭표를 찾을 가격 줄들 */
+  siblings?: readonly ListingLike[];
+  /** 자동 연결을 끈 이유(스냅샷 7일 넘음 등). 있으면 맞는 줄도 제안으로만 */
+  autoOff?: string | null;
 }
 
 /** 가격 줄들 → (판매처, 상품 번호)마다 서로 다른 옵션명 수를 돌려주는 함수(쿠팡 판매자배송·로켓그로스는 같은 옵션명이면 하나로 센다) */
@@ -113,11 +122,24 @@ const smartstoreChannelNo = (url: string | null | undefined) => String(url ?? ""
 /** 카페24 variant 코드(P00000DW000A)의 상품코드(P00000DW) */
 const cafe24Code = (optionId: string) => (/^P[0-9A-Z]{7}/.test(optionId) ? optionId.slice(0, 8) : null);
 
-/** 가격 줄에 맞는 위킵 매칭 줄들과 그 층 이름. 없으면 null */
-function findRows(l: Listing, idx: WekeepIndex, optionCount?: (l: Listing) => number): { rows: WekeepMapRow[]; tier: string } | null {
+type Method = "number" | "name";
+interface Found {
+  rows: WekeepMapRow[];
+  method: Method;
+  /** 번호만 같고 위킵 이름이 지금 이름과 다름(H1) */
+  oldName: boolean;
+  /** 쿠팡: 번호는 같은데 옵션명이 바뀜(그 상품 옵션이 하나뿐) */
+  optionRenamed: boolean;
+}
+
+/** 가격 줄에 맞는 위킵 매칭 줄들. 없으면 null */
+function findRows(l: Listing, ctx: WekeepContext): Found | null {
+  const idx = ctx.index;
   const optKey = nameKey(l.option_name);
+  const name = nameKey(l.product_name);
   // 1. 번호
   let byNo: WekeepMapRow[] = [];
+  let optionRenamed = false;
   if (l.channel === "smartstore") {
     const nos = [smartstoreChannelNo(l.url), l.product_id].filter((x): x is string => !!x);
     byNo = [...new Set(nos)].flatMap((n) => idx.byNo.get(`smartstore|${n}`) ?? []);
@@ -126,36 +148,27 @@ function findRows(l: Listing, idx: WekeepIndex, optionCount?: (l: Listing) => nu
   } else if (l.channel === "coupang") {
     const all = idx.byNo.get(`coupang|${l.product_id}`) ?? [];
     byNo = all.filter((r) => optionKey(r.channel_option_name) === optionKey(l.option_name));
-    // 옵션명이 바뀐 상품(위킵 「160g 3개 고구마」 ↔ 쿠팡 지금 「24개 고구마 20g」, 12-04 실측): 그 상품 번호에 판매처 옵션이 하나뿐이고
-    // 위킵 매칭도 전부 같은 SKU·수량이면 번호만으로 맞춘다. 옵션이 둘 이상이면 어느 옵션인지 몰라 안 맞춘다
-    if (!byNo.length && all.length && optionCount?.(l) === 1 && new Set(all.map(signature)).size === 1) {
-      return { rows: all, tier: "번호(옵션 하나뿐)" };
-    }
+    // 옵션명이 바뀐 상품(위킵 「160g 3개 고구마」 ↔ 쿠팡 지금 「24개 고구마 20g」, 12-04 실측): 그 상품 번호에 판매처 옵션이 하나뿐이면 후보로만
+    if (!byNo.length && all.length && ctx.optionCount?.(l) === 1) { byNo = all; optionRenamed = true; }
   } else if (l.channel === "cafe24") {
     const code = cafe24Code(l.option_id);
     byNo = code ? (idx.byNo.get(`cafe24|${code}`) ?? []).filter((r) => nameKey(r.channel_option_name) === optKey) : [];
   }
   if (byNo.length) {
-    // 같은 번호에 예전 이름(「[1+1] …」 수량 2)과 지금 이름(수량 1)이 같이 걸리는 일이 있다(카페24 12-04 실측).
-    // SKU·수량이 갈리면 지금 이름과 정확히 같은 줄로 좁혀 본다
-    const sigs = new Set(byNo.map(signature));
-    if (sigs.size > 1) {
-      const named = byNo.filter((r) => nameKey(r.channel_product_name) === nameKey(l.product_name));
-      if (named.length && new Set(named.map(signature)).size === 1) return { rows: named, tier: "번호+이름" };
-    }
-    return { rows: byNo, tier: "번호" };
+    // 지금 이름과 같은 위킵 줄만 쓴다(예전 이름 「[1+1] …」 수량 2 가 섞이는 것, 번호를 다른 상품에 다시 쓴 것을 막음)
+    const named = byNo.filter((r) => nameKey(r.channel_product_name) === name);
+    return named.length ? { rows: named, method: "number", oldName: false, optionRenamed } : { rows: byNo, method: "number", oldName: true, optionRenamed };
   }
-  // 2. 같은 판매처 이름 + 옵션
-  const name = nameKey(l.product_name);
   if (!name) return null;
+  // 2. 같은 판매처 이름 + 옵션
   const same = idx.byName.get(`${l.channel}|${name}|${optKey}`) ?? [];
-  if (same.length) return { rows: same, tier: "이름" };
+  if (same.length) return { rows: same, method: "name", oldName: false, optionRenamed: false };
   // 3. 판매처 구분 없는 B2C 묶음(「상품명 / 옵션명」 한 칸 형태 포함)
   const any = [
     ...(idx.byName.get(`any|${name}|${optKey}`) ?? []),
     ...(optKey ? idx.byName.get(`any|${nameKey(`${l.product_name} / ${l.option_name}`)}|`) ?? [] : []),
   ];
-  if (any.length) return { rows: [...new Map(any.map((r) => [r.mapping_no, r])).values()], tier: "이름(B2C)" };
+  if (any.length) return { rows: [...new Map(any.map((r) => [r.mapping_no, r])).values()], method: "name", oldName: false, optionRenamed: false };
   return null;
 }
 
@@ -164,71 +177,101 @@ function signature(r: WekeepMapRow): string | null {
   if (!r.qty_ok || !r.skus.length || r.skus.some((s) => !(Number.isInteger(s.qty) && (s.qty as number) > 0))) return null;
   return [...r.skus].map((s) => `${s.sku_no}×${s.qty}`).sort().join("+");
 }
-const describe = (r: WekeepMapRow) =>
-  `위킵 매칭 ${r.mapping_no}: 「${r.channel_product_name.trim()}${r.channel_option_name.trim() ? ` / ${r.channel_option_name.trim()}` : ""}」 → ${r.skus.map((s) => `${s.sku_no}×${s.qty ?? "?"}`).join(" + ")}`;
+const shownName = (r: WekeepMapRow) => `${r.channel_product_name.trim()}${r.channel_option_name.trim() ? ` / ${r.channel_option_name.trim()}` : ""}`;
+const METHOD_TEXT: Record<Method, string> = { number: "일치 방식: 상품 번호가 같음", name: "일치 방식: 이름이 같음" };
+
+/** 쿠팡 RG 매칭표: 자기 옵션, 없으면 같은 상품·같은 옵션명 형제 옵션(price-board-match suggestListing 과 같은 찾기) */
+function rgRowsFor(l: Listing, ctx: WekeepContext): RgMapLike[] {
+  const rg = ctx.rgMap ?? [];
+  const own = rg.filter((m) => String(m.vendor_item_id) === l.option_id);
+  if (own.length) return own;
+  const sib = (ctx.siblings ?? []).find((s) => s.channel === "coupang" && s.store === l.store && s.product_id === l.product_id
+    && s.option_id !== l.option_id && optionKey(s.option_name) === optionKey(l.option_name) && rg.some((m) => String(m.vendor_item_id) === s.option_id));
+  return sib ? rg.filter((m) => String(m.vendor_item_id) === sib.option_id) : [];
+}
+
+/** 3품목 이상 세트: 판매 구성표에 같은 구성(품목·수량)의 판매 상품이 정확히 하나면 그 이름. 아니면 null */
+function threePlusSetName(items: readonly { item: CatalogItem; qty: number }[], components: readonly ComponentRow[]): string | null {
+  const groups = new Map<string, ComponentRow[]>();
+  for (const r of components) groups.set(r.sale_product, [...(groups.get(r.sale_product) ?? []), r]);
+  const names = (it: CatalogItem) => new Set([it.key, ...it.names].map((n) => productKey(n)));
+  const hits = [...groups].filter(([, rows]) => rows.length === items.length
+    && items.every((x) => rows.some((r) => names(x.item).has(productKey(r.component)) && Number(r.qty) === x.qty))).map(([n]) => n);
+  return hits.length === 1 ? hits[0] : null;
+}
 
 /**
  * 판매처 상품 한 줄 → 위킵 자동 연결, 제안, 또는 null(위킵에 맞는 매칭 없음).
- * 자동 연결 조건: 맞은 매칭 줄이 전부 같은 SKU·수량이고, 수량을 다 알고, SKU 가 모두 가격판 제품 목록에 있음.
- * 쿠팡 로켓그로스 매칭표가 그 옵션에 있고 위킵과 다르면 자동 연결하지 않는다(둘 다 사람이 만든 표라 어느 쪽이 맞는지 모른다).
+ * 자동 연결 조건: 이름까지 맞은 매칭 줄이 전부 같은 SKU·수량이고, 수량을 다 알고, SKU 가 모두 가격판 제품 목록에 있고,
+ * 가격 줄이 상품 단위인데 위킵이 옵션 단위가 아니고, 쿠팡 RG 매칭표와 같고, 세트 이름을 정할 수 있음.
  */
 export function matchWekeep(l: Listing, ctx: WekeepContext): WekeepMatch {
-  const found = findRows(l, ctx.index, ctx.optionCount);
+  const found = findRows(l, ctx);
   if (!found) return null;
-  const { rows, tier } = found;
-  const basis = [`위킵 매칭관리(${tier} 일치)`, ...rows.slice(0, 3).map(describe), ...(rows.length > 3 ? [`그 밖 ${rows.length - 3}개`] : [])];
-  const sigs = new Set(rows.map(signature));
+  const { rows, method } = found;
   const first = rows[0];
+  const keyOf = (sku: string) => ctx.catalog.find((c) => c.sku_no === sku)?.key ?? `SKU ${sku}`;
+  const describe = (r: WekeepMapRow) => `위킵에 등록된 「${shownName(r)}」 = ${r.skus.map((s) => `${keyOf(s.sku_no)} ${s.qty ?? "?"}개`).join(" + ")}${r.skus.length === 1 ? " 묶음" : ""}`;
+  const basis = [METHOD_TEXT[method], ...rows.slice(0, 3).map(describe), ...(rows.length > 3 ? [`그 밖 위킵 줄 ${rows.length - 3}개`] : []),
+    `위킵 매칭 번호 ${rows.slice(0, 3).map((r) => r.mapping_no).join(", ")}`];
   const suggest = (why: string, over: Partial<Suggestion> = {}): WekeepMatch => {
     const one = first.skus.length === 1 ? ctx.catalog.find((c) => c.sku_no === first.skus[0].sku_no) : null;
     return { kind: "suggest", suggestion: {
       product_key: (one?.key ?? first.wekeep_product_name ?? first.channel_product_name.trim()).slice(0, 80) || "위킵 매칭",
       sku_no: one?.sku_no ?? null, bundle_qty: first.skus.length === 1 ? first.skus[0].qty : null, confidence: "low",
-      basis: [...basis, why], ...over,
+      // 왜 제안인지를 맨 앞에(「연결 확인 필요」 표는 첫 줄만 보인다)
+      basis: [why, ...basis], ...over,
     } };
   };
+  const sigs = new Set(rows.map(signature));
   if (sigs.has(null)) return suggest("위킵 수량을 못 읽음 → 확인 필요");
-  if (sigs.size > 1) return suggest(`맞는 위킵 매칭 ${rows.length}개의 SKU·수량이 서로 다름(옵션별로 갈림) → 확인 필요`);
-
+  if (sigs.size > 1) return suggest(`맞는 위킵 줄 ${rows.length}개의 제품·개수가 서로 다름(옵션별로 갈림) → 확인 필요`);
+  // 가격 줄이 상품 단위(옵션 없음)인데 위킵 줄이 옵션 단위면 옵션 하나를 상품 전체에 붙이지 않는다(층과 무관, 리뷰 M1)
+  if (!nameKey(l.option_name) && rows.some((r) => nameKey(r.channel_option_name))) return suggest("판매처 줄은 상품 단위인데 위킵 매칭은 옵션 단위 → 확인 필요");
   const missing = first.skus.filter((s) => !ctx.catalog.some((c) => c.sku_no === s.sku_no));
   if (missing.length) return suggest(`가격판 제품 목록(위킵 매칭표 설정)에 없는 SKU ${missing.map((s) => s.sku_no).join(", ")} → 확인 필요`);
-
-  if (l.channel === "coupang" && ctx.rgMap) {
-    const rg = ctx.rgMap.filter((m) => String(m.vendor_item_id) === l.option_id);
+  if (l.channel === "coupang") {
+    const rg = rgRowsFor(l, ctx);
     if (rg.length) {
       const rgSig = rg.map((m) => `${m.sku_no}×${Number(m.qty) || 1}`).sort().join("+");
       if (rgSig !== signature(first)) return suggest(`쿠팡 로켓그로스 매칭표(${rgSig})와 위킵(${signature(first)})이 다름 → 확인 필요`);
     }
   }
 
-  // 번호만으로 맞춘 층(옵션명 비교 없이)은 정확 일치가 아니라서 한 번 더 본다
-  //   쿠팡 「옵션 하나뿐」: 판매처 이름·옵션의 묶음 표시가 위킵 수량과 같을 때만(옛 옵션의 옛 수량이 붙는 것을 막음). 세트는 제안
-  //   스마트스토어 상품 단위 줄인데 위킵 매칭에 옵션명이 있으면 제안(옵션 하나를 상품 전체에 붙이지 않음)
-  if (tier === "번호(옵션 하나뿐)") {
-    const b = first.skus.length === 1 ? extractBundle(l.product_name ?? "", l.option_name, null, null) : null;
-    if (!b || b.conflict || b.qty !== first.skus[0].qty) return suggest(`판매처 옵션명이 위킵과 달라 번호로만 맞음, 묶음 표시(${b ? b.qty : "세트"})가 위킵 수량과 같은지 확인 필요`);
-  }
-  if (l.channel === "smartstore" && tier === "번호" && !nameKey(l.option_name) && rows.some((r) => nameKey(r.channel_option_name))) {
-    return suggest("판매처 줄은 상품 단위인데 위킵 매칭은 옵션 단위 → 확인 필요");
-  }
-
   const items = first.skus.map((s) => ({ item: ctx.catalog.find((c) => c.sku_no === s.sku_no)!, qty: s.qty as number }));
+  let link: AutoLink;
   if (items.length === 1) {
-    const { item, qty } = items[0];
-    return { kind: "auto", link: { product_key: item.key, sku_no: item.sku_no, bundle_qty: qty, mapping_nos: rows.map((r) => r.mapping_no), basis } };
+    link = { product_key: items[0].item.key, sku_no: items[0].item.sku_no, bundle_qty: items[0].qty, mapping_nos: rows.map((r) => r.mapping_no), basis,
+      summary: `${items[0].item.key} × ${items[0].qty}개` };
+  } else {
+    const parts = items.map((x) => ({ component: x.item.key, qty: x.qty }));
+    // 3품목 이상(선물세트)은 판매 구성표에 같은 구성이 정확히 하나일 때만 그 이름으로(리뷰 M3). 두 품목은 구성으로 이름을 맞춘다
+    const name = items.length > 2 ? threePlusSetName(items, ctx.components) : setKey(parts, ctx.components);
+    const setText = `여러 품목 → 세트(${parts.map((p) => `${p.component} ${p.qty}개`).join(" + ")})`;
+    if (!name) return suggest(`${setText}, 판매 구성표에서 같은 구성의 세트 이름을 하나로 못 정함 → 확인 필요`);
+    link = { product_key: name, sku_no: null, bundle_qty: null, mapping_nos: rows.map((r) => r.mapping_no), basis: [...basis, setText],
+      summary: parts.map((x) => `${x.component} × ${x.qty}개`).join(" + ") };
   }
-  const parts = items.map((x) => ({ component: x.item.key, qty: x.qty }));
-  return { kind: "auto", link: {
-    product_key: setKey(parts, ctx.components), sku_no: null, bundle_qty: null, mapping_nos: rows.map((r) => r.mapping_no),
-    basis: [...basis, `여러 품목 → 세트(${parts.map((p) => `${p.component}×${p.qty}`).join(" + ")})`],
-  } };
+  const asSuggestion = (confidence: Suggestion["confidence"], why: string): WekeepMatch =>
+    ({ kind: "suggest", suggestion: { product_key: link.product_key, sku_no: link.sku_no, bundle_qty: link.bundle_qty, confidence, basis: [why, ...link.basis] } });
+
+  if (found.optionRenamed) {
+    const b = items.length === 1 ? extractBundle(l.product_name ?? "", l.option_name, null, null) : null;
+    const agree = !!b && !b.conflict && b.qty === items[0].qty;
+    return asSuggestion(agree ? "high" : "low", `판매처 옵션명이 위킵(「${first.channel_option_name.trim()}」)과 달라 번호로만 맞음${agree ? ", 이름의 묶음 표시와 위킵 개수는 같음" : " → 묶음 수 확인 필요"}`);
+  }
+  if (found.oldName) return asSuggestion("high", `위킵에 옛 이름으로 등록됨: 「${shownName(first)}」 (지금 이름과 달라 자동 연결 안 함)`);
+  if (ctx.autoOff) return asSuggestion("medium", ctx.autoOff);
+  return { kind: "auto", link };
 }
 
-/** 스냅샷 날짜 알림 한 줄. 문제없으면 null */
-export function wekeepFreshness(snapDate: string | null, today: string, rows: number): string | null {
-  if (!snapDate || rows === 0) return "위킵 매칭표 스냅샷이 없어 위킵 자동 연결이 꺼져 있습니다(아침 수집이 한 번 돌면 켜짐)";
-  if (snapDate < addDays(today, -WEKEEP_STALE_DAYS)) return `위킵 매칭표가 ${snapDate} 것입니다(${WEKEEP_STALE_DAYS}일 넘음). 자동 연결은 그 날짜 기준이라 그 뒤 위킵에서 바꾼 매칭은 빠졌을 수 있습니다`;
-  return null;
+export type WekeepFreshState = "none" | "ok" | "stale" | "off";
+/** 스냅샷 날짜 상태(화면이 날짜를 md() 로 붙여 한 줄로 보인다)와 자동 연결을 끈 이유 */
+export function wekeepFreshness(snapDate: string | null, today: string, rows: number): { state: WekeepFreshState; autoOff: string | null } {
+  if (!snapDate || rows === 0) return { state: "none", autoOff: null };
+  if (snapDate < addDays(today, -WEKEEP_AUTO_OFF_DAYS)) return { state: "off", autoOff: `위킵 매칭표가 ${WEKEEP_AUTO_OFF_DAYS}일 넘게 오래돼 자동 연결 안 함` };
+  if (snapDate < addDays(today, -WEKEEP_STALE_DAYS)) return { state: "stale", autoOff: null };
+  return { state: "ok", autoOff: null };
 }
 
 // ── 적재 검사 (POST /api/raw-ingest source wekeep-sku-mapping) ──

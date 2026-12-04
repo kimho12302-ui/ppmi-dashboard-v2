@@ -15,7 +15,8 @@
 --    ★ 순서: 이 SQL → 대시보드 배포 → 볼트 수집기 첫 push. 배포 전이나 SQL 전이어도 가격판은 그대로 열리고
 --      경고 한 줄(「위킵 자동 연결 꺼짐: 표 없음」)만 뜬다.
 --  쓰는 쪽: 볼트 settings/collectors/bin/wekeep-sku-mapping.mjs → POST /api/raw-ingest {source:'wekeep-sku-mapping', rows:[…]} (x-ppmi-key)
---           한 요청 = 한 날짜 전체(받는 쪽이 그 날짜 줄을 지우고 새로 넣는다)
+--           한 요청 = 한 날짜 전체. 받는 쪽이 한 번의 upsert 로 넣고 모든 줄에 같은 ingested_at 을 단다.
+--           화면은 최신 날짜의 가장 늦은 ingested_at 줄만 읽는다(같은 날 다시 보내도 반쪽·옛 줄이 안 섞임). 함수(RPC) 없이 한 문장으로 끝낸다
 --           화면 「연결 풀기」 → POST /api/price-board/map (listing_unlink 에 기록, 다시 「확인」하면 지움)
 --  읽는 쪽: GET /api/price-board (src/lib/price-board.ts readWekeep)
 -- ============================================================
@@ -37,10 +38,12 @@ create table if not exists raw_wekeep_sku_mapping (
   skus                  jsonb       not null,
   qty_ok                boolean     not null,                -- 수량 조회가 목록 SKU 와 맞고 전부 양수일 때만 true
   read_at               timestamptz,
+  ingested_at           timestamptz not null default now(),  -- 받는 쪽이 한 요청의 모든 줄에 같은 값을 단다(읽기 묶음 기준)
   collected_at          timestamptz not null default now(),
   primary key (snap_date, mapping_no)
 );
-create index if not exists raw_wekeep_sku_mapping_date_idx on raw_wekeep_sku_mapping (snap_date desc);
+alter table raw_wekeep_sku_mapping add column if not exists ingested_at timestamptz not null default now();
+create index if not exists raw_wekeep_sku_mapping_date_idx on raw_wekeep_sku_mapping (snap_date desc, ingested_at desc);
 
 -- ── 2. 「연결 풀기」 기록 ─────────────────────────────────────
 -- 위킵 자동 연결은 읽을 때 계산하므로, 사람이 푼 줄을 여기 남겨 다음 읽기에서 되살리지 않는다.

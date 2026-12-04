@@ -5,6 +5,7 @@ import { useState } from "react";
 import type { BoardRow, Cell, Column } from "@/lib/price-board-core";
 import { PRICE_FIELD_LABEL, columnKey } from "@/lib/price-board-core";
 import { fmtInt } from "../inventory-ui";
+import { AutoMark, autoTitle } from "./price-cell";
 
 export interface UnlinkTarget { cell: Cell; product_key: string; sku_no: string | null; bundle_qty: number | null }
 
@@ -47,7 +48,7 @@ export function PriceHistory({ row, busy, label, onUnlink }: {
             <li key={c.listing} className="flex flex-wrap items-center gap-2">
               <span className="text-muted-foreground w-28 shrink-0">{label(c.column)}</span>
               <span className="min-w-0 flex-1 truncate">{c.product_name}{c.option_name ? ` · ${c.option_name}` : ""}</span>
-              {c.auto && <span className="shrink-0 rounded border px-1" title={c.auto.basis.join("\n")} style={{ color: "var(--sig-info)", borderColor: "var(--sig-info-border)" }}>위킵 자동 연결</span>}
+              {c.auto ? <AutoMark title={autoTitle(c.auto)} /> : <AutoMark text="직접 확인" title="사람이 「확인」으로 연결한 상품" />}
               {asking === c.listing ? (
                 <span className="flex items-center gap-1">
                   <span>연결을 풀까요?</span>

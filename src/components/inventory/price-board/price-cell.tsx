@@ -14,6 +14,15 @@ export const FLAG_TONE = {
   low: { color: "var(--sig-info)", surface: "var(--sig-info-surface)", border: "var(--sig-info-border)" },
 } as const;
 
+/** 자동 연결 칸 툴팁: 위킵 제품 × 몇 개, 근거, 푸는 법 */
+export const autoTitle = (auto: NonNullable<Cell["auto"]>) =>
+  [`위킵 매칭으로 자동 연결(직접 확인 아님): ${auto.summary}`, ...auto.basis, "틀리면 그 줄 왼쪽 ▸ 를 눌러 「연결 풀기」"].join("\n");
+
+/** 「자동」 표시. 칸·펼친 목록·모바일·범례가 같은 모양을 쓴다(색은 중립) */
+export function AutoMark({ title, text = "자동" }: { title?: string; text?: string }) {
+  return <span className="inline-block shrink-0 rounded border border-border px-1 text-[10px] leading-4 text-muted-foreground" title={title}>{text}</span>;
+}
+
 export const won = (n: number | null | undefined) => (n === null || n === undefined ? "-" : `${fmtInt(n)}원`);
 
 export function LinkIcon({ url }: { url: string | null }) {
@@ -36,7 +45,7 @@ export function PriceCell({ cell, bundle }: { cell: Cell; bundle: number | null 
   const title = [cell.product_name, cell.option_name, cell.status ? `판매처 상태 원문: ${cell.status}` : null, `읽은 날 ${cell.snap_date}`,
     cell.flag === "high" ? "같은 묶음 최저 판매처보다 15% 이상 비쌈" : cell.flag === "low" ? "같은 묶음에서 판매처끼리 개당가 최저" : null,
     !cell.rep && cell.on_sale ? "같은 판매처의 다른 옵션(비교에는 판매처마다 최저 하나만 씀)" : null,
-    cell.auto ? `위킵 매칭으로 자동 연결(사람 확인 없음)\n${cell.auto.basis.join("\n")}` : null].filter(Boolean).join("\n");
+    cell.auto ? autoTitle(cell.auto) : null].filter(Boolean).join("\n");
   const muted = !cell.on_sale;
   return (
     <div className={`rounded-md border px-2 py-1.5 text-left ${muted ? "text-muted-foreground" : ""}`} title={title}
@@ -61,12 +70,16 @@ export function PriceCell({ cell, bundle }: { cell: Cell; bundle: number | null 
       {cell.over_min !== null && cell.over_min > 0 && (
         <div className="num text-[11px] font-medium whitespace-nowrap" style={{ color: FLAG_TONE.high.color }}>최저보다 +{won(cell.over_min)}</div>
       )}
-      {cell.list_price !== null && cell.list_price > cell.sale_price && (
-        <div className="num text-[10px] text-muted-foreground whitespace-nowrap"><span className="line-through">{won(cell.list_price)}</span> 정상가</div>
+      {((cell.list_price !== null && cell.list_price > cell.sale_price) || cell.auto) && (
+        <div className="flex items-center gap-1">
+          {cell.list_price !== null && cell.list_price > cell.sale_price && (
+            <span className="num text-[10px] text-muted-foreground whitespace-nowrap"><span className="line-through">{won(cell.list_price)}</span> 정상가</span>
+          )}
+          {cell.auto && <span className="ml-auto"><AutoMark title={autoTitle(cell.auto)} /></span>}
+        </div>
       )}
       {showCustomer && <div className="num text-[10px] text-muted-foreground whitespace-nowrap" title="쿠폰까지 뺀 값(판매처가 알려 줄 때만). 개당가 비교에는 안 씀">고객가 {won(cell.customer_price)}</div>}
       <div className="flex flex-wrap gap-x-1.5 text-[10px] text-muted-foreground">
-        {cell.auto && <span className="rounded border px-1 leading-4" style={{ color: "var(--sig-info)", borderColor: "var(--sig-info-border)" }}>위킵</span>}
         {cell.promo && <span style={{ color: "var(--sig-warn)" }} title="이벤트·샘플 판매가로 보여 판매처 비교·마진에서 뺐습니다">이벤트·샘플가</span>}
         {!cell.promo && cell.promo_hint && <span title="이름에 맛보기·샘플·이벤트 등이 있습니다. 가격이 다른 판매처의 10% 이상이라 비교에는 넣었습니다">이벤트·샘플?</span>}
         {cell.state !== "판매 중" && <span title={cell.status ?? undefined}>{cell.state}</span>}
