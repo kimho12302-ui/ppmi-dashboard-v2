@@ -9,10 +9,18 @@ export interface SheetsLike {
   spreadsheets: {
     values: {
       get(p: { spreadsheetId: string; range: string }): Promise<{ data: { values?: unknown[][] | null } }>;
-      update(p: { spreadsheetId: string; range: string; valueInputOption: "RAW"; requestBody: { values: string[][] } }): Promise<unknown>;
+      update(p: { spreadsheetId: string; range: string; valueInputOption: "RAW"; requestBody: { values: (string | number)[][] } }): Promise<unknown>;
     };
     get(p: { spreadsheetId: string; fields: string }): Promise<{ data: { sheets?: { properties?: { sheetId?: number | null; title?: string | null; gridProperties?: { rowCount?: number | null } | null } | null }[] | null } }>;
   };
+}
+
+/**
+ * F(쿠팡)·G(광고) 상품번호가 숫자만이면 숫자로 보낸다. 지금 시트 칸이 숫자 형식이라 글자로 쓰면 칸 형식이 바뀐다.
+ * 안전한 정수(15자리 이하)만. 나머지 칸(A~E)은 글자 그대로(품목코드 앞의 0 등이 사라지지 않게)
+ */
+export function toSheetCells(values: readonly string[]): (string | number)[] {
+  return values.map((v, i) => (i >= 5 && /^\d{1,15}$/.test(v) && Number.isSafeInteger(Number(v)) ? Number(v) : v));
 }
 
 const asStrings = (rows: unknown[][] | null | undefined): string[][] => (rows ?? []).map((r) => (r ?? []).map((c) => String(c ?? "")));
@@ -55,7 +63,7 @@ export function makeSheetIo(spreadsheetId: string, tabGid: number, read: () => S
       const client = write();
       const rowCount = await checkTab(client);
       if (row > rowCount) throw new Error(`${row}행이 탭 끝(${rowCount}행) 밖입니다. 행을 늘리는 요청은 보내지 않습니다`);
-      await client.spreadsheets.values.update({ spreadsheetId, range, valueInputOption: "RAW", requestBody: { values: [vals] } });
+      await client.spreadsheets.values.update({ spreadsheetId, range, valueInputOption: "RAW", requestBody: { values: [toSheetCells(vals)] } });
     },
   };
 }

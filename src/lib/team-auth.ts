@@ -14,7 +14,7 @@ export const USER_COOKIE = "ppmi_user";
 export const API_KEY_HEADER = "x-ppmi-key";
 
 // CRON_SECRET 베어러로 미들웨어를 지나갈 수 있는 경로. 전부 라우트 안에서 다시 검사한다.
-export const CRON_PATHS = ["/api/cron-daily-report", "/api/watchdog", "/api/revalidate"];
+export const CRON_PATHS = ["/api/cron-daily-report", "/api/watchdog", "/api/revalidate", "/api/product-master/sync"];
 
 export async function teamToken(password: string): Promise<string> {
   const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`ppmi-team:${password}`));

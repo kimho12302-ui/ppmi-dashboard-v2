@@ -1,15 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import { revalidateAfter } from "@/lib/api-cache";
+import { revalidateAfter, revalidateTagsNow } from "@/lib/api-cache";
 import { readJsonBody } from "@/lib/api-body";
 import { USER_COOKIE } from "@/lib/team-auth";
-import { applyStateFixes, loadWithCompare, runAction } from "@/lib/product-master-flow";
+import { applyStateFixes, importFromSheet, loadWithCompare, runAction } from "@/lib/product-master-flow";
 import {
   PM_KEY_MISSING_MESSAGE, isMockMode, loadWekeepLinker, masterDeps, masterFlags, pmSetupWhy, readLog, salesCountOf,
 } from "@/lib/product-master-server";
 
 // 제품 정본 표(설정 「제품 목록」 탭, 2026-12-04). 규칙 src/lib/product-master-core.ts · flow.ts, 표 docs/sql/2026-12-04-product-master.sql.
-//   GET  /api/product-master          → {ok, rows, compare:{same, conflicts, pending, sheetOnly}|null, sheetError, wekeep:{id:{state,skus}}, flags}
+//   GET  /api/product-master          → {ok, rows, compare:{same, conflicts, pending, sheetOnly}|null, sheetError, wekeep:{id:{state,skus}}, flags, autoImport}
+//        쓰기 꺼짐이면 열 때 시트에서 바뀐 줄을 자동으로 가져온다(autoImport = 그 결과)
 //   GET  /api/product-master?log=<id> → {ok, log:[...]} 그 줄의 바뀐 이력
 //   POST /api/product-master          ← {action, ...}
 //        import  : 「시트에서 다시 가져오기」. 쓰기 꺼짐(1·2단계)이면 시트 → DB 줄 단위로 덮기, 켜짐(3단계)이면 시트에만 있는 줄만 넣기
@@ -41,7 +42,16 @@ export async function GET(req: NextRequest) {
       if (log.error) return NextResponse.json({ ok: false, error: log.error }, { status: 500, headers: NO_STORE });
       return NextResponse.json({ ok: true, log: log.data }, { headers: NO_STORE });
     }
-    const res = await loadWithCompare(deps);
+    let res = await loadWithCompare(deps);
+    // 쓰기 꺼짐(1·2단계, 시트가 정본): 화면을 열 때 시트에서 바뀐 줄·시트에만 있는 줄을 바로 가져온다(시트에는 안 씀)
+    let autoImport: Record<string, unknown> | null = null;
+    const c0 = !res.error ? res.data.compare : null;
+    if (!flags.write && c0 && c0.conflicts.length + c0.sheetOnly.length > 0) {
+      const imp = await importFromSheet(deps, actorOf() ?? "화면 열기", false);
+      autoImport = { status: imp.status, ...imp.body };
+      if (imp.status < 300) await revalidateTagsNow(["product_master"]);
+      res = await loadWithCompare(deps);
+    }
     if (res.error) {
       const why = pmSetupWhy(res.error);
       if (why) return setupNeeded(why);
@@ -70,6 +80,7 @@ export async function GET(req: NextRequest) {
       wekeepError: linker.error,
       flags: { ...flags, mock: isMockMode() },
       warnings: fixWarnings,
+      autoImport,
     }, { headers: NO_STORE });
   } catch (error) {
     console.error("product-master GET error:", error);

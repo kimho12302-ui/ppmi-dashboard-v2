@@ -14,7 +14,7 @@
 --
 --  실행: Supabase > SQL Editor 에 이 파일 전체를 붙여넣고 실행. 여러 번 실행해도 안전하다(if not exists).
 --  ★ 줄 옮기기(seed)는 이 SQL 이 하지 않는다. 실행 시점의 시트를 읽어야 해서 API 로 한다:
---    POST /api/product-master/seed (x-ppmi-key, 표가 비어 있을 때만). 먼저 {} 로 미리보기 → 줄 수 대조 → {"preview":false}
+--    POST /api/product-master/seed (x-ppmi-key, 표가 비어 있을 때만). 먼저 {} 로 미리보기 → 줄 수 대조 → {"preview":false,"expectRows":미리보기 줄 수}
 --  쓰는 쪽: 설정 「제품 목록」 탭(POST /api/product-master), 「새 품목 등록」(POST /api/sales-match/products)
 --  읽는 쪽: 광고·사입 화면(PRODUCT_MASTER_SOURCE=db), 판매입력 코드 상자·매출 업로드(PRODUCT_MASTER_WRITE=on),
 --           marketing-dashboard 파이썬(GET /api/product-master/export, 4단계)

@@ -283,7 +283,7 @@ export interface SheetCompare {
   /** 시트에만 있는 행(DB 에 그 행 번호가 없음) */
   sheetOnly: { row: number; values: Row7 }[];
   /** DB 에 state 가 synced 인데 시트와 같지 않은 줄의 id 등, state 를 바꿔 적어야 하는 줄 */
-  stateFixes: { id: number; to: SheetState }[];
+  stateFixes: { id: number; to: SheetState; snapshot?: Row7 }[];
 }
 
 /** DB 줄과 시트 A1:G 값을 줄 단위로 비교한다(읽기만) */
@@ -309,7 +309,10 @@ export function compareWithSheet(rows: readonly PmRow[], sheetRows: readonly (re
       out.conflicts.push({ id: r.id, row: r.sheet_row, db, sheet, snapshot });
       state = "conflict";
     }
-    if (state !== r.sheet_state) out.stateFixes.push({ id: r.id, to: state });
+    // synced 로 맞출 때는 그때 읽은 시트 값을 snapshot 으로 같이 적는다(옛 snapshot 이 남으면 다음 되쓰기가 충돌로 본다)
+    if (state === "synced") {
+      if (r.sheet_state !== "synced" || !same7(snapshot, sheet)) out.stateFixes.push({ id: r.id, to: "synced", snapshot: sheet });
+    } else if (state !== r.sheet_state) out.stateFixes.push({ id: r.id, to: state });
   }
   for (const s of sheetDataRows(sheetRows)) if (!dbRows.has(s.row)) out.sheetOnly.push(s);
   return out;

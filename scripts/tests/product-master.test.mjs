@@ -8,7 +8,7 @@ import {
   planSeed, buildExport, lookupsFromExport, masterByPidIn, masterByProductIn, sheetWriteRange, sheetReadRange, assertSheetValues,
   compareWithSheet, planImport, planNewRow, productListFromRows, rowValues, toCsv, csvCell, wekeepLinkIndex, brandKeyOf, BLANK7,
 } from "../../src/lib/product-master-core.ts";
-import { runSeed, addRow, updateRow, setActive, retryPending, resolveConflict, importFromSheet, runAction, masterRegisterPort } from "../../src/lib/product-master-flow.ts";
+import { runSeed, addRow, updateRow, setActive, retryPending, resolveConflict, importFromSheet, runAction, masterRegisterPort, loadWithCompare, applyStateFixes, dailySync } from "../../src/lib/product-master-flow.ts";
 import { makeSheetIo } from "../../src/lib/product-master-sheet.ts";
 import { chooseLookups, readFlags } from "../../src/lib/product-master-read.ts";
 import { registerProduct } from "../../src/lib/sales-product-register.ts";
@@ -52,7 +52,7 @@ function fakeWorld(o = {}) {
     },
     log: async (e) => { calls.logs.push(...e); return { error: null }; },
     readSheet: async () => { if (o.sheetReadFail) throw new Error("시트 읽기 실패"); return { rows: grid.map((r) => r.slice(0, 7)), gridRowCount: o.gridRowCount ?? 1000 }; },
-    readRow: async (row) => { if (o.rowReadFail) throw new Error("행 읽기 실패"); return grid[row - 1].slice(0, 7); },
+    readRow: async (row) => { if (o.rowReadFail || (o.rowReadFailAfterWrite && calls.writes.length)) throw new Error("행 읽기 실패"); return grid[row - 1].slice(0, 7); },
     writeRow: async (row, values) => {
       if (o.writeFail) throw new Error("권한 없음(읽기 전용)");
       calls.writes.push({ row, values: [...values] });
@@ -89,9 +89,14 @@ test("seed 흐름: 미리보기는 안 넣고, 실제는 빈 표에서 한 번�
   assert.equal(pv.status, 200);
   assert.equal(pv.body.preview, true);
   assert.equal(empty.calls.inserts, 0);
-  const go = await runSeed(empty.deps, { preview: false }, "k");
+  assert.equal((await runSeed(empty.deps, { preview: false }, "k")).status, 400); // expectRows 없음
+  const wrong = await runSeed(empty.deps, { preview: false, expectRows: 220 }, "k");
+  assert.equal(wrong.status, 409);
+  assert.equal(wrong.body.countMismatch, true);
+  assert.equal(empty.calls.inserts, 0);
+  const go = await runSeed(empty.deps, { preview: false, expectRows: 221 }, "k");
   assert.equal(go.body.inserted, 221);
-  const again = await runSeed(empty.deps, { preview: false }, "k");
+  const again = await runSeed(empty.deps, { preview: false, expectRows: 221 }, "k");
   assert.equal(again.status, 409);
   assert.equal(again.body.alreadySeeded, true);
 });
@@ -203,17 +208,19 @@ test("시트 입출력: values.update RAW 한 번(A~G 그 행)만 보내고 다�
   client.spreadsheets.batchUpdate = () => { throw new Error("금지된 요청 batchUpdate"); };
   const io = makeSheetIo("SHEET", 77, () => client, () => client);
   await io.writeRow(225, ["X1", "c", "b", "", "n", "", "123456789"]);
+  await io.writeRow(226, ["0012", "c", "b", "", "n", "15758153426", ""]);
   const updates = sent.filter((s) => s[0] === "update");
-  assert.equal(updates.length, 1);
-  assert.match(updates[0][1], /^'상품 목록'!A(\d+):G\1$/);
-  assert.equal(updates[0][2], "RAW");
-  assert.deepEqual(updates[0][3], [["X1", "c", "b", "", "n", "", "123456789"]]);
+  assert.equal(updates.length, 2);
+  for (const u of updates) { assert.match(u[1], /^'상품 목록'!A(\d+):G\1$/); assert.equal(u[2], "RAW"); }
+  // F·G 가 숫자만이면 숫자로(시트 칸 형식 보존), A~E 는 글자 그대로(앞의 0 보존)
+  assert.deepEqual(updates[0][3], [["X1", "c", "b", "", "n", "", 123456789]]);
+  assert.deepEqual(updates[1][3], [["0012", "c", "b", "", "n", 15758153426, ""]]);
   await assert.rejects(io.writeRow(3, ["", "", "", "", "", "", ""]));
   await assert.rejects(io.writeRow(1042 > 1000 ? 1001 : 1042, ["", "", "", "", "", "", ""]));
   await assert.rejects(io.writeRow(10, ["a", "b", "c", "d", "e"]));
   const other = makeSheetIo("SHEET", 77, () => client, () => ({ ...client, spreadsheets: { ...client.spreadsheets, get: async () => ({ data: { sheets: [{ properties: { sheetId: 77, title: "다른 탭", gridProperties: { rowCount: 1041 } } }] } }) } }));
   await assert.rejects(other.writeRow(10, ["", "", "", "", "", "", ""]), /상품 목록/);
-  assert.equal(sent.filter((s) => s[0] === "update").length, 1);
+  assert.equal(sent.filter((s) => s[0] === "update").length, 2);
 });
 
 // ── 추가·수정 ──
@@ -497,4 +504,128 @@ test("CSV: 수식 주입 막기(= + - @ 시작 칸), 숫자 칸은 그대로", (
   assert.equal(csv.trim().split("\r\n").length, 3);
   assert.deepEqual(rowValues({ code: null, category: "a", brand_ko: "b", lineup: "", product: "p", coupang_pid: "", smartstore_ad_pid: "" }), ["", "a", "b", "", "p", "", ""]);
   assert.equal(BLANK7.length, 7);
+});
+
+// ── 코드 리뷰 재현(scratchpad repro.mjs · repro2.mjs 를 옮김) ──
+
+/** 화면 열기 = 대조 + 시트 상태 칸 맞추기 */
+const openScreen = async (w) => { const v = await loadWithCompare(w.deps); await applyStateFixes(w.deps, v.data.compare); return v.data.compare; };
+
+test("재현 A: 쓴 뒤 다시 읽기 실패(대기) → 화면 열기로 같음 확인 → 그 줄 수정이 충돌로 막히지 않는다", async () => {
+  const o = { rowReadFailAfterWrite: true };
+  const w = fakeWorld(o);
+  const a = await addRow(w.deps, { code: "ZZTEST1", category: "사입", brand_ko: "파미나", lineup: "", product: "시험 제품" }, "u");
+  assert.equal(a.body.sheetState, "pending");
+  o.rowReadFailAfterWrite = false;
+  await openScreen(w);
+  const r = w.rows().find((x) => x.code === "ZZTEST1");
+  assert.equal(r.sheet_state, "synced");
+  assert.deepEqual(r.sheet_snapshot, rowValues(r)); // 맞출 때 읽은 시트 값을 snapshot 으로
+  const u = await updateRow(w.deps, { id: r.id, lineup: "새 라인업" }, "u", async () => 0);
+  assert.equal(u.body.sheetState, "synced");
+  assert.equal(w.grid[224][3], "새 라인업");
+});
+
+test("재현 B: 시트 행이 통째로 비워진 줄은 다시 쓰기로 복구되고, 화면을 다시 열어도 대기로 돌아가지 않는다", async () => {
+  const w = fakeWorld();
+  for (let j = 0; j < 7; j++) w.grid[59][j] = "";
+  let c = await openScreen(w);
+  const id = c.pending[0].id;
+  assert.equal(w.rows().find((x) => x.id === id).sheet_state, "pending");
+  const r = await retryPending(w.deps, {}, "u");
+  assert.deepEqual(r.body.results.map((x) => ({ row: x.row, state: x.state })), [{ row: 60, state: "synced" }]);
+  assert.equal(w.grid[59][0], seeded().find((x) => x.sheet_row === 60).code);
+  assert.equal(w.grid[59][12], before60M); // M·N 은 그대로
+  c = await openScreen(w);
+  assert.equal(w.rows().find((x) => x.id === id).sheet_state, "synced");
+  assert.equal(c.pending.length + c.conflicts.length, 0);
+});
+const before60M = fakeGrid()[59][12];
+
+test("재현 C: 다시 가져오기에서 기존 줄이 놓은 코드를 시트에만 있는 새 줄이 가져가도 한 번에 된다", async () => {
+  const w = fakeWorld();
+  const src = w.rows().find((r) => r.code);
+  const X = src.code;
+  w.grid[src.sheet_row - 1][0] = "ZZNEW9";
+  w.grid[229] = [X, "사입", "파미나", "", "옮긴 줄", "", "", ...w.grid[229].slice(7)];
+  const r1 = await importFromSheet(w.deps, "u", false);
+  assert.equal(r1.status, 200, JSON.stringify(r1.body));
+  assert.equal(r1.body.updated, 1);
+  assert.equal(r1.body.inserted, 1);
+  const r2 = await importFromSheet(w.deps, "u", false);
+  assert.equal(r2.body.updated + r2.body.inserted, 0);
+  assert.equal(w.rows().find((r) => r.id === src.id).code, "ZZNEW9");
+  assert.equal(w.rows().find((r) => r.sheet_row === 230).code, X);
+});
+
+test("재현 C2: 두 기존 줄이 코드를 맞바꾸는 가져오기", async () => {
+  const w = fakeWorld();
+  const [a, b] = w.rows().filter((r) => r.code).slice(0, 2);
+  w.grid[a.sheet_row - 1][0] = b.code;
+  w.grid[b.sheet_row - 1][0] = a.code;
+  const plan = planImport(w.rows(), w.grid.map((r) => r.slice(0, 7)), "u", false);
+  // 계획은 먼저 줄이 남의 코드를 가져가는 걸 막는다(겹침 판정이 줄 순서대로라서). 덮지 않고 알린다
+  assert.ok(plan.skipped.length >= 1);
+  const res = await importFromSheet(w.deps, "u", false);
+  assert.equal(res.status, 200);
+});
+
+test("재현 D: 시트를 못 읽으면 새 줄을 넣지 않는다(사람이 넣은 줄과 겹치지 않게)", async () => {
+  const w = fakeWorld({ sheetReadFail: true });
+  w.grid[224] = ["HUMAN1", "사입", "파미나", "", "사람이 넣은 줄", "", "", ...w.grid[224].slice(7)];
+  const a = await addRow(w.deps, { code: "ZZTEST2", category: "사입", brand_ko: "파미나", lineup: "", product: "대시보드 새 제품" }, "u");
+  assert.equal(a.status, 502);
+  assert.equal(a.body.sheetReadFailed, true);
+  assert.equal(w.calls.inserts, 0);
+  assert.equal(w.calls.writes.length, 0);
+});
+
+test("재현 E: 충돌 풀기 「시트 값으로 맞추기」는 형식이 틀린 코드·빈 이름을 거부하고, 코드·이름 바뀜은 확인을 받는다", async () => {
+  const w = fakeWorld();
+  const r0 = w.rows().find((r) => r.code);
+  const at = r0.sheet_row - 1;
+  w.grid[at][0] = "bad code!";
+  await openScreen(w);
+  const bad = await resolveConflict(w.deps, { id: r0.id, choice: "take_sheet", seenSheet: w.grid[at].slice(0, 7) }, "u");
+  assert.equal(bad.status, 409);
+  assert.equal(bad.body.badSheetValue, true);
+  w.grid[at][0] = r0.code;
+  w.grid[at][4] = "";
+  const empty = await resolveConflict(w.deps, { id: r0.id, choice: "take_sheet", seenSheet: w.grid[at].slice(0, 7) }, "u");
+  assert.equal(empty.status, 409);
+  w.grid[at][4] = "사람이 바꾼 이름";
+  const need = await resolveConflict(w.deps, { id: r0.id, choice: "take_sheet", seenSheet: w.grid[at].slice(0, 7) }, "u");
+  assert.equal(need.status, 409);
+  assert.equal(need.body.identityConfirmNeeded, true);
+  assert.equal(w.rows().find((r) => r.id === r0.id).product, r0.product);
+  const ok = await resolveConflict(w.deps, { id: r0.id, choice: "take_sheet", seenSheet: w.grid[at].slice(0, 7), identityConfirmed: true }, "u");
+  assert.equal(ok.status, 200);
+  assert.equal(w.rows().find((r) => r.id === r0.id).product, "사람이 바꾼 이름");
+});
+
+test("메모만 바꿔도 이력 한 줄(시트에는 안 씀)", async () => {
+  const w = fakeWorld();
+  const t = w.rows()[0];
+  const res = await updateRow(w.deps, { id: t.id, note: "확인 필요" }, "u", async () => 0);
+  assert.equal(res.status, 200);
+  assert.equal(w.calls.writes.length, 0);
+  assert.equal(w.calls.logs.length, 1);
+  assert.match(w.calls.logs[0].note, /메모: \(없음\) → 확인 필요/);
+});
+
+test("하루 대조: 쓰기 꺼짐이면 시트에서 가져오고, 켜짐이면 대조만(시트·값에 안 씀)", async () => {
+  const off = fakeWorld();
+  off.grid[49][4] = "시트에서 바뀐 이름";
+  const r1 = await dailySync(off.deps, false);
+  assert.equal(r1.body.updated, 1);
+  assert.equal(off.rows().find((r) => r.sheet_row === 50).product, "시트에서 바뀐 이름");
+  const on = fakeWorld();
+  on.grid[49][4] = "시트에서 바뀐 이름";
+  const before = clone(on.rows());
+  const r2 = await dailySync(on.deps, true);
+  assert.equal(r2.body.mode, "compare-only");
+  assert.equal(r2.body.conflicts, 1);
+  assert.equal(on.calls.writes.length, 0);
+  assert.equal(on.rows().find((r) => r.sheet_row === 50).product, before.find((r) => r.sheet_row === 50).product);
+  assert.equal(on.rows().find((r) => r.sheet_row === 50).sheet_state, "conflict");
 });

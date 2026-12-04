@@ -20,6 +20,11 @@ export function readProductCodes(): Promise<ProductListItem[]> {
   return masterFlags().write ? readProductListFromMaster(false) : readProductList();
 }
 
+/** 매칭 저장·출하창고 바꾸기의 코드 검사. 「사용 안 함」 코드도 통과시킨다(고르기 상자에서만 뺀다) */
+function readCheckCodes(): Promise<ProductListItem[]> {
+  return masterFlags().write ? readProductListFromMaster(true) : readProductList();
+}
+
 function flat<T>(r: Loaded<T>): { setupNeeded: boolean; error: DbError | null; data?: T } {
   if (r.setupNeeded) return { setupNeeded: true, error: null };
   if (r.error) return { setupNeeded: false, error: r.error };
@@ -28,7 +33,7 @@ function flat<T>(r: Loaded<T>): { setupNeeded: boolean; error: DbError | null; d
 
 export const saveDeps: SaveMatchDeps = {
   isSeeded: async () => flat(await isSeeded()),
-  readProductCodes,
+  readProductCodes: readCheckCodes,
   getRow: async (k) => flat(await getMatchRow(k)),
   upsert: upsertMatchRow,
   getWarehouse,
@@ -51,7 +56,7 @@ export const seedDeps: SeedDeps = {
 export const itemDeps: ItemSaveDeps = {
   listItems,
   upsertItem,
-  readProductCodes,
+  readProductCodes: readCheckCodes,
 };
 
 /**
