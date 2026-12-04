@@ -1,4 +1,11 @@
 -- ============================================================
+--  ★ 2026-12-04 추가: 재고 화면 「가격」 보기 위킵 자동 연결 → 별도 파일 하나만 붙여넣으면 된다
+--    docs/sql/2026-12-04-wekeep-sku-mapping.sql  (표 2개 raw_wekeep_sku_mapping · listing_unlink, RLS 켬, anon·authenticated 권한 없음)
+--    ★ 2026-12-03-price-board.sql 뒤에 실행. 순서: 이 SQL → 대시보드 배포 → 볼트 수집기 첫 push(bin/wekeep-sku-mapping.mjs --from-file)
+--    끝의 확인 select 셋을 하나씩 실행: ① rls 둘 다 true ② 0행 ③ 0행이면 정상
+-- ============================================================
+
+-- ============================================================
 --  ★ 2026-12-01 추가: 「리뷰/CS」 탭 → 별도 파일 하나만 붙여넣으면 된다
 --    docs/sql/2026-12-01-review-cs.sql  (표 4개 cs_inbox·review_inbox·cs_asks·cs_knowledge, RLS 켬, anon·authenticated 권한 없음)
 --    ★ 먼저 Vercel Production 환경변수 SUPABASE_SERVICE_ROLE_KEY 를 넣는다(Supabase Project Settings > API > service_role).

@@ -47,6 +47,7 @@ export function PriceHistory({ row, busy, label, onUnlink }: {
             <li key={c.listing} className="flex flex-wrap items-center gap-2">
               <span className="text-muted-foreground w-28 shrink-0">{label(c.column)}</span>
               <span className="min-w-0 flex-1 truncate">{c.product_name}{c.option_name ? ` · ${c.option_name}` : ""}</span>
+              {c.auto && <span className="shrink-0 rounded border px-1" title={c.auto.basis.join("\n")} style={{ color: "var(--sig-info)", borderColor: "var(--sig-info-border)" }}>위킵 자동 연결</span>}
               {asking === c.listing ? (
                 <span className="flex items-center gap-1">
                   <span>연결을 풀까요?</span>

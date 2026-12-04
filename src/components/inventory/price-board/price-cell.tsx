@@ -35,7 +35,8 @@ export function PriceCell({ cell, bundle }: { cell: Cell; bundle: number | null 
   const showCustomer = cell.customer_price !== null && cell.customer_price > 0 && cell.customer_price !== cell.sale_price;
   const title = [cell.product_name, cell.option_name, cell.status ? `판매처 상태 원문: ${cell.status}` : null, `읽은 날 ${cell.snap_date}`,
     cell.flag === "high" ? "같은 묶음 최저 판매처보다 15% 이상 비쌈" : cell.flag === "low" ? "같은 묶음에서 판매처끼리 개당가 최저" : null,
-    !cell.rep && cell.on_sale ? "같은 판매처의 다른 옵션(비교에는 판매처마다 최저 하나만 씀)" : null].filter(Boolean).join("\n");
+    !cell.rep && cell.on_sale ? "같은 판매처의 다른 옵션(비교에는 판매처마다 최저 하나만 씀)" : null,
+    cell.auto ? `위킵 매칭으로 자동 연결(사람 확인 없음)\n${cell.auto.basis.join("\n")}` : null].filter(Boolean).join("\n");
   const muted = !cell.on_sale;
   return (
     <div className={`rounded-md border px-2 py-1.5 text-left ${muted ? "text-muted-foreground" : ""}`} title={title}
@@ -65,6 +66,7 @@ export function PriceCell({ cell, bundle }: { cell: Cell; bundle: number | null 
       )}
       {showCustomer && <div className="num text-[10px] text-muted-foreground whitespace-nowrap" title="쿠폰까지 뺀 값(판매처가 알려 줄 때만). 개당가 비교에는 안 씀">고객가 {won(cell.customer_price)}</div>}
       <div className="flex flex-wrap gap-x-1.5 text-[10px] text-muted-foreground">
+        {cell.auto && <span className="rounded border px-1 leading-4" style={{ color: "var(--sig-info)", borderColor: "var(--sig-info-border)" }}>위킵</span>}
         {cell.promo && <span style={{ color: "var(--sig-warn)" }} title="이벤트·샘플 판매가로 보여 판매처 비교·마진에서 뺐습니다">이벤트·샘플가</span>}
         {!cell.promo && cell.promo_hint && <span title="이름에 맛보기·샘플·이벤트 등이 있습니다. 가격이 다른 판매처의 10% 이상이라 비교에는 넣었습니다">이벤트·샘플?</span>}
         {cell.state !== "판매 중" && <span title={cell.status ?? undefined}>{cell.state}</span>}

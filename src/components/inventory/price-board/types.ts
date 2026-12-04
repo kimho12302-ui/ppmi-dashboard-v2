@@ -16,6 +16,8 @@ export type PriceBoardResponse =
     dates: Record<string, string>;
     columns: Column[];
     catalog: CatalogEntry[];
+    /** 위킵 매칭 스냅샷 날짜·줄 수·자동 연결 칸 수(옛 응답이면 없음) */
+    wekeep?: { snap_date: string | null; rows: number; auto: number };
   });
 export type PriceBoardReady = Exclude<PriceBoardResponse, { setupNeeded: true }>;
 

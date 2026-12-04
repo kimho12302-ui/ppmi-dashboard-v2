@@ -20,6 +20,10 @@ import {
 } from "@/lib/price-board-core";
 import { buildCatalog, productTab, suggestListing, tabFromText, type CatalogItem, type CatalogSourceRow, type RgMapLike } from "@/lib/price-board-match";
 import { IngestStepError, runListingIngest, type IngestPort } from "@/lib/price-board-ingest";
+import {
+  UNLINK_TABLE, WEKEEP_MAP_TABLE, buildWekeepIndex, matchWekeep, productOptionCounts, wekeepFreshness,
+  type WekeepIngestRow, type WekeepMapRow,
+} from "@/lib/price-board-wekeep";
 
 type DbError = { code?: string; message?: string } | null | undefined;
 export type Outcome = { status: number; body: Record<string, unknown> };
@@ -105,6 +109,27 @@ export async function ingestListingPrice(rows: readonly ListingRow[], skipped: S
   }
 }
 
+/**
+ * 위킵 매칭관리 스냅샷 적재(검사는 호출하는 쪽에서 끝냄, validateWekeepMapRows). 한 요청 = 한 날짜 전체:
+ * 그 날짜 줄을 지우고 한 번에 새로 넣는다(같은 날 다시 보낼 때 위킵에서 지운 매칭이 남지 않게). 넣기가 실패하면 그 날짜를 다시 비워
+ * 화면은 직전 날짜 스냅샷으로 돌아간다(반쪽 스냅샷이 최신이 되지 않게).
+ */
+export async function ingestWekeepMapping(rows: readonly WekeepIngestRow[]): Promise<Outcome> {
+  const db = getSupabaseAdmin();
+  if (!db) return { status: 503, body: { ok: false, setupNeeded: true, error: KEY_MISSING_MESSAGE } };
+  const date = rows[0].snap_date;
+  const { error: delErr } = await db.from(WEKEEP_MAP_TABLE).delete().eq("snap_date", date);
+  if (delErr) return failOutcome("위킵 매칭 지우기", delErr);
+  // 한 요청으로 넣는다(12-04 692줄, 받는 쪽 상한 5000). 나눠 넣다 중간에 실패하면 그 날짜가 일부만 남아 최신 스냅샷이 반쪽이 된다.
+  // 실패하면 그 날짜를 다시 비운다(화면은 직전 날짜로 돌아감)
+  const { error } = await db.from(WEKEEP_MAP_TABLE).insert(rows as WekeepIngestRow[]);
+  if (error) {
+    await db.from(WEKEEP_MAP_TABLE).delete().eq("snap_date", date);
+    return failOutcome("위킵 매칭 넣기", error);
+  }
+  return { status: 200, body: { ok: true, table: WEKEEP_MAP_TABLE, snap_date: date, written: rows.length } };
+}
+
 // ── 화면 읽기 ──
 
 interface CostRow { cost_key: string; sku_no: string | null; cost: number | string }
@@ -148,7 +173,34 @@ export function productInfos(catalog: readonly CatalogItem[], costs: readonly Co
 export type BoardLoad =
   | { kind: "setup"; why: string }
   | { kind: "ok"; board: Board; dates: Record<string, string>; catalog: { key: string; sku_no: string; brand: string; supplier: string | null }[]; latest: string | null;
-    today: string; warnings: string[]; dropped: Record<string, { date: string; prev_date: string; missing: number }> };
+    today: string; warnings: string[]; dropped: Record<string, { date: string; prev_date: string; missing: number }>;
+    /** 위킵 매칭 스냅샷 날짜(없으면 null)와 자동 연결된 칸 수 */
+    wekeep: { snap_date: string | null; rows: number; auto: number } };
+
+const WEKEEP_COLUMNS = "mapping_no,sale_channel_name,channel_product_no,channel_product_name,channel_option_name,legacy_option_no,wekeep_product_name,skus,qty_ok";
+/**
+ * 위킵 매칭 최신 스냅샷 + 끊은 기록. 표가 없으면(SQL 실행 전) 가격판은 그대로 두고 경고 한 줄만(자동 연결 없음).
+ * 둘 다 관리자 키로만 읽는다(RLS 잠금 표).
+ */
+async function readWekeep(db: SupabaseClient): Promise<{ snapDate: string | null; rows: WekeepMapRow[]; unlinked: Set<string>; warning: string | null }> {
+  const off = (why: string) => ({ snapDate: null, rows: [], unlinked: new Set<string>(), warning: why });
+  try {
+    const { data: top, error } = await db.from(WEKEEP_MAP_TABLE).select("snap_date").order("snap_date", { ascending: false }).limit(1);
+    if (error) throw error;
+    const snapDate = (top as { snap_date: string }[] | null)?.[0]?.snap_date ?? null;
+    const rows = snapDate
+      ? await fetchAll<WekeepMapRow>(db.from(WEKEEP_MAP_TABLE).select(WEKEEP_COLUMNS).eq("snap_date", snapDate).order("mapping_no"), null)
+      : [];
+    const gone = await fetchAll<{ channel: string; store: string; product_id: string; option_id: string }>(
+      db.from(UNLINK_TABLE).select("channel,store,product_id,option_id").order("channel").order("store").order("product_id"), "option_id");
+    return { snapDate, rows, unlinked: new Set(gone.map((g) => listingKey({ ...g, option_id: g.option_id ?? "" }))), warning: null };
+  } catch (e) {
+    const err = asDbError(e);
+    if (isMissingTable(err as { code?: string })) return off("위킵 자동 연결 꺼짐: 표 없음, SQL 실행 필요 (docs/sql/2026-12-04-wekeep-sku-mapping.sql)");
+    console.error("[price-board 위킵 매칭]", err?.code ?? "", err?.message ?? "");
+    return off("위킵 매칭표를 못 읽어 위킵 자동 연결이 꺼져 있습니다");
+  }
+}
 
 /** 화면 한 번 그릴 값 전부. 재고 계산(187일 출고)은 돌리지 않는다. 하루 출고·남은 날은 화면이 이미 가진 재고 행에서 sku_no 로 붙인다 */
 export async function loadBoard(): Promise<BoardLoad> {
@@ -180,14 +232,17 @@ export async function loadBoard(): Promise<BoardLoad> {
       readSource("원가", () => readAnon<CostRow>("inventory_costs", "cost_key,sku_no,cost", "cost_key", null)),
       readSource("판매 구성표", () => loadComponentRows()),
       readSource("쿠팡 로켓그로스 매칭표", () => readAnon<RgMapLike>("coupang_rg_sku_map", "vendor_item_id,sku_no,qty", "vendor_item_id", "sku_no")),
+      readWekeep(db),
     ]);
   } catch (e) {
     const why = setupWhy(asDbError(e));
     if (why) return { kind: "setup", why };
     throw e;
   }
-  const [listings, maps, changes, wkSrc, costSrc, compSrc, rgSrc] = loaded;
-  const warnings = [wkSrc, costSrc, compSrc, rgSrc].map((x) => x.warning).filter((w): w is string => !!w);
+  const [listings, maps, changes, wkSrc, costSrc, compSrc, rgSrc, wekeep] = loaded;
+  const today = kstDate();
+  const freshness = wekeep.warning ? null : wekeepFreshness(wekeep.snapDate, today, wekeep.rows.length);
+  const warnings = [wkSrc, costSrc, compSrc, rgSrc].map((x) => x.warning).concat([wekeep.warning, freshness]).filter((w): w is string => !!w);
   const wk = wkSrc.rows;
   const costs = costSrc.rows;
   const components = compSrc.rows;
@@ -198,17 +253,34 @@ export async function loadBoard(): Promise<BoardLoad> {
   const dropped = droppedSincePrevious(allRows);
   const catalog = buildCatalog(wk as CatalogSourceRow[]);
   const ctx = { catalog, components, rgMap: rg as RgMapLike[] };
+  const wctx = { index: buildWekeepIndex(wekeep.rows), catalog, components, rgMap: rg as RgMapLike[], optionCount: productOptionCounts(rows) };
+  let autoCount = 0;
   const board = buildBoard({
     rows,
     maps: (maps as MapRow[]).map((m) => ({ ...m, option_id: m.option_id ?? "", bundle_qty: num(m.bundle_qty) })),
     products: productInfos(catalog, costs as CostRow[]),
     changes: (changes as ChangeRow[]).map((c) => ({ ...c, before: num(c.before), after: num(c.after) })),
-    suggest: (r) => suggestListing(r, ctx, rows),
+    // 위킵에 맞는 매칭이 있으면 그 제안(옵션별로 갈림·수량 모름·제품 목록에 없는 SKU), 없으면 이름 규칙 제안.
+    // 끊은 줄은 위킵 자동 연결 값을 제안으로만 보인다(되살리지 않음)
+    suggest: (r) => {
+      const w = matchWekeep(r, wctx);
+      if (w?.kind === "suggest") return w.suggestion;
+      if (w?.kind === "auto") return { product_key: w.link.product_key, sku_no: w.link.sku_no, bundle_qty: w.link.bundle_qty, confidence: "medium", basis: [...w.link.basis, "사람이 연결을 끊은 상품이라 자동 연결하지 않음"] };
+      return suggestListing(r, ctx, rows);
+    },
+    auto: (r) => {
+      const w = matchWekeep(r, wctx);
+      if (w?.kind !== "auto") return null;
+      autoCount += 1;
+      return w.link;
+    },
+    unlinked: wekeep.unlinked,
     productTab: (key) => productTab(key, catalog, components),
     listingTab: (r) => tabFromText(r.brand, r.product_name),
   });
   return {
-    kind: "ok", board, dates, latest, today: kstDate(), warnings, dropped,
+    kind: "ok", board, dates, latest, today, warnings, dropped,
+    wekeep: { snap_date: wekeep.snapDate, rows: wekeep.rows.length, auto: autoCount },
     catalog: catalog.map((c) => ({ key: c.key, sku_no: c.sku_no, brand: c.brand, supplier: c.supplier })),
   };
 }
@@ -260,12 +332,28 @@ export async function writeMap(items: readonly MapItem[], who: string): Promise<
     const { error } = await db.from(MAP_TABLE).upsert(upserts.slice(i, i + CHUNK), { onConflict: "channel,store,product_id,option_id" });
     if (error) return failOutcome("연결 저장", error);
   }
+  // 확인한 줄은 예전 「끊기」 기록을 지운다(사람이 다시 연결했으니). 표가 없으면(SQL 실행 전) 넘어간다
+  const keyCols = (i: MapItem) => ({ channel: i.channel, store: i.store, product_id: i.product_id, option_id: i.option_id });
+  // 끊기 기록은 한 번만 읽고 있는 줄만 지운다(「확신 높음 모두」 300개에 300번 부르지 않게)
+  const confirmed = items.filter((i) => !i.remove);
+  if (confirmed.length) {
+    const { data: gone, error: goneErr } = await db.from(UNLINK_TABLE).select("channel,store,product_id,option_id");
+    if (goneErr && !isMissingTable(goneErr as { code?: string })) return failOutcome("끊기 기록 읽기", goneErr);
+    const have = new Set(((gone ?? []) as { channel: string; store: string; product_id: string; option_id: string }[]).map((g) => listingKey({ ...g, option_id: g.option_id ?? "" })));
+    for (const r of confirmed.filter((i) => have.has(listingKey(i)))) {
+      const { error } = await db.from(UNLINK_TABLE).delete().eq("channel", r.channel).eq("store", r.store).eq("product_id", r.product_id).eq("option_id", r.option_id);
+      if (error) return failOutcome("끊기 기록 지우기", error);
+    }
+  }
   let removed = 0;
   for (const r of items.filter((i) => i.remove)) {
     const { error, count } = await db.from(MAP_TABLE).delete({ count: "exact" })
       .eq("channel", r.channel).eq("store", r.store).eq("product_id", r.product_id).eq("option_id", r.option_id);
     if (error) return failOutcome("연결 끊기", error);
-    removed += count ?? 0;
+    // 끊기 기록: 위킵 자동 연결이 다음 읽기에서 이 줄을 되살리지 않게(자동 연결 줄은 listing_map 에 없어 지울 행이 0개일 수 있다)
+    const { error: tombErr } = await db.from(UNLINK_TABLE).upsert({ ...keyCols(r), unlinked_at: now, unlinked_by: who }, { onConflict: "channel,store,product_id,option_id" });
+    if (tombErr && !isMissingTable(tombErr as { code?: string })) return failOutcome("끊기 기록", tombErr);
+    if ((count ?? 0) > 0 || !tombErr) removed += 1;
   }
   return { status: 200, body: { ok: true, saved: upserts.length, removed } };
 }

@@ -28,7 +28,7 @@ export async function GET(req: NextRequest) {
     const unmatched = brand ? board.unmatched.filter((u) => !u.tab || u.tab.brand === brand) : board.unmatched;
     return NextResponse.json({
       setupNeeded: false, brand: brandParam, latest: res.latest, today: res.today, warnings: res.warnings, dropped: res.dropped, dates: res.dates, columns: board.columns, groups, unmatched,
-      out_of_scope: board.out_of_scope, catalog: res.catalog,
+      out_of_scope: board.out_of_scope, catalog: res.catalog, wekeep: res.wekeep,
     }, { headers: NO_STORE });
   } catch (e) {
     console.error("[price-board GET]", e instanceof Error ? e.message : String(e));

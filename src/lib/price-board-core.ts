@@ -401,6 +401,8 @@ export interface Cell {
   /** 대표값이 그 줄 최저 개당가보다 얼마 비싼가(원). 최저·비교 없음이면 null */
   over_min: number | null;
   last_change: ChangeRow | null;
+  /** 위킵 매칭관리로 자동 연결된 칸(사람 확인 없이). 근거는 화면 마우스 올림. 사람이 확인한 칸은 없음 */
+  auto?: { source: "wekeep"; basis: string[] } | null;
 }
 export type SaleState = "판매 중" | "품절" | "판매 중지" | "승인 반려";
 /** 판매처 원문 상태(「승인완료/판매꺼짐/재고0」「SUSPENSION」「진열F/판매F」…) → 넷으로 */
@@ -484,7 +486,13 @@ export interface BoardInput {
   productTab?: (productKey: string) => TabTarget | null;
   /** 판매처 상품(수집기 brand·상품명) → 브랜드 탭. 못 정하면 null */
   listingTab?: (row: ListingRow) => TabTarget | null;
+  /** 위킵 매칭관리 자동 연결(src/lib/price-board-wekeep.ts). 사람이 확인한 listing_map 과 끊은 기록(unlinked)이 이긴다 */
+  auto?: (row: ListingRow) => AutoLinkLike | null;
+  /** 사람이 「끊기」 한 판매처 상품 키(listingKey). 자동 연결을 되살리지 않는다 */
+  unlinked?: ReadonlySet<string>;
 }
+/** 자동 연결 한 건(price-board-wekeep.ts AutoLink 와 같은 모양. 순환 import 를 피해 여기 둔다) */
+export interface AutoLinkLike { product_key: string; sku_no: string | null; bundle_qty: number | null; basis: string[] }
 export interface Board {
   columns: Column[];
   groups: BoardGroup[];
@@ -597,7 +605,12 @@ export function buildBoard(input: BoardInput): Board {
     const colInfo = columns.get(col)!;
     if (colInfo.snap_date === null || colInfo.snap_date < r.snap_date) colInfo.snap_date = r.snap_date;
     const key = listingKey(r);
-    const m = mapBy.get(key);
+    const human = mapBy.get(key);
+    // 사람이 확인한 연결 > 끊은 기록 > 위킵 자동 연결
+    const autoLink = human?.confirmed || input.unlinked?.has(key) ? null : input.auto?.(r) ?? null;
+    const m: MapRow | undefined = human?.confirmed ? human
+      : autoLink ? { channel: r.channel, store: r.store, product_id: r.product_id, option_id: r.option_id, product_key: autoLink.product_key, sku_no: autoLink.sku_no, bundle_qty: autoLink.bundle_qty, confirmed: true }
+      : human;
     if (!m || !m.confirmed) {
       const sug = input.suggest(r);
       unmatched.push({
@@ -630,6 +643,7 @@ export function buildBoard(input: BoardInput): Board {
       price_unknown: unknownPrice, promo: false, promo_hint: false, unit_price: unit, on_sale: r.on_sale !== false, status: r.status, stock: r.stock, item_winner: r.item_winner, auto_pricing: r.auto_pricing, url: r.url,
       margin, margin_pct: margin !== null && r.sale_price > 0 ? Math.round((margin / r.sale_price) * 1000) / 10 : null,
       state: saleState(r), rep: false, flag: null, over_min: null, last_change: lastChange.get(key) ?? null,
+      auto: autoLink ? { source: "wekeep", basis: autoLink.basis } : null,
     });
   }
 

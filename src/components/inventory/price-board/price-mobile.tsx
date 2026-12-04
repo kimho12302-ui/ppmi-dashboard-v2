@@ -53,6 +53,7 @@ function MobileRow({ bundle, cells, label, compare }: { bundle: number | null; c
                 {c.price_unknown ? "0원(확인 필요)" : won(c.sale_price)}
                 {bundle !== null && bundle > 1 && c.unit_price !== null && <span className="block text-[10px]" style={tone ? { color: tone.color } : undefined}>개당 {won(c.unit_price)}</span>}
               </span>
+              {c.auto && <span className="text-[10px]" style={{ color: "var(--sig-info)" }} title={c.auto.basis.join("\n")}>위킵</span>}
               {c.promo && <span className="text-[10px]" style={{ color: "var(--sig-warn)" }}>이벤트·샘플가</span>}
               {c.state !== "판매 중" && <span className="text-[10px]" title={c.status ?? undefined}>{c.state}</span>}
               <LinkIcon url={c.url} />

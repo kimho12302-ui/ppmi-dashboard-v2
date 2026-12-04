@@ -180,6 +180,11 @@ function Ready({ data, tabKey, own, stock, busy, notice, save, reload }: {
           {data.warnings.map((w) => <p key={w}>{w}</p>)}
         </div>
       )}
+      {data.wekeep && data.wekeep.snap_date && (
+        <p className="text-xs text-muted-foreground" title="위킵 매칭관리(판매처 상품 → 위킵 SKU × 수량)와 번호 또는 상품명·옵션명이 정확히 같은 상품은 사람 확인 없이 연결합니다. 사람이 확인·수정한 연결이 언제나 이기고, 「연결 끊기」 한 상품은 다시 붙지 않습니다">
+          위킵 매칭관리({md(data.wekeep.snap_date)} 기준)로 자동 연결된 칸 {data.wekeep.auto}개. 칸의 「위킵」 표시에 마우스를 올리면 근거가 보입니다.
+        </p>
+      )}
       {Object.keys(data.dropped ?? {}).length > 0 && (
         <p className="text-xs" style={{ color: "var(--sig-warn)" }}>
           직전 수집에 있던 상품이 이번에 안 들어옴(판매가를 못 읽었을 수 있음): {Object.entries(data.dropped ?? {}).map(([k, v]) => `${label(k)} ${v.missing}개(${md(v.prev_date)} → ${md(v.date)})`).join(", ")}
