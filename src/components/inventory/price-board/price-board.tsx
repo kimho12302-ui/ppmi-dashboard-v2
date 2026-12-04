@@ -300,7 +300,7 @@ function NoticeToast({ notice, busy, save, onClose }: {
 }) {
   return (
     <div role="status" aria-live="polite"
-      className="fixed inset-x-3 bottom-4 z-50 mx-auto flex max-w-xl flex-wrap items-center gap-2 rounded-lg border bg-card px-3 py-2 text-xs shadow-lg"
+      className="fixed inset-x-3 bottom-20 sm:bottom-4 z-50 mx-auto flex max-w-xl flex-wrap items-center gap-2 rounded-lg border bg-card px-3 py-2 text-xs shadow-lg"
       style={{ color: notice.error ? "var(--sig-danger)" : "var(--foreground)" }}>
       <span className="min-w-0 flex-1">{notice.text}</span>
       {notice.undo && <button type="button" disabled={busy} onClick={() => save(notice.undo!, null, notice.undoText ? { text: notice.undoText } : {})} className="min-h-7 rounded border px-2 text-foreground hover:bg-muted disabled:opacity-50">되돌리기</button>}

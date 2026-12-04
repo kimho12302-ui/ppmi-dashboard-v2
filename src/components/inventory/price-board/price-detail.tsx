@@ -109,7 +109,7 @@ export function PriceDetail({ group, rv, label, stock, busy, onUnlink, compact }
           })}
         </ul>
       ) : (
-        <div className="overflow-x-auto">
+        <div className="relative overflow-x-auto">
           <table className="w-full">
             <thead className="text-muted-foreground">
               <tr className="border-b">

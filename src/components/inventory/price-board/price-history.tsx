@@ -18,7 +18,7 @@ export function ChangeLog({ row, label }: { row: BoardRow; label: (key: string) 
     <div className="text-xs">
       <p className="mb-1 font-medium">바뀐 가격 <span className="font-normal text-muted-foreground">(최근 180일, 판매처에서 바뀐 것)</span></p>
       {row.changes.length === 0 ? <p className="text-muted-foreground">기록 없음. 아침 수집이 전날과 다른 값을 읽으면 여기 쌓입니다.</p> : (
-        <div className="overflow-x-auto">
+        <div className="relative overflow-x-auto">
           <table className="w-full">
             <thead className="text-muted-foreground"><tr><th className="text-left font-normal py-0.5">날짜</th><th className="text-left font-normal">판매처</th><th className="text-left font-normal">상품</th><th className="text-left font-normal">칸</th><th className="text-right font-normal">전 → 후</th></tr></thead>
             <tbody>

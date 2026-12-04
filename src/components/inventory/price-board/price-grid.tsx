@@ -48,7 +48,7 @@ export function HiddenNote({ p }: { p: ProductView }) {
 export function PriceGrid({ products, cols, label, stock, open, setOpen, folds, toggleFold, busy, onUnlink }: GridProps) {
   const span = cols.length + 4;
   return (
-    <div className="overflow-x-auto">
+    <div className="relative overflow-x-auto">
       <table className="w-full min-w-[860px] table-fixed text-sm">
         <colgroup>
           <col className="w-[26%]" />
