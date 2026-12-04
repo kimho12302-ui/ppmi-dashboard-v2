@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { buildBoard } from "../../src/lib/price-board-core.ts";
 import { cellStatus, classifyBoard, idleReason, productView, reasonSummary, shortLabel, shownCompare, storeGroupName, usedColumns } from "../../src/lib/price-board-view.ts";
 
-const COLS = { ss: ["smartstore", "ironpet", null], seller: ["coupang", "A01", "seller"], rg: ["coupang", "A01", "rocket_growth"], shop1: ["cafe24", "shop1", null], shop3: ["cafe24", "shop3", null] };
+const COLS = { ss: ["smartstore", "ironpet", null], seller: ["coupang", "A01", "seller"], rg: ["coupang", "A01", "rocket_growth"], shop1: ["cafe24", "shop1", null], shop2: ["cafe24", "shop2", null] };
 let seq = 0;
 /** 판매처 상품 한 줄 + 연결 한 줄 */
 function item(col, product_key, bundle_qty, sale_price, over = {}) {
@@ -26,11 +26,11 @@ function board(items) {
     productTab: () => ({ brand: "nutty", supplier: "너티" }),
   });
 }
-const label = (k) => ({ "smartstore:ironpet": "스마트스토어", "coupang:seller": "쿠팡 판매자배송", "coupang:rocket_growth": "쿠팡 로켓그로스", "cafe24:shop1": "카페24 아이언펫몰", "cafe24:shop3": "카페24 너티몰" })[k] ?? k;
+const label = (k) => ({ "smartstore:ironpet": "스마트스토어", "coupang:seller": "쿠팡 판매자배송", "coupang:rocket_growth": "쿠팡 로켓그로스", "cafe24:shop1": "카페24 아이언펫몰", "cafe24:shop2": "카페24 2번 몰" })[k] ?? k;
 
 test("세 갈래: 판매처 2곳 이상 비교되는 제품 · 한 곳만 · 판매 중인 대표 칸 없음(품절·세트)", () => {
   const b = board([
-    item("seller", "에너젯바", 1, 8900), item("shop3", "에너젯바", 1, 25000),
+    item("seller", "에너젯바", 1, 8900), item("shop2", "에너젯바", 1, 25000),
     item("rg", "단호박", 1, 9000),
     item("ss", "닭가슴살", 1, 5000, { stock: 0 }),
     item("shop1", "사운드 세트", null, 36000),
@@ -48,13 +48,13 @@ test("세 갈래: 판매처 2곳 이상 비교되는 제품 · 한 곳만 · 판
 test("「고칠 것」: 경보 난 묶음만, 개당 차이 금액 큰 순(같으면 %), 동률 최저·최고 판매처를 모은다", () => {
   const b = board([
     // 껌: 쿠팡 두 곳 9,900, 카페24 두 몰 19,000 → 차이 9,100원(91.9%)
-    item("seller", "껌", 1, 9900), item("rg", "껌", 1, 9900), item("shop1", "껌", 1, 19000), item("shop3", "껌", 1, 19000),
+    item("seller", "껌", 1, 9900), item("rg", "껌", 1, 9900), item("shop1", "껌", 1, 19000), item("shop2", "껌", 1, 19000),
     // 퓨레: 5,900 vs 16,000 → 10,100원(171.2%)
-    item("seller", "퓨레", 1, 5900), item("shop3", "퓨레", 1, 16000),
+    item("seller", "퓨레", 1, 5900), item("shop2", "퓨레", 1, 16000),
     // 사료 ×2: 개당 50,000 vs 60,000 → 10,000원(20%), ×1 은 차이 없음 → 접힌 묶음
     item("ss", "사료", 1, 50000), item("shop1", "사료", 1, 50000), item("ss", "사료", 2, 100000), item("shop1", "사료", 2, 120000),
     // 단호박: 10% 차이는 경보 아님
-    item("shop1", "단호박", 1, 10000), item("shop3", "단호박", 1, 11000),
+    item("shop1", "단호박", 1, 10000), item("shop2", "단호박", 1, 11000),
   ]);
   const v = classifyBoard(b.groups, b.columns.map((c) => c.key));
   assert.deepEqual(v.fixes.map((f) => [f.product_key, f.bundle_qty, f.diff_won]), [["퓨레", 1, 10100], ["사료", 2, 10000], ["껌", 1, 9100]]);
@@ -71,13 +71,13 @@ test("「고칠 것」: 경보 난 묶음만, 개당 차이 금액 큰 순(같�
 });
 
 test("칸 표시: 비싼 칸만 dear + 최저 대비 %, 최저 칸은 표시 없음", () => {
-  const b = board([item("seller", "에너젯바", 1, 8900), item("shop1", "에너젯바", 1, 12500), item("shop3", "에너젯바", 1, 25000)]);
+  const b = board([item("seller", "에너젯바", 1, 8900), item("shop1", "에너젯바", 1, 12500), item("shop2", "에너젯바", 1, 25000)]);
   const p = productView(b.groups[0], b.columns.map((c) => c.key));
   const by = Object.fromEntries(p.base.sells.map((s) => [s.column, s]));
   assert.equal(by["coupang:seller"].dear, false);
   assert.equal(by["coupang:seller"].over_pct, null);
   assert.equal(by["cafe24:shop1"].over_pct, 40.4);
-  assert.equal(by["cafe24:shop3"].over_pct, 180.9);
+  assert.equal(by["cafe24:shop2"].over_pct, 180.9);
 });
 
 test("표에 늘 보이는 줄: ×1, ×1 이 판매 안 하면 대표 칸 있는 가장 작은 묶음", () => {
@@ -90,13 +90,13 @@ test("표에 늘 보이는 줄: ×1, ×1 이 판매 안 하면 대표 칸 있는
 });
 
 test("표 열: 대표 칸이 있는 판매처만, 원래 순서", () => {
-  const b = board([item("shop3", "A", 1, 1000), item("seller", "A", 1, 1000), item("ss", "B", 1, 1000, { stock: 0 })]);
+  const b = board([item("shop2", "A", 1, 1000), item("seller", "A", 1, 1000), item("ss", "B", 1, 1000, { stock: 0 })]);
   const v = classifyBoard(b.groups, b.columns.map((c) => c.key));
-  assert.deepEqual(usedColumns(b.columns, v.compare).map((c) => c.key), ["coupang:seller", "cafe24:shop3"]);
+  assert.deepEqual(usedColumns(b.columns, v.compare).map((c) => c.key), ["coupang:seller", "cafe24:shop2"]);
 });
 
 test("판매처 이름 줄이기", () => {
-  assert.equal(shortLabel("cafe24:shop3", "카페24 너티몰"), "너티몰");
+  assert.equal(shortLabel("cafe24:shop2", "카페24 2번 몰"), "2번 몰");
   assert.equal(shortLabel("coupang:rocket_growth", "쿠팡 로켓그로스"), "로켓그로스");
   assert.equal(storeGroupName(["coupang:seller", "cafe24:shop1"], label), "쿠팡 판매자·아이언펫몰");
   assert.equal(storeGroupName(["coupang:seller"], label), "쿠팡 판매자배송");
@@ -112,7 +112,7 @@ test("「한 곳」은 제품 전체 판매처 수: 묶음마다 판매처가 �
 });
 
 test("「차이 N% 이상만」: 고칠 것이 0이면 켜져 있어도 전체", () => {
-  const b = board([item("shop1", "단호박", 1, 10000), item("shop3", "단호박", 1, 11000), item("seller", "껌", 1, 9900), item("shop3", "껌", 1, 19000)]);
+  const b = board([item("shop1", "단호박", 1, 10000), item("shop2", "단호박", 1, 11000), item("seller", "껌", 1, 9900), item("shop2", "껌", 1, 19000)]);
   const v = classifyBoard(b.groups, b.columns.map((c) => c.key));
   assert.deepEqual(shownCompare(v.compare, true, v.fixes.length).map((p) => p.group.product_key), ["껌"]);
   assert.equal(shownCompare(v.compare, true, 0).length, 2);
@@ -122,15 +122,15 @@ test("「차이 N% 이상만」: 고칠 것이 0이면 켜져 있어도 전체",
 test("표 칸 상태: 연결 없음(null) · 0원? · 품절 · 판매 중지 · 세트", () => {
   const b = board([
     item("ss", "A", 1, 1000), item("seller", "A", 1, 0), item("rg", "A", 1, 1000, { stock: 0 }), item("shop1", "A", 1, 1000, { on_sale: false, status: "판매중지" }),
-    item("shop3", "B", null, 30000),
+    item("shop2", "B", null, 30000),
   ]);
   const a = b.groups.find((g) => g.product_key === "A").rows[0];
   assert.equal(cellStatus(a, "smartstore:ironpet"), null, "대표 칸이 있으면 숫자를 그린다");
-  assert.equal(cellStatus(a, "cafe24:shop3"), null, "연결 없음은 빈칸");
+  assert.equal(cellStatus(a, "cafe24:shop2"), null, "연결 없음은 빈칸");
   assert.deepEqual([cellStatus(a, "coupang:seller").text, cellStatus(a, "coupang:seller").warn], ["0원?", true]);
   assert.equal(cellStatus(a, "coupang:rocket_growth").text, "품절");
   assert.equal(cellStatus(a, "cafe24:shop1").text, "판매 중지");
   const set = b.groups.find((g) => g.product_key === "B").rows[0];
-  assert.equal(cellStatus(set, "cafe24:shop3").text, "세트");
+  assert.equal(cellStatus(set, "cafe24:shop2").text, "세트");
   assert.equal(reasonSummary(["품절", "판매 중지", "품절"]), "품절 2 · 판매 중지 1");
 });

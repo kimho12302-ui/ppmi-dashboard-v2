@@ -180,12 +180,12 @@ function count(catalogRows) {
   }
   return out;
 }
-test("12-04 실측: 위킵 재고 SKU 전체를 제품 목록으로 보면 판매 중 스마트스토어 40/91 · 쿠팡 19/24 · 카페24 16/79 자동 연결", () => {
+test("12-04 실측: 위킵 재고 SKU 전체를 제품 목록으로 보면 판매 중 스마트스토어 40/91 · 쿠팡 19/24 · 카페24 7/27(아이언펫몰만, 안 쓰는 3번 몰 제외 12-04) 자동 연결", () => {
   assert.ok(fx.mapping.length > 200, "주문 메모 줄을 뺀 고정 입력");
   const c = count(fx.catalog_full);
   assert.deepEqual(c.smartstore, { total: 91, auto: 40, suggest: 7 });
   assert.deepEqual(c.coupang, { total: 24, auto: 19, suggest: 2 });
-  assert.deepEqual(c.cafe24, { total: 79, auto: 16, suggest: 2 });
+  assert.deepEqual(c.cafe24, { total: 27, auto: 7, suggest: 0 });
 });
 test("12-04 실측: 제품 목록이 12-03 DB 일부(40 SKU)면 목록에 없는 SKU 줄은 제안으로 남는다", () => {
   const c = count(cat.wekeep_sku_map);

@@ -39,8 +39,11 @@ export const DIFF_LOOKBACK_DAYS = 30;
 export const MAP_CHECK_DAYS = 30;
 /** 화면 이력 기간 */
 export const CHANGE_LOOKBACK_DAYS = 180;
-/** 범위 밖 스토어(밸런스랩은 재고 화면에 없다, 기획 3절) */
-export const OUT_OF_SCOPE_STORES: readonly string[] = ["smartstore:balancelab"];
+/**
+ * 범위 밖 스토어. 밸런스랩은 재고 화면에 없다(기획 3절).
+ * 카페24 3번 몰(ironpet.cafe24.com/shop3, 사이트 이름 「너티」)은 안 쓰는 몰이다(2026-12-04 김호). 진열이 켜져 있어 수집에는 잡히지만 비교·고칠 것에 넣지 않는다
+ */
+export const OUT_OF_SCOPE_STORES: readonly string[] = ["smartstore:balancelab", "cafe24:shop3"];
 
 /** raw_listing_price 한 줄(계약: 볼트 Work/세션로그/2026-12-03-판매가-관리판-구축.md 「적재 한 줄 형식」) */
 export interface ListingRow {
@@ -283,7 +286,6 @@ const COLUMN_ORDER: readonly { key: string; label: string }[] = [
   { key: "coupang:seller", label: "쿠팡 판매자배송" },
   { key: "coupang:rocket_growth", label: "쿠팡 로켓그로스" },
   { key: "cafe24:shop1", label: "카페24 아이언펫몰" },
-  { key: "cafe24:shop3", label: "카페24 너티몰" },
 ];
 /** 열 키. 쿠팡은 업체코드가 하나라 판매 방식으로, 나머지는 스토어로 가른다 */
 export function columnKey(r: { channel: string; store: string; sales_type?: string | null }): string {
@@ -589,7 +591,7 @@ export function buildBoard(input: BoardInput): Board {
     if (!lastChange.has(k)) lastChange.set(k, c);
     changesBy.set(k, [...(changesBy.get(k) ?? []), c]);
   }
-  // 다섯 열은 늘 그린다(수집이 빠진 열은 snap_date null = 화면 「수집 없음」)
+  // 네 열은 늘 그린다(수집이 빠진 열은 snap_date null = 화면 「수집 없음」)
   const columns = new Map<string, Column>(COLUMN_ORDER.map((c) => {
     const [channel, store] = c.key.split(":");
     return [c.key, { key: c.key, label: c.label, channel, store: channel === "coupang" ? "" : store, sales_type: channel === "coupang" ? store : null, snap_date: null }];

@@ -295,7 +295,7 @@ function Help({ data, hiddenCols, autoCount, reload }: { data: PriceBoardReady; 
       </HelpPart>
       <div className="sm:col-span-2 space-y-1">
         {hiddenCols.length > 0 && <p>두 곳 이상 비교되는 상품이 없는 판매처 열은 표에서 숨겼습니다: {hiddenCols.join(", ")}.</p>}
-        {data.out_of_scope > 0 && <p>밸런스랩 스토어 {fmtInt(data.out_of_scope)}개는 재고 화면 범위 밖이라 뺐습니다.</p>}
+        {data.out_of_scope > 0 && <p>밸런스랩 스토어와 안 쓰는 카페24 3번 몰의 상품 {fmtInt(data.out_of_scope)}개는 비교에서 뺐습니다.</p>}
         <p>가격은 아침 수집이 하루 한 번 쌓습니다. 대시보드에서 판매처 가격을 바꾸는 기능은 아직 없습니다.</p>
         <p className="flex flex-wrap gap-3 pt-0.5">
           <button type="button" onClick={reload} className="min-h-7 underline underline-offset-2 text-foreground">새로 읽기</button>

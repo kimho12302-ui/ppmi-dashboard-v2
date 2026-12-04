@@ -236,17 +236,21 @@ test("표: 에너젯바 3개 묶음 개당가(기획 예시 5,610 ~ 9,333)와 �
   const stopped = row({ sales_type: "seller", product_id: "e", option_id: "old", sale_price: 75000, on_sale: false });
   const one = row({ channel: "cafe24", store: "shop1", sales_type: null, product_id: "c1", option_id: "", sale_price: 12500 });
   const balancelab = row({ channel: "smartstore", store: "balancelab", product_id: "b", option_id: "" });
+  const shop3 = row({ channel: "cafe24", store: "shop3", sales_type: null, product_id: "c1", option_id: "", sale_price: 25000 });
   const unknown = row({ product_id: "u", option_id: "u1", product_name: "너티 하루루틴 에너젯바", option_name: "30개 닭가슴살 11g" });
   const board = buildBoard({
-    rows: [rg, ss, stopped, one, balancelab, unknown],
+    rows: [rg, ss, stopped, one, balancelab, shop3, unknown],
     maps: [map(rg, "에너젯바", 3, "09474258740421"), map(ss, "에너젯바", 3, "09474258740421"), map(stopped, "에너젯바", 3, "09474258740421"), map(one, "에너젯바", 1, "09474258740421")],
     products: [{ key: "에너젯바", sku_no: "09474258740421", brand: "nutty", supplier: "너티", unit_cost: 3000 }],
     changes: [{ snap_date: "2026-12-03", channel: "coupang", store: "A01490552", product_id: "e", option_id: "rg3", field: "sale_price", before: 18900, after: 16830, source: "detected" }],
     suggest: (r) => suggestListing(r, ctx),
   });
-  assert.equal(board.out_of_scope, 1);
-  assert.deepEqual(board.columns.map((c) => c.key), ["smartstore:ironpet", "coupang:seller", "coupang:rocket_growth", "cafe24:shop1", "cafe24:shop3"]);
-  assert.equal(board.columns[4].snap_date, null, "수집 없는 열도 그린다(화면 「수집 없음」)");
+  assert.equal(board.out_of_scope, 2, "밸런스랩과 카페24 3번 몰(안 쓰는 몰, 12-04)은 뺀다");
+  assert.deepEqual(board.columns.map((c) => c.key), ["smartstore:ironpet", "coupang:seller", "coupang:rocket_growth", "cafe24:shop1"]);
+  assert.ok(!board.unmatched.some((u) => u.store === "shop3"), "3번 몰은 연결 안 된 목록에도 없다");
+  assert.ok(!board.groups.some((g) => g.rows.some((r) => Object.keys(r.cells).includes("cafe24:shop3"))), "3번 몰 칸이 없다");
+  const empty = buildBoard({ rows: [], maps: [], products: [], changes: [], suggest: () => null });
+  assert.ok(empty.columns.every((c) => c.snap_date === null) && empty.columns.length === 4, "수집 없는 열도 그린다(화면 「수집 없음」)");
   const g = board.groups[0];
   assert.equal(g.product_key, "에너젯바");
   assert.deepEqual(g.rows.map((r) => r.bundle_qty), [1, 3]);
@@ -521,12 +525,12 @@ test("이벤트·샘플가: 이름(100원딜·샘플·이벤트…)이나 다른
   const deal = row({ channel: "cafe24", store: "shop1", sales_type: null, product_id: "d", option_id: "", product_name: "[100원딜⏰] 너티 굿모닝 퓨레", sale_price: 100 });
   const ss = row({ channel: "smartstore", store: "ironpet", sales_type: null, product_id: "s", option_id: "", sale_price: 6900 });
   const cp = row({ product_id: "c", sale_price: 5900 });
-  const cheapNoName = row({ channel: "cafe24", store: "shop3", sales_type: null, product_id: "x", option_id: "", product_name: "너티 굿모닝퓨레", sale_price: 500 });
+  const cheapNoName = row({ channel: "cafe24", store: "shop2", sales_type: null, product_id: "x", option_id: "", product_name: "너티 굿모닝퓨레", sale_price: 500 });
   const board = buildBoard({ rows: [deal, ss, cp, cheapNoName], maps: [deal, ss, cp, cheapNoName].map((r) => map(r, "굿모닝퓨레", 1, "g")),
     products: [{ key: "굿모닝퓨레", sku_no: "g", brand: "nutty", supplier: "너티", unit_cost: 3000 }], changes: [], suggest: () => null });
   const r = board.groups[0].rows[0];
   assert.equal(r.cells["cafe24:shop1"][0].promo, true);
-  assert.equal(r.cells["cafe24:shop3"][0].promo, true, "다른 판매처 최고 6,900 의 10% 미만");
+  assert.equal(r.cells["cafe24:shop2"][0].promo, true, "다른 판매처 최고 6,900 의 10% 미만");
   assert.equal(r.cells["cafe24:shop1"][0].margin, null);
   assert.deepEqual([r.compare.cheap_column, r.compare.dear_column], ["coupang:seller", "smartstore:ironpet"]);
   assert.equal(r.margin_min, 5900 - 3000, "마진은 대표값 최저 판매가 기준");
@@ -536,7 +540,7 @@ test("이벤트·샘플가: 이름(100원딜·샘플·이벤트…)이나 다른
   assert.equal(lowList[0].promo, true, "정상가의 10% 미만");
 });
 test("진짜 차이(너티몰 정가 25,000 vs 쿠팡 8,900)는 이벤트가 아니라 그대로 경보", () => {
-  const a = row({ channel: "cafe24", store: "shop3", sales_type: null, product_id: "n", option_id: "", sale_price: 25000, list_price: 25000 });
+  const a = row({ channel: "cafe24", store: "shop2", sales_type: null, product_id: "n", option_id: "", sale_price: 25000, list_price: 25000 });
   const b = row({ product_id: "c", sale_price: 8900, list_price: 25000 });
   const board = buildBoard({ rows: [a, b], maps: [map(a, "에너젯바", 1), map(b, "에너젯바", 1)], products: [], changes: [], suggest: () => null });
   const r = board.groups[0].rows[0];
