@@ -21,6 +21,7 @@ export const TABS = [
   { key: "targets", label: "🎯 목표 설정" },
   { key: "events", label: "📅 이벤트 관리" },
   { key: "inventory", label: "📦 재고" },
+  { key: "products", label: "🧾 제품 목록" },
 ] as const;
 
 export type Tab = (typeof TABS)[number]["key"];
@@ -189,4 +190,4 @@ export function ManualRowTable({
     </div>
   );
 }
-
+

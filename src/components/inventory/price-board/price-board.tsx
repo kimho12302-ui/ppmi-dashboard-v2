@@ -163,7 +163,10 @@ function Ready({ data, tabKey, own, stock, busy, notice, save, reload }: {
 
       <FinePrint id="inventory-price-rule" tour="inventory-price-rule"
         summary={<>개당가 = 판매가 ÷ 묶음 수 · 판매처마다 판매 중 최저 하나로 비교 · 마진은 수수료 빼기 전</>}
-        after={<button type="button" onClick={reload} className="min-h-7 underline underline-offset-2 text-foreground">새로 읽기</button>}>
+        after={<>
+          <button type="button" onClick={reload} className="min-h-7 underline underline-offset-2 text-foreground">새로 읽기</button>
+          <a href="/settings?tab=products" className="ml-2 min-h-7 underline underline-offset-2 text-foreground">제품 목록</a>
+        </>}>
         <p>
           칸의 큰 숫자는 묶음이면 개당가, 낱개면 판매가(판매자 즉시할인을 뺀, 상품 페이지에 보이는 값)입니다. 작은 줄: 판매가·할인율, 정상가(할인 전), 쿠폰까지 뺀 고객가(판매처가 알려 줄 때만).
           판매처끼리 비교는 판매처마다 대표값 하나로만 합니다: 판매 중인 옵션 중 개당가 최저(쿠팡 로켓그로스는 위너인 옵션 우선). 같은 판매처의 다른 옵션·판매 안 하는 옵션은 접혀 있고 비교·색에서 빠집니다.

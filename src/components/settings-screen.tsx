@@ -14,6 +14,7 @@ import { UploadTab } from "@/components/settings/upload-tab";
 import { EventsTab } from "@/components/settings/events-tab";
 import { InventoryTab } from "@/components/settings/inventory-tab";
 import { ReviewCsTab } from "@/components/settings/review-cs-tab";
+import { ProductMasterTab } from "@/components/settings/product-master-tab";
 
 export type SettingsMode = "all" | "daily";
 
@@ -65,7 +66,8 @@ function SettingsInner({ mode }: { mode: SettingsMode }) {
       {!daily && tab === "targets" && <TargetsTab />}
       {!daily && tab === "events" && <EventsTab />}
       {!daily && tab === "inventory" && <InventoryTab />}
+      {!daily && tab === "products" && <ProductMasterTab />}
     </PageShell>
   );
 }
-
+

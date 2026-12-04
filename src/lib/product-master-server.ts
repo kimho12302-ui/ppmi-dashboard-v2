@@ -55,9 +55,11 @@ export const isMockMode = (): boolean => mockFile() !== null;
 function mockState(): MockState {
   if (mock) return mock;
   const file = mockFile() as string;
-  const raw = JSON.parse(readFileSync(file, "utf8").replace(/^﻿/, "")) as { rows: string[][] };
+  // sheetEdits: 옮긴 뒤 시트만 바뀐 것처럼 보이게(화면의 충돌·대기·시트에만 있는 줄 확인용) [{row, col(0=A), value}]
+  const raw = JSON.parse(readFileSync(file, "utf8").replace(/^﻿/, "")) as { rows: string[][]; sheetEdits?: { row: number; col: number; value: string }[] };
   const grid = Array.from({ length: 1000 }, (_, i) => Array.from({ length: 7 }, (_, j) => String(raw.rows[i]?.[j] ?? "")));
   const rows = planSeed(grid, "모의").rows.map((r, i) => ({ ...r, id: i + 1, updated_at: new Date(Date.UTC(2026, 11, 4)).toISOString() })) as PmRow[];
+  for (const e of raw.sheetEdits ?? []) if (grid[e.row - 1] && e.col >= 0 && e.col < 7) grid[e.row - 1][e.col] = String(e.value);
   mock = { rows, grid, logs: [], nextId: rows.length + 1, tick: 0 };
   return mock;
 }
