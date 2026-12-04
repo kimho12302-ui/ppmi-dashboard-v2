@@ -20,6 +20,8 @@ export type PmResponse =
       wekeepError: string | null;
       flags: PmFlags;
       warnings: string[];
+      /** 쓰기 꺼짐일 때 화면을 열며 시트에서 가져온 결과 */
+      autoImport: Record<string, unknown> | null;
     };
 export type PmLogRow = PmLogEntry & { id: number; at: string };
 
@@ -53,3 +55,6 @@ export const TONE = {
 export const inputCls = "w-full text-xs px-2 py-1 rounded border border-border bg-background focus:outline-none focus:ring-2 focus:ring-primary/40";
 export const btnPrimary = "min-h-8 px-2.5 rounded text-xs font-medium bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed";
 export const btnGhost = "min-h-8 px-2.5 rounded text-xs font-medium border border-border hover:bg-muted/60 disabled:opacity-40 disabled:cursor-not-allowed";
+/** 알림 안 오른쪽 테두리형 단추(알림 색을 따른다) */
+export const btnOutline = "min-h-8 px-2.5 rounded text-xs font-medium border border-current bg-transparent hover:bg-background/40 disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap";
+export const alertCls = "rounded border px-3 py-2 text-xs";

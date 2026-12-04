@@ -481,7 +481,7 @@ export function checkUpdateRules(rows: readonly PmRow[], cur: PmRow, input: Upda
     if (v !== undefined && v !== now[i]) changed[k] = v;
   });
   if (cur.sheet_state === "conflict") {
-    return { ok: false, status: 409, error: `${cur.sheet_row}행은 시트와 충돌 중입니다. 먼저 「시트 값 가져오기」나 「대시보드 값으로 덮기」를 고르세요`, extra: { conflict: true } };
+    return { ok: false, status: 409, error: `${cur.sheet_row}행은 시트와 충돌 중입니다. 먼저 「시트 값으로 맞추기」나 「대시보드 값으로 시트 덮기」를 고르세요`, extra: { conflict: true } };
   }
   if (input.expectedUpdatedAt && cur.updated_at && input.expectedUpdatedAt !== cur.updated_at) {
     return { ok: false, status: 409, error: "그새 다른 사람이 이 줄을 고쳤습니다. 목록을 다시 읽고 하세요", extra: { stale: true } };

@@ -133,19 +133,24 @@ export async function importFromSheet(deps: MasterDeps, actor: string | null, wr
   let inserted = 0, updated = 0;
   // 순서: ① 코드를 바꾸는 줄은 옛 코드를 먼저 비운다(두 줄이 코드를 맞바꿔도 겹침 오류가 안 나게)
   //       ② 기존 줄 고치기 ③ 시트에만 있는 줄 넣기(옛 줄이 놓은 코드를 새 줄이 가져가는 경우)
+  // 읽은 뒤 다른 요청(동시에 연 화면·크론)이 먼저 고친 줄은 건너뛴다(updated_at 조건)
+  const seenAt = new Map<number, string | null>(cur.data.map((r) => [r.id, r.updated_at]));
   const freed = new Set<number>();
   for (const u of plan.updates) {
     const fromCode = u.before[0], toCode = u.after[0];
     if (fromCode && fromCode !== toCode) {
-      const res = await deps.update(u.id, { code: null });
+      const res = await deps.update(u.id, { code: null }, seenAt.get(u.id) ?? null);
       if (res.error) { warnings.push(`${u.row}행 옛 코드 비우기 실패: ${res.error.message ?? ""}`); continue; }
+      if (!res.data) continue;
+      seenAt.set(u.id, res.data.updated_at);
       freed.add(u.id);
     }
   }
   for (const u of plan.updates) {
     if (u.before[0] && u.before[0] !== u.after[0] && !freed.has(u.id)) continue;
-    const res = await deps.update(u.id, u.patch);
+    const res = await deps.update(u.id, u.patch, seenAt.get(u.id) ?? null);
     if (res.error) { warnings.push(`${u.row}행 가져오기 실패: ${res.error.message ?? ""}`); continue; }
+    if (!res.data) continue;
     updated++;
     logs.push({ master_id: u.id, kind: "sheet_import", actor, before: u.before, after: u.after });
   }
@@ -197,7 +202,7 @@ export async function writeBack(deps: MasterDeps, row: PmRow, actor: string | nu
     await setState("conflict", null);
     logs.push({ master_id: row.id, kind: "conflict", actor, before: now, after: values, note: "시트가 사람 손으로 바뀌어 덮지 않음" });
     await writeLog(deps, logs, warnings);
-    return { state: "conflict", message: `${row.sheet_row}행 시트 값이 마지막으로 맞춘 값과 다릅니다(사람이 고친 것으로 봄). 덮지 않았습니다. 「시트 값 가져오기」나 「대시보드 값으로 덮기」를 고르세요` };
+    return { state: "conflict", message: `${row.sheet_row}행 시트 값이 마지막으로 맞춘 값과 다릅니다(사람이 고친 것으로 봄). 덮지 않았습니다. 「시트 값으로 맞추기」나 「대시보드 값으로 시트 덮기」를 고르세요` };
   }
   try {
     await deps.writeRow(row.sheet_row, assertSheetValues(values));
@@ -387,7 +392,7 @@ export async function resolveConflict(deps: MasterDeps, body: unknown, actor: st
     }
     const up = await deps.update(id, patchFromValues(now, actor));
     if (up.error) return dbFail("시트 값 가져오기", up.error);
-    await writeLog(deps, [{ master_id: id, kind: "sheet_import", actor, before: rowValues(row), after: now, note: "충돌 풀기: 시트 값 가져오기" }], warnings);
+    await writeLog(deps, [{ master_id: id, kind: "sheet_import", actor, before: rowValues(row), after: now, note: "충돌 풀기: 시트 값으로 맞추기" }], warnings);
     return { status: 200, body: { ok: true, row: up.data, sheetState: "synced", warnings } };
   }
   const up = await deps.update(id, { sheet_snapshot: [...now], sheet_state: "pending" });
