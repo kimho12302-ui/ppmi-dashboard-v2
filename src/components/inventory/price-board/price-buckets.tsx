@@ -6,7 +6,8 @@ import { useState, type ReactNode } from "react";
 import { idleReason, shortLabel, type ProductView } from "@/lib/price-board-view";
 import { fmtInt } from "../inventory-ui";
 import { PriceDetail } from "./price-detail";
-import { BrandTag } from "./price-grid";
+import { BrandTag, ChangeMark } from "./price-grid";
+import { Chevron, useWide } from "./price-cell";
 import type { UnlinkTarget } from "./price-history";
 import { bundleLabel, rowId } from "./price-text";
 import type { StockInfo } from "./types";
@@ -20,7 +21,7 @@ export function Bucket({ title, sub, open, onToggle, tour, children }: {
         className="min-h-11 w-full flex flex-wrap items-center gap-x-3 gap-y-0.5 px-4 py-3 text-left hover:bg-muted/40 focus-visible:outline focus-visible:outline-2">
         <span className="text-sm font-semibold">{title}</span>
         <span className="text-xs text-muted-foreground">{sub}</span>
-        <span aria-hidden className="ml-auto text-muted-foreground">{open ? "⌄" : "›"}</span>
+        <span className="ml-auto"><Chevron open={open} /></span>
       </button>
       {open && <div className="border-t">{children}</div>}
     </section>
@@ -32,6 +33,7 @@ export function ProductList({ products, mode, label, stock, busy, onUnlink }: {
   busy: boolean; onUnlink: (t: UnlinkTarget) => void;
 }) {
   const [open, setOpen] = useState<string | null>(null);
+  const wide = useWide();
   if (!products.length) return <p className="px-4 py-3 text-xs text-muted-foreground">없음</p>;
   return (
     <ul className="divide-y">
@@ -60,18 +62,14 @@ export function ProductList({ products, mode, label, stock, busy, onUnlink }: {
                   <span className="hidden sm:block" />
                 </>
               )}
-              <span aria-hidden className="hidden sm:block text-muted-foreground">{isOpen ? "⌄" : "›"}</span>
+              <span className="hidden sm:block"><Chevron open={isOpen} /></span>
             </button>
             {isOpen && (
               <div className="space-y-2 px-4 pb-3">
                 {p.rows.map((r) => (
                   <div key={rowId(p.group, r.row)}>
-                    <div className="hidden sm:block">
-                      <PriceDetail group={p.group} rv={r} label={label} stock={p.group.sku_no ? stock.get(p.group.sku_no) : undefined} busy={busy} onUnlink={onUnlink} compact={false} />
-                    </div>
-                    <div className="sm:hidden">
-                      <PriceDetail group={p.group} rv={r} label={label} stock={p.group.sku_no ? stock.get(p.group.sku_no) : undefined} busy={busy} onUnlink={onUnlink} compact />
-                    </div>
+                    {p.rows.length > 1 && <p className="num mb-1 text-xs font-medium">{bundleLabel(r.row.bundle_qty)} 묶음<ChangeMark rv={r} /></p>}
+                    <PriceDetail group={p.group} rv={r} label={label} stock={p.group.sku_no ? stock.get(p.group.sku_no) : undefined} busy={busy} onUnlink={onUnlink} compact={!wide} />
                   </div>
                 ))}
               </div>

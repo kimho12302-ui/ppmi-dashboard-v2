@@ -17,6 +17,8 @@ export interface ProductView {
   rest: RowView[];
   /** 접힌 줄 중 경보 난 줄 */
   hidden_alert: RowView[];
+  /** 판매 중 대표 칸이 있는 판매처 수(묶음 전체) */
+  store_count: number;
   /** 줄 차이 중 가장 큰 값(정렬용) */
   max_spread: number;
 }
@@ -62,9 +64,11 @@ export function productView(group: BoardGroup, columns?: readonly string[]): Pro
   const rows = group.rows.map((r) => rowView(r, columns));
   const base = pickBase(rows);
   const rest = rows.filter((r) => r !== base);
-  const kind: ProductKind = rows.some((r) => r.sells.length >= 2) ? "compare" : rows.some((r) => r.sells.length > 0) ? "single" : "none";
+  // 「한 곳」은 제품 전체 판매처 수 기준(12-04 리뷰): ×1 은 스마트스토어, ×2 는 로켓그로스처럼 묶음마다 판매처가 갈리면 두 곳에서 파는 제품이다
+  const stores = new Set(rows.flatMap((r) => r.sells.map((s) => s.column)));
+  const kind: ProductKind = stores.size >= 2 ? "compare" : stores.size === 1 ? "single" : "none";
   return {
-    group, kind, rows, base, rest,
+    group, kind, rows, base, rest, store_count: stores.size,
     hidden_alert: rest.filter((r) => r.row.alert),
     max_spread: Math.max(0, ...rows.map((r) => r.row.compare.diff_pct ?? 0)),
   };
@@ -144,6 +148,32 @@ export function idleReason(p: Pick<ProductView, "group">): string {
   const states = [...new Set(rest.filter((c) => !c.price_unknown && !c.promo).map((c) => c.state))].filter((s) => s !== "판매 중");
   parts.push(...states);
   return parts.length ? parts.join(" · ") : "판매 중인 칸 없음";
+}
+
+/** 「차이 N% 이상만」: 고칠 것이 있을 때만 거른다(없으면 켜져 있어도 전체) */
+export function shownCompare(compare: readonly ProductView[], alertOnly: boolean, fixCount: number): readonly ProductView[] {
+  return alertOnly && fixCount > 0 ? compare.filter((p) => p.rows.some((r) => r.row.alert)) : compare;
+}
+
+/** 표 칸에 대표 칸이 없을 때 보일 말. null = 그 판매처에 연결된 상품 없음(빈칸) */
+export interface CellStatus { text: string; warn: boolean; title: string }
+export function cellStatus(row: BoardRow, column: string): CellStatus | null {
+  const cells = row.cells[column] ?? [];
+  if (!cells.length) return null;
+  if (cells.some((c) => c.rep && c.on_sale && c.unit_price !== null)) return null;
+  if (cells.some((c) => c.price_unknown)) return { text: "0원?", warn: true, title: "판매가 0원을 읽었습니다(못 읽은 값일 수 있음). 비교에서 뺐습니다" };
+  if (row.bundle_qty === null && cells.some((c) => c.on_sale && c.state === "판매 중")) return { text: "세트", warn: false, title: "섞음 세트는 개당가를 내지 않습니다" };
+  if (cells.some((c) => c.promo)) return { text: "이벤트가", warn: false, title: "이벤트·샘플가로 보여 비교에서 뺐습니다" };
+  const states = [...new Set(cells.map((c) => c.state))].filter((s) => s !== "판매 중");
+  const word = states[0] ?? "판매 안 함";
+  return { text: word, warn: false, title: `판매처 상태: ${states.join(", ") || word}` };
+}
+
+/** 「판매 안 함·비교 제외」 한 줄 요약: 「품절 2 · 판매 중지 1」 */
+export function reasonSummary(reasons: readonly string[]): string {
+  const count = new Map<string, number>();
+  for (const r of reasons) count.set(r, (count.get(r) ?? 0) + 1);
+  return [...count.entries()].map(([k, v]) => `${k} ${v}`).join(" · ");
 }
 
 export { SPREAD_ALERT_PCT };

@@ -11,7 +11,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { inBrandTab } from "@/lib/inventory";
 import { SPREAD_ALERT_PCT, isStaleColumn } from "@/lib/price-board-core";
-import { classifyBoard, storeGroupName, usedColumns, type FixItem } from "@/lib/price-board-view";
+import { classifyBoard, shownCompare, storeGroupName, usedColumns, type FixItem } from "@/lib/price-board-view";
 import { fmtInt, md, type InventoryRowX } from "../inventory-ui";
 import { AutoMark, FLAG_TONE } from "./price-cell";
 import { PriceGrid } from "./price-grid";
@@ -120,7 +120,7 @@ function Ready({ data, tabKey, own, stock, busy, save, reload }: {
 
   const groups = useMemo(() => data.groups.filter((g) => inBrandTab({ brand: g.brand, supplier: g.supplier }, tabKey, own)), [data.groups, tabKey, own]);
   const view = useMemo(() => classifyBoard(groups, data.columns.map((c) => c.key)), [groups, data.columns]);
-  const shown = alertOnly ? view.compare.filter((p) => p.rows.some((r) => r.row.alert)) : view.compare;
+  const shown = shownCompare(view.compare, alertOnly, view.fixes.length);
   const cols = usedColumns(data.columns, shown);
   const hiddenCols = data.columns.filter((c) => !cols.includes(c));
   const stale = data.columns.filter((c) => c.snap_date && isStaleColumn(c.snap_date, data.today));
@@ -160,7 +160,7 @@ function Ready({ data, tabKey, own, stock, busy, save, reload }: {
         </p>
         <button type="button" data-tour="inventory-price-rule" onClick={() => setHelpOpen((v) => !v)} aria-expanded={helpOpen}
           className="min-h-8 inline-flex items-center gap-1.5 rounded text-sm text-muted-foreground hover:text-foreground focus-visible:outline focus-visible:outline-2">
-          <span aria-hidden className="inline-flex h-4 w-4 items-center justify-center rounded-full border text-[10px]">?</span>도움말
+          <span aria-hidden className="inline-flex h-4 w-4 items-center justify-center rounded-full border text-[11px]">?</span>도움말
         </button>
         {helpOpen && <Help data={data} hiddenCols={groups.length ? hiddenCols.map((c) => `${c.label}${c.snap_date ? "" : "(수집 없음)"}`) : []} autoCount={autoCount} reload={reload} />}
       </header>
@@ -173,6 +173,9 @@ function Ready({ data, tabKey, own, stock, busy, save, reload }: {
       {Object.keys(data.dropped ?? {}).length > 0 && (
         <Alert>직전 수집에 있던 상품이 이번에 안 들어옴(판매가를 못 읽었을 수 있음): {Object.entries(data.dropped ?? {}).map(([k, v]) => `${label(k)} ${v.missing}개(${md(v.prev_date)} → ${md(v.date)})`).join(", ")}</Alert>
       )}
+      {data.wekeep?.state === "stale" && data.wekeep.snap_date && (
+        <Alert tone="muted">위킵 매칭표가 {md(data.wekeep.snap_date)} 뒤로 3일 넘게 안 바뀌었습니다. 그 뒤 위킵에서 바꾼 연결은 자동 연결에 빠졌을 수 있습니다.</Alert>
+      )}
       {stale.length > 0 && <Alert>수집이 멈췄을 수 있는 판매처: {stale.map((c) => `${c.label}(${md(c.snap_date)} 읽음)`).join(", ")}</Alert>}
 
       <FixList fixes={view.fixes} empty={groups.length === 0} label={label} onPick={jump} />
@@ -181,12 +184,17 @@ function Ready({ data, tabKey, own, stock, busy, save, reload }: {
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-4 pt-4 pb-3">
           <h3 className="text-base font-semibold">여러 판매처에서 파는 제품 <span className="num">{view.compare.length}</span></h3>
           <p className="text-xs text-muted-foreground">칸 숫자 = 개당가(원). 줄을 누르면 판매가·정상가·연결 근거가 열립니다.</p>
-          {view.fixes.length > 0 && (
-            <button type="button" onClick={() => setAlertOnly(!alertOnly)} aria-pressed={alertOnly}
-              className="ml-auto min-h-7 rounded-md border px-2 text-xs" style={{ color: FLAG_TONE.high.color, borderColor: FLAG_TONE.high.border, background: alertOnly ? FLAG_TONE.high.surface : undefined }}>
-              {alertOnly ? "전체 보기" : `차이 ${SPREAD_ALERT_PCT}% 이상만`}
-            </button>
-          )}
+          {(() => {
+            const on = alertOnly && view.fixes.length > 0;
+            return (
+              <button type="button" onClick={() => setAlertOnly(!alertOnly)} aria-pressed={on} disabled={view.fixes.length === 0}
+                title={view.fixes.length === 0 ? `판매처끼리 ${SPREAD_ALERT_PCT}% 이상 차이 나는 제품이 없어 거를 것이 없습니다` : undefined}
+                className="ml-auto min-h-7 rounded-md border px-2 text-xs text-muted-foreground hover:text-foreground disabled:opacity-50 disabled:hover:text-muted-foreground"
+                style={on ? { color: FLAG_TONE.high.color, borderColor: FLAG_TONE.high.border, background: FLAG_TONE.high.surface } : undefined}>
+                차이 {SPREAD_ALERT_PCT}% 이상만
+              </button>
+            );
+          })()}
         </div>
         {shown.length === 0 ? (
           <p className="border-t px-4 py-3 text-xs text-muted-foreground">
@@ -194,8 +202,8 @@ function Ready({ data, tabKey, own, stock, busy, save, reload }: {
           </p>
         ) : (
           <>
-            <div className="hidden sm:block"><PriceGrid {...gridProps} /></div>
-            <div className="sm:hidden border-t"><PriceMobile {...gridProps} /></div>
+            <div className="hidden lg:block border-t"><PriceGrid {...gridProps} /></div>
+            <div className="lg:hidden border-t"><PriceMobile {...gridProps} /></div>
           </>
         )}
       </section>
@@ -212,7 +220,7 @@ function Ready({ data, tabKey, own, stock, busy, save, reload }: {
         <Bucket tour="inventory-price-unmatched" title={<>연결 안 된 판매중 상품 <span className="num">{fmtInt(unmatchedOn)}</span>개</>} sub="확인하기"
           open={buckets.has("unmatched")} onToggle={() => flip("unmatched")}>
           {untabbed > 0 && <p className="px-4 pt-2 text-xs text-muted-foreground">브랜드를 못 정한 연결 안 된 상품 {untabbed}개는 「전체」 탭에서 보입니다.</p>}
-          <UnmatchedTable items={unmatched} catalog={data.catalog} columnLabel={label} busy={busy} connected={connected} autoConnected={autoCount}
+          <UnmatchedTable embedded items={unmatched} catalog={data.catalog} columnLabel={label} busy={busy} connected={connected} autoConnected={autoCount}
             onSave={(p) => save(p, p.map((x) => ({ ...keyOf(x), remove: true as const })))} />
         </Bucket>
       </div>
@@ -220,10 +228,11 @@ function Ready({ data, tabKey, own, stock, busy, save, reload }: {
   );
 }
 
-function Alert({ children }: { children: ReactNode }) {
-  return (
-    <p className="rounded-lg border px-3 py-2 text-xs" style={{ background: "var(--sig-warn-surface)", borderColor: "var(--sig-warn-border)", color: "var(--sig-warn)" }}>{children}</p>
-  );
+/** 도움말 밖 한 줄 알림. warn = 지금 손댈 것(주황), muted = 알아 둘 것(회색) */
+function Alert({ children, tone = "warn" }: { children: ReactNode; tone?: "warn" | "muted" }) {
+  return tone === "warn"
+    ? <p className="rounded-lg border px-3 py-2 text-xs" style={{ background: "var(--sig-warn-surface)", borderColor: "var(--sig-warn-border)", color: "var(--sig-warn)" }}>{children}</p>
+    : <p className="rounded-lg border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">{children}</p>;
 }
 
 /** 「고칠 것 N」: 줄마다 제품 ×묶음 · 비싼 곳 가격 · 싼 곳 가격 · +금액(%). 누르면 표의 그 줄로 */
@@ -231,26 +240,25 @@ function FixList({ fixes, empty, label, onPick }: { fixes: readonly FixItem[]; e
   return (
     <section data-tour="inventory-price-summary" aria-labelledby="price-fix-h" className="rounded-xl border bg-card px-4 py-4 sm:px-6">
       <h3 id="price-fix-h" className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <span className="text-base font-semibold">고칠 것 <span className="num" style={fixes.length ? { color: FLAG_TONE.high.color } : undefined}>{fixes.length}</span></span>
+        <span className="text-lg font-bold">고칠 것 <span className="num" style={fixes.length ? { color: FLAG_TONE.high.color } : undefined}>{fixes.length}</span></span>
         <span className="text-xs font-normal text-muted-foreground">가장 싼 판매처보다 개당 {SPREAD_ALERT_PCT}% 이상 비싼 묶음 · 차이 큰 순</span>
       </h3>
       {empty ? (
         <p className="mt-2 text-sm text-muted-foreground">연결된 상품이 없어 아직 비교 전입니다. 아래 「연결 안 된 판매중 상품」에서 확인하면 비교됩니다.</p>
       ) : fixes.length === 0 ? (
-        <p className="mt-2 text-sm text-muted-foreground">판매처끼리 {SPREAD_ALERT_PCT}% 넘게 차이 나는 제품이 없습니다</p>
+        <p className="mt-2 text-sm text-muted-foreground">판매처끼리 {SPREAD_ALERT_PCT}% 이상 차이 나는 제품이 없습니다</p>
       ) : (
         <ol className="mt-2 divide-y">
           {fixes.map((f, i) => (
             <li key={`${f.product_key}|${f.bundle_qty}`}>
-              <button type="button" onClick={() => onPick(f)}
-                aria-label={`${f.product_key} ${bundleLabel(f.bundle_qty)} 표에서 보기`}
+              <button type="button" onClick={() => onPick(f)} title="표에서 이 줄 보기"
                 className="min-h-10 w-full grid grid-cols-[20px_minmax(0,1fr)] sm:grid-cols-[28px_220px_minmax(0,1fr)_auto] items-baseline gap-x-3 gap-y-0.5 py-2 text-left text-sm rounded hover:bg-muted/40 focus-visible:outline focus-visible:outline-2">
                 <span className="num text-muted-foreground">{i + 1}</span>
                 <b className="font-semibold">{f.product_key} {bundleLabel(f.bundle_qty)}</b>
                 <span className="col-start-2 sm:col-start-auto">
-                  {storeGroupName(f.dear_columns, label)} <b className="num">{fmtInt(f.dear_unit)}</b>
+                  <span className="whitespace-nowrap">{storeGroupName(f.dear_columns, label)} <b className="num">{fmtInt(f.dear_unit)}</b></span>
                   <span className="text-muted-foreground"> · </span>
-                  {storeGroupName(f.cheap_columns, label)} <b className="num">{fmtInt(f.cheap_unit)}</b>
+                  <span className="whitespace-nowrap">{storeGroupName(f.cheap_columns, label)} <b className="num">{fmtInt(f.cheap_unit)}</b></span>
                 </span>
                 <span className="num col-start-2 sm:col-start-auto font-semibold sm:text-right" style={{ color: FLAG_TONE.high.color }}>
                   +{fmtInt(f.diff_won)}원 ({pctLabel(f.diff_pct)})
@@ -264,32 +272,45 @@ function FixList({ fixes, empty, label, onPick }: { fixes: readonly FixItem[]; e
   );
 }
 
-/** 도움말: 계산 규칙·범례·위킵 자동 연결 안내·숨긴 열·밸런스랩 제외·새로 읽기 */
+/** 도움말: 소제목 넷(칸 숫자 / 주황 칸 / 비교에서 빠지는 것 / 자동 연결), 문단당 두 문장. 숨긴 열·밸런스랩 제외·새로 읽기는 끝에 */
 function Help({ data, hiddenCols, autoCount, reload }: { data: PriceBoardReady; hiddenCols: string[]; autoCount: number; reload: () => void }) {
   const w = data.wekeep;
   return (
-    <div className="mt-1 rounded-lg border bg-card px-4 py-3 text-xs text-muted-foreground space-y-1.5 leading-relaxed">
-      <p>칸 숫자는 개당가 = 판매가 ÷ 묶음 수(판매가는 판매자 즉시할인을 뺀, 상품 페이지에 보이는 값). 판매처마다 판매 중인 옵션 중 개당가 최저 하나로 비교합니다(쿠팡 로켓그로스는 위너인 옵션 우선). 같은 판매처의 다른 옵션·판매 안 하는 옵션은 줄을 누른 상세에 있고 비교·색에서 빠집니다.</p>
-      <p>
-        <span className="inline-flex items-center gap-1 align-middle"><span className="inline-block h-2.5 w-2.5 rounded-sm border" style={{ background: FLAG_TONE.high.surface, borderColor: FLAG_TONE.high.border }} /><span style={{ color: FLAG_TONE.high.color }}>주황 칸</span></span>
-        {" "}= 같은 묶음에서 가장 싼 판매처보다 개당 {SPREAD_ALERT_PCT}% 이상 비쌈(「고칠 것」에 모임). 가장 싼 칸은 색이 없습니다. 「차이」 = (가장 비싼 곳 − 가장 싼 곳) ÷ 가장 싼 곳. 판매 중인 판매처가 한 곳이면 「한 곳」. 개당가 비교는 판매가로만 냅니다(쿠팡만 고객가를 알아서 고객가로 비교하면 쿠팡만 싸게 보임).
-      </p>
-      <p>다른 판매처·정상가의 10% 미만이거나 이름에 「100원딜」처럼 가격이 박힌 상품은 「이벤트·샘플가」로 보고 비교·마진에서 뺍니다. 이름에 맛보기·샘플·이벤트 등만 있으면 상세에 「이벤트·샘플?」 표시만 하고 비교에 넣습니다. 판매처 상태가 판매 중이어도 재고 0(품절)이면 비교에서 빠집니다. 판매가 0원은 못 읽은 값으로 보고 「0원(확인 필요)」로 상세에 보이며 개당가·마진·비교·변경 이력에서 뺍니다. 섞음 세트는 개당가를 내지 않습니다.</p>
-      <p>원가는 설정 &gt; 재고 &gt; 원가 × 묶음 수, 마진 = 판매가 − 원가(판매처 수수료·배송비 빼기 전). 가격은 아침 수집이 하루 한 번 쌓고, 전날과 다르면 상세의 「바뀐 가격」 이력에 남습니다. 대시보드에서 판매처 가격을 바꾸는 기능은 아직 없습니다.</p>
-      {w && (!w.snap_date || w.state === "none" ? (
-        <p>위킵 매칭표가 아직 없어 자동 연결이 꺼져 있습니다(아침 수집이 한 번 돌면 켜짐).</p>
-      ) : w.state !== "off" && (
-        <p>
-          <AutoMark /> = 위킵 매칭관리({md(w.snap_date)} 기준)로 자동 연결한 판매처 상품(이 탭 {fmtInt(autoCount)}개). 위킵 매칭관리와 상품 번호·지금 이름이 같거나 이름·옵션이 정확히 같은 상품은 직접 확인 없이 연결합니다. 직접 확인한 연결이 언제나 이기고, 「연결 풀기」 한 상품은 다시 붙지 않습니다. 근거는 줄을 누른 상세의 「연결 근거」에 있고, 틀리면 그 판매처 줄의 「연결 풀기」를 누릅니다.
-          {w.state === "stale" && <span style={{ color: "var(--sig-warn)" }}> 매칭표가 3일 넘게 안 바뀌어 그 뒤 위킵에서 바꾼 것은 빠졌을 수 있습니다.</span>}
+    <div className="mt-1 grid gap-3 rounded-lg border bg-card px-4 py-3 text-xs text-muted-foreground leading-relaxed sm:grid-cols-2">
+      <HelpPart title="칸 숫자">
+        개당가 = 판매가 ÷ 묶음 수이고, 판매가는 판매자 즉시할인을 뺀 상품 페이지 값입니다. 판매처마다 판매 중인 옵션 중 개당가가 가장 낮은 하나로 비교합니다(쿠팡 로켓그로스는 위너 옵션 우선).
+      </HelpPart>
+      <HelpPart title={<><span className="mr-1 inline-block h-2.5 w-2.5 rounded-sm border align-middle" style={{ background: FLAG_TONE.high.surface, borderColor: FLAG_TONE.high.border }} />주황 칸</>}>
+        같은 묶음에서 가장 싼 판매처보다 개당 {SPREAD_ALERT_PCT}% 이상 비싼 칸이고, 「고칠 것」에 모입니다. 「차이」는 (가장 비싼 곳 − 가장 싼 곳) ÷ 가장 싼 곳이며 판매가로만 냅니다.
+      </HelpPart>
+      <HelpPart title="비교에서 빠지는 것">
+        품절·판매 중지, 이벤트·샘플가(다른 판매처의 10% 미만이거나 이름에 「100원딜」), 0원(못 읽은 값), 섞음 세트는 표 칸에 흐린 한 단어로만 보입니다. 마진은 판매가 − 원가 × 묶음 수로, 판매처 수수료·배송비를 빼기 전입니다.
+      </HelpPart>
+      <HelpPart title="자동 연결">
+        {!w || !w.snap_date || w.state === "none"
+          ? <>위킵 매칭표가 아직 없어 자동 연결이 꺼져 있습니다. 아침 수집이 한 번 돌면 켜집니다.</>
+          : w.state === "off"
+            ? <>위킵 매칭표가 7일 넘게 안 바뀌어 자동 연결을 껐습니다. 연결 안 된 상품은 맨 아래 「연결 안 된 판매중 상품」에서 확인합니다.</>
+            : <><AutoMark /> 은 위킵 매칭관리({md(w.snap_date)} 기준)로 자동 연결한 판매처 상품입니다(이 탭 {fmtInt(autoCount)}개). 틀리면 줄을 눌러 그 판매처의 「연결 풀기」를 누르면 다시 붙지 않습니다.</>}
+      </HelpPart>
+      <div className="sm:col-span-2 space-y-1">
+        {hiddenCols.length > 0 && <p>두 곳 이상 비교되는 상품이 없는 판매처 열은 표에서 숨겼습니다: {hiddenCols.join(", ")}.</p>}
+        {data.out_of_scope > 0 && <p>밸런스랩 스토어 {fmtInt(data.out_of_scope)}개는 재고 화면 범위 밖이라 뺐습니다.</p>}
+        <p>가격은 아침 수집이 하루 한 번 쌓습니다. 대시보드에서 판매처 가격을 바꾸는 기능은 아직 없습니다.</p>
+        <p className="flex flex-wrap gap-3 pt-0.5">
+          <button type="button" onClick={reload} className="min-h-7 underline underline-offset-2 text-foreground">새로 읽기</button>
+          <a href="/settings?tab=products" className="min-h-7 inline-flex items-center underline underline-offset-2 text-foreground">제품 목록</a>
         </p>
-      ))}
-      {hiddenCols.length > 0 && <p>이 탭에서 두 곳 이상 비교되는 상품이 없는 판매처 열은 표에서 숨김: {hiddenCols.join(", ")}.</p>}
-      {data.out_of_scope > 0 && <p>밸런스랩 스토어 {fmtInt(data.out_of_scope)}개는 재고 화면 범위 밖이라 뺐습니다.</p>}
-      <p className="flex flex-wrap gap-3 pt-0.5">
-        <button type="button" onClick={reload} className="min-h-7 underline underline-offset-2 text-foreground">새로 읽기</button>
-        <a href="/settings?tab=products" className="min-h-7 inline-flex items-center underline underline-offset-2 text-foreground">제품 목록</a>
-      </p>
+      </div>
+    </div>
+  );
+}
+
+function HelpPart({ title, children }: { title: ReactNode; children: ReactNode }) {
+  return (
+    <div>
+      <p className="mb-0.5 text-sm font-semibold text-foreground">{title}</p>
+      <p>{children}</p>
     </div>
   );
 }
@@ -300,7 +321,7 @@ function NoticeToast({ notice, busy, save, onClose }: {
 }) {
   return (
     <div role="status" aria-live="polite"
-      className="fixed inset-x-3 bottom-20 sm:bottom-4 z-50 mx-auto flex max-w-xl flex-wrap items-center gap-2 rounded-lg border bg-card px-3 py-2 text-xs shadow-lg"
+      className="fixed inset-x-3 bottom-20 lg:bottom-4 z-50 mx-auto flex max-w-xl flex-wrap items-center gap-2 rounded-lg border bg-card px-3 py-2 text-xs shadow-lg"
       style={{ color: notice.error ? "var(--sig-danger)" : "var(--foreground)" }}>
       <span className="min-w-0 flex-1">{notice.text}</span>
       {notice.undo && <button type="button" disabled={busy} onClick={() => save(notice.undo!, null, notice.undoText ? { text: notice.undoText } : {})} className="min-h-7 rounded border px-2 text-foreground hover:bg-muted disabled:opacity-50">되돌리기</button>}

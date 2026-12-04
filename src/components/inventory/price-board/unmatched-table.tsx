@@ -23,8 +23,10 @@ const toPayload = (u: UnmatchedListing): MapPayload | null => (u.suggested ? {
 } : null);
 const btn = "min-h-7 rounded border px-2 hover:bg-muted disabled:opacity-50";
 
-export function UnmatchedTable({ items, catalog, columnLabel, busy, connected, autoConnected = 0, onSave }: {
+export function UnmatchedTable({ items, catalog, columnLabel, busy, connected, autoConnected = 0, onSave, embedded = false }: {
   items: readonly UnmatchedListing[]; catalog: readonly CatalogEntry[]; columnLabel: (key: string) => string; busy: boolean; connected: number; autoConnected?: number;
+  /** 바깥 접힌 줄(「연결 안 된 판매중 상품」) 안에 넣을 때: 제목·테두리·data-tour 없이(2026-12-04 시안 B) */
+  embedded?: boolean;
   onSave: (payload: MapPayload[]) => void;
 }) {
   const [showOff, setShowOff] = useState(false);
@@ -73,7 +75,7 @@ export function UnmatchedTable({ items, catalog, columnLabel, busy, connected, a
             <span className="num">{u.suggested.bundle_qty === null ? "세트" : `×${u.suggested.bundle_qty}`}</span>{" "}
             <ConfDots c={u.suggested.confidence} />
             <span className="block text-[11px] text-muted-foreground truncate max-w-[360px]" title={u.suggested.basis.join("\n")}>{u.suggested.basis[0]}</span>
-            {u.suggested.candidates?.length ? <span className="block text-[10px] text-muted-foreground">다른 후보: {u.suggested.candidates.join(", ")}</span> : null}
+            {u.suggested.candidates?.length ? <span className="block text-[11px] text-muted-foreground">다른 후보: {u.suggested.candidates.join(", ")}</span> : null}
           </span>
         ) : <span className="text-muted-foreground">제안 없음</span>}
       </td>
@@ -101,12 +103,12 @@ export function UnmatchedTable({ items, catalog, columnLabel, busy, connected, a
   );
 
   return (
-    <section data-tour="inventory-price-unmatched" className="rounded-xl border bg-card overflow-hidden">
+    <section data-tour={embedded ? undefined : "inventory-price-unmatched"} className={embedded ? "" : "rounded-xl border bg-card overflow-hidden"}>
       <div className="flex flex-wrap items-center gap-2 px-3 sm:px-4 py-2.5">
-        <span className="text-sm font-semibold">연결 확인 필요</span>
+        {!embedded && <span className="text-sm font-semibold">연결 확인 필요</span>}
         <span className="num text-sm text-muted-foreground">연결됨 {fmtInt(connected)}{autoConnected > 0 ? `(자동 ${fmtInt(autoConnected)} 포함)` : ""} / 전체 {fmtInt(total)}</span>
         <div className="ml-auto flex flex-wrap items-center gap-2 text-xs">
-          <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="상품 이름 찾기" aria-label="연결 확인 필요 상품 찾기"
+          <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="상품 이름 찾기" aria-label="연결 안 된 상품 찾기"
             className="min-h-7 w-40 rounded border bg-background px-2" />
           <select value={col} onChange={(e) => setCol(e.target.value)} aria-label="판매처 거르기" className="min-h-7 rounded border bg-background px-1">
             <option value="all">판매처 전체</option>
@@ -142,7 +144,7 @@ export function UnmatchedTable({ items, catalog, columnLabel, busy, connected, a
 function ConfDots({ c }: { c: Confidence }) {
   const t = CONF[c];
   return (
-    <span className="inline-flex items-center gap-0.5 align-middle text-[10px]" style={{ color: t.color }} title={t.label}>
+    <span className="inline-flex items-center gap-0.5 align-middle text-[11px]" style={{ color: t.color }} title={t.label}>
       {[1, 2, 3].map((i) => <span key={i} aria-hidden className="inline-block h-1.5 w-1.5 rounded-full" style={{ background: i <= t.dots ? t.color : "var(--border)" }} />)}
       <span className="ml-0.5">{t.label}</span>
     </span>
@@ -168,7 +170,7 @@ function EditForm({ u, catalog, busy, onCancel, onSave }: {
       {!isSet && <input type="number" min={1} max={999} value={qty} onChange={(e) => setQty(e.target.value)}
         className="num min-h-7 w-14 rounded border bg-background px-1.5" aria-label="묶음 수" />}
       <label className="flex items-center gap-0.5"><input type="checkbox" checked={isSet} onChange={(e) => setIsSet(e.target.checked)} /> 세트</label>
-      <span className="text-[10px] text-muted-foreground">{hit ? "위킵 SKU 있음" : name.trim() ? "위킵에 없는 이름(원가 없음)" : ""}</span>
+      <span className="text-[11px] text-muted-foreground">{hit ? "위킵 SKU 있음" : name.trim() ? "위킵에 없는 이름(원가 없음)" : ""}</span>
       <button type="button" disabled={busy || !valid} onClick={() => onSave({
         channel: u.channel, store: u.store, product_id: u.product_id, option_id: u.option_id,
         product_key: name.trim(), sku_no: hit?.sku_no ?? null, bundle_qty: isSet ? null : n,
