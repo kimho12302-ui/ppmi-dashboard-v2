@@ -1,39 +1,36 @@
 "use client";
 
-// 「가격」 보기 좁은 화면(640px 미만): 표 대신 제품 카드 안 세로 목록(판매처 이름 + 판매가 + 개당가). 2026-12-03 화면 리뷰
-// 2026-12-04 화면 리뷰: 판매처 줄을 누르면 연결 근거(자동이면 위킵 매칭, 아니면 직접 확인)와 「연결 풀기」가 펼쳐진다(마우스 올림이 없는 화면)
-import { useState, type ReactNode } from "react";
-import { quietHeadline, type BoardGroup, type BoardRow, type Cell, type Column } from "@/lib/price-board-core";
-import { AutoMark, FLAG_TONE, LinkIcon, won } from "./price-cell";
-import { CompareText } from "./price-table";
-import { bundleLabel, groupSentence } from "./price-text";
-import type { UnlinkTarget } from "./price-history";
+// 「가격」 보기 시안 B 좁은 화면(640px 미만, 2026-12-04): 표 대신 제품 카드. 카드 안은 「판매처: 개당가」 목록,
+// 비싼 곳(최저보다 15% 이상)만 주황 상자 + 「+%」. 카드 머리를 누르면 상세(price-detail.tsx compact), 나머지 묶음은 「묶음 N개 더」로 접는다.
+import type { ReactNode } from "react";
+import type { Column } from "@/lib/price-board-core";
+import { shortLabel, type ProductView, type RowView } from "@/lib/price-board-view";
+import { fmtInt } from "../inventory-ui";
+import { FLAG_TONE } from "./price-cell";
+import { PriceDetail } from "./price-detail";
+import { BrandTag, HiddenNote, diffText, type GridProps } from "./price-grid";
+import { bundleLabel, pctLabel, rowId } from "./price-text";
 
-interface MobileProps {
-  groups: readonly BoardGroup[];
-  cols: readonly Column[];
-  label: (k: string) => string;
-  busy?: boolean;
-  onUnlink?: (t: UnlinkTarget) => void;
-}
-
-export function PriceMobile({ groups, cols, label, busy = false, onUnlink }: MobileProps) {
+export function PriceMobile({ products, cols, label, stock, open, setOpen, folds, toggleFold, busy, onUnlink }: GridProps) {
   return (
-    <div className="border-t divide-y">
-      {groups.map((g) => {
-        const sentence = groupSentence(g, label);
+    <div className="divide-y">
+      {products.map((p) => {
+        const folded = !folds.has(p.group.product_key);
         return (
-          <div key={g.product_key} className="px-3 py-2 space-y-2">
-            <div>
-              <p className="font-semibold text-sm">{g.product_key}</p>
-              {sentence
-                ? <p className="text-xs font-medium" style={{ color: FLAG_TONE.high.color }}>{sentence}</p>
-                : <p className="text-xs text-muted-foreground">{quietHeadline(g)}</p>}
-            </div>
-            {g.rows.map((r) => (
-              <MobileRow key={r.bundle_qty ?? "set"} row={r} cells={cols.flatMap((c) => r.cells[c.key] ?? [])} label={label}
-                compare={<CompareText row={r} />} busy={busy}
-                onUnlink={onUnlink ? (c) => onUnlink({ cell: c, product_key: g.product_key, sku_no: g.sku_no, bundle_qty: r.bundle_qty }) : undefined} />
+          <div key={p.group.product_key} className="py-1">
+            <Block p={p} rv={p.base} first cols={cols} label={label} open={open} setOpen={setOpen}
+              detail={(rv) => <PriceDetail group={p.group} rv={rv} label={label} stock={p.group.sku_no ? stock.get(p.group.sku_no) : undefined} busy={busy} onUnlink={onUnlink} compact />} />
+            {p.rest.length > 0 && (
+              <button type="button" onClick={() => toggleFold(p.group.product_key)} aria-expanded={!folded}
+                className="min-h-9 mx-3 flex flex-wrap items-center gap-x-3 text-left text-xs">
+                <span aria-hidden className="text-muted-foreground">{folded ? "+" : "−"}</span>
+                <span>묶음 {p.rest.length}개 더 ({p.rest.map((r) => bundleLabel(r.row.bundle_qty)).join(" ")})</span>
+                <HiddenNote p={p} />
+              </button>
+            )}
+            {!folded && p.rest.map((rv) => (
+              <Block key={rowId(p.group, rv.row)} p={p} rv={rv} first={false} cols={cols} label={label} open={open} setOpen={setOpen}
+                detail={(r) => <PriceDetail group={p.group} rv={r} label={label} stock={p.group.sku_no ? stock.get(p.group.sku_no) : undefined} busy={busy} onUnlink={onUnlink} compact />} />
             ))}
           </div>
         );
@@ -42,75 +39,41 @@ export function PriceMobile({ groups, cols, label, busy = false, onUnlink }: Mob
   );
 }
 
-function MobileRow({ row, cells, label, compare, busy, onUnlink }: {
-  row: BoardRow; cells: readonly Cell[]; label: (k: string) => string; compare: ReactNode; busy: boolean; onUnlink?: (c: Cell) => void;
+function Block({ p, rv, first, cols, label, open, setOpen, detail }: {
+  p: ProductView; rv: RowView; first: boolean; cols: readonly Column[]; label: (k: string) => string;
+  open: string | null; setOpen: (id: string | null) => void; detail: (rv: RowView) => ReactNode;
 }) {
-  const bundle = row.bundle_qty;
-  const [all, setAll] = useState(false);
-  const [open, setOpen] = useState<string | null>(null);
-  const [asking, setAsking] = useState(false);
-  const main = cells.filter((c) => c.rep);
-  const rest = cells.filter((c) => !c.rep);
-  const shown = all ? [...main, ...rest] : main.length ? main : rest.slice(0, 1);
-  const hidden = cells.length - shown.length;
-  const toggle = (k: string) => { setAsking(false); setOpen((v) => (v === k ? null : k)); };
+  const id = rowId(p.group, rv.row);
+  const isOpen = open === id;
+  const d = diffText(rv);
+  const order = cols.map((c) => c.key);
+  const sells = [...rv.sells].sort((a, b) => order.indexOf(a.column) - order.indexOf(b.column));
   return (
-    <div className="rounded-md border">
-      <div className="flex items-center justify-between px-2 py-1 text-xs bg-muted/30">
-        <span className="num font-medium">{bundleLabel(bundle)}</span>
-        <span className="text-[11px]">{compare}</span>
-      </div>
-      <ul className="divide-y text-xs">
-        {shown.map((c) => {
-          const tone = c.flag && c.on_sale ? FLAG_TONE[c.flag] : null;
-          const isOpen = open === c.listing;
-          return (
-            <li key={c.listing} className={c.on_sale ? "" : "text-muted-foreground"} style={tone ? { background: tone.surface } : undefined}>
-              <div className="flex items-center gap-2 px-2 py-1">
-                <button type="button" onClick={() => toggle(c.listing)} aria-expanded={isOpen}
-                  className="min-h-7 flex min-w-0 flex-1 items-center gap-2 text-left" aria-label={`${label(c.column)} 연결 근거 ${isOpen ? "접기" : "보기"}`}>
-                  <span className="w-24 shrink-0 truncate">{label(c.column)}</span>
-                  {c.auto && <AutoMark />}
-                  <span className="num flex-1 text-right whitespace-nowrap">
-                    {c.price_unknown ? "0원(확인 필요)" : won(c.sale_price)}
-                    {bundle !== null && bundle > 1 && c.unit_price !== null && <span className="block text-[10px]" style={tone ? { color: tone.color } : undefined}>개당 {won(c.unit_price)}</span>}
-                  </span>
-                  {c.promo && <span className="text-[10px]" style={{ color: "var(--sig-warn)" }}>이벤트·샘플가</span>}
-                  {c.state !== "판매 중" && <span className="text-[10px]" title={c.status ?? undefined}>{c.state}</span>}
-                </button>
-                <span className="ml-1"><LinkIcon url={c.url} /></span>
-              </div>
-              {isOpen && (
-                <div className="space-y-1 border-t bg-muted/20 px-2 py-1.5 text-[11px] text-muted-foreground">
-                  <p className="text-foreground">{c.product_name}{c.option_name ? ` · ${c.option_name}` : ""}</p>
-                  {c.auto ? (
-                    <>
-                      <p>위킵 매칭으로 자동 연결(직접 확인 아님): {c.auto.summary}</p>
-                      {c.auto.basis.map((b) => <p key={b}>{b}</p>)}
-                    </>
-                  ) : <p>직접 확인으로 연결한 상품</p>}
-                  {onUnlink && (asking ? (
-                    <span className="flex items-center gap-1">
-                      <span className="text-foreground">연결을 풀까요?</span>
-                      <button type="button" disabled={busy} onClick={() => { setAsking(false); setOpen(null); onUnlink(c); }}
-                        className="min-h-7 rounded border px-2 text-foreground hover:bg-muted disabled:opacity-50">풀기</button>
-                      <button type="button" onClick={() => setAsking(false)} className="min-h-7 rounded px-2 hover:bg-muted">취소</button>
-                    </span>
-                  ) : (
-                    <button type="button" disabled={busy} onClick={() => setAsking(true)}
-                      className="min-h-7 rounded px-0 underline underline-offset-2 hover:text-foreground disabled:opacity-50">연결 풀기</button>
-                  ))}
-                </div>
-              )}
-            </li>
-          );
-        })}
-      </ul>
-      {hidden > 0 && (
-        <button type="button" onClick={() => setAll((v) => !v)} aria-expanded={all} className="min-h-7 w-full px-2 text-left text-[11px] text-muted-foreground hover:bg-muted">
-          {all ? "접기 ▾" : `다른 옵션·판매 안 함 ${hidden}개 ▸`}
-        </button>
-      )}
+    <div data-price-row={id} className={isOpen ? "bg-muted/30" : ""}>
+      <button type="button" onClick={() => setOpen(isOpen ? null : id)} aria-expanded={isOpen}
+        aria-label={`${p.group.product_key} ${bundleLabel(rv.row.bundle_qty)} 상세 ${isOpen ? "닫기" : "열기"}`}
+        className="w-full px-3 py-2 text-left focus-visible:outline focus-visible:outline-2">
+        <span className="flex items-center gap-2">
+          <span className={`min-w-0 flex-1 ${first ? "font-semibold" : "num text-sm font-medium"}`}>
+            {first ? <>{p.group.product_key}<BrandTag p={p} /></> : bundleLabel(rv.row.bundle_qty)}
+          </span>
+          {first && <span className="num text-xs text-muted-foreground">{bundleLabel(rv.row.bundle_qty)}</span>}
+          <span aria-hidden className="text-muted-foreground">{isOpen ? "⌄" : "›"}</span>
+        </span>
+        <span className="mt-1.5 block space-y-1">
+          {sells.map((s) => (
+            <span key={s.column} className="flex items-baseline justify-between gap-2 rounded-md border px-2 py-1"
+              style={s.dear ? { background: FLAG_TONE.high.surface, borderColor: FLAG_TONE.high.border, color: FLAG_TONE.high.color } : { borderColor: "transparent" }}>
+              <span className="text-xs">{shortLabel(s.column, label(s.column))}</span>
+              <span className="num font-semibold">{fmtInt(s.cell.unit_price)}{s.dear && <span className="ml-1 text-[11px] font-normal">+{pctLabel(s.over_pct)}</span>}</span>
+            </span>
+          ))}
+          <span className="block text-right text-xs text-muted-foreground">
+            {d.quiet ? (d.text === "한 곳" ? "한 곳에서만 판매" : d.text) : <>판매처 차이 <b className="num" style={d.alert ? { color: FLAG_TONE.high.color } : { color: "var(--foreground)" }}>{d.text}</b></>}
+          </span>
+        </span>
+      </button>
+      {isOpen && <div className="px-3 pb-3">{detail(rv)}</div>}
     </div>
   );
 }
