@@ -8,12 +8,12 @@
 //   남은 기간 3개월 안 「임박」(빨강) · 6개월 안 주황 · 그 밖 기본. 확인일이 30일 넘으면 「재확인」(회색).
 // 선입선출로 올리기(2026-12-08 김호 「고쳐」): 「기존 재고 N개 먼저」 입고분은 둘 중 하나면 지금 출고분으로 올린다.
 //   (1) 위킵 가용 0 이하(12-02, 문구가 낡았으니 재확인)
-//   (2) 그 줄 확인일부터 그 SKU 위킵 출고 합이 N 이상(옛 재고가 다 나감, lotFifo). 옛 재고가 다 팔리기 전에 다음 입고가 또 들어오면
+//   (2) 그 줄 확인일 다음 날부터 그 SKU 위킵 출고 합이 N 이상(옛 재고가 다 나감, lotFifo). 옛 재고가 다 팔리기 전에 다음 입고가 또 들어오면
 //       가용이 0 이 안 돼 (1)만으로는 다 팔린 뒤에도 입고분(회색)으로 남던 것을 고친다. 판정은 화면에서만, 원장 시트는 그대로 둔다
 //
 // 읽는 쪽: /api/inventory(재고 행에 expiry 를 붙임), 재고 화면, scripts/tests/inventory-expiry.test.mjs.
 // 이 파일은 순수 함수만 둔다(서버 모듈 import 금지, 브라우저 번들에도 들어간다). 날짜 계산은 inventory.ts 것을 쓴다.
-import { daysBetween, isRealDate } from "./inventory";
+import { addDays, daysBetween, isRealDate } from "./inventory";
 
 /** cs_knowledge 안 원장 줄의 key. 밑줄로 시작하는 key 는 「바로 물어보기」 상품 목록에서 빠진다(review-cs-links.ts) */
 export const EXPIRY_LEDGER_KEY = "_expiry_ledger";
@@ -46,7 +46,7 @@ export interface ExpiryLot {
 export interface LotFifo {
   /** 위치 문구의 N: 확인일 기준 이 로트 앞에 있던 옛 재고 */
   ahead: number;
-  /** 출고를 세기 시작한 날(= 확인일, 그날 출고 포함) */
+  /** 출고를 세기 시작한 날(= 확인일 다음 날, 그날 출고부터 셈) */
   since: string;
   /** since 부터 읽은 기록 끝까지 그 SKU 위킵 출고 합 */
   shipped: number;
@@ -56,7 +56,7 @@ export interface LotFifo {
 
 /** 날짜별 위킵 출고(재고 API 가 이미 읽은 raw_wekeep_daily). attachExpiry 에 넘긴다 */
 export interface ShipoutHistory {
-  /** 날짜별 기록을 읽기 시작한 날(그날 포함). 확인일이 이보다 앞이면 그 사이 출고를 몰라 판정하지 않는다 */
+  /** 날짜별 기록을 읽기 시작한 날(그날 포함). 세기 시작하는 날(확인일 다음 날)이 이보다 앞이면 그 사이 출고를 몰라 판정하지 않는다 */
   from: string;
   /** SKU 번호 → 날짜별 출고(같은 날 두 행이면 둘 다 들어 있어도 됨, 더해서 센다) */
   bySku: Map<string, { ymd: string; qty: number }[]>;
@@ -129,20 +129,21 @@ export function buildShipoutHistory(daily: readonly { ymd: string; sku_no: strin
 }
 
 /**
- * 「기존 재고 N개 먼저」 로트의 선입선출 판정. 확인일부터 그 SKU 출고 합이 N 이상이면 옛 재고가 다 나갔다(done).
- * 확인일 당일 출고도 센다. 근거:
- *   - 「입고됨(MM-DD) · 기존 재고 N개 먼저」(볼트 expiry_from_orders.py location_text)의 N 은 /api/inventory?sku= 날짜별 기록
- *     (끝 = 어제)으로 셈한 값이라 확인일(= 적은 날) 당일 출고가 N 에 아직 안 빠져 있다
- *   - 「입고 예정 · 기존 재고 N개 먼저」는 사람이 그날 아침 위킵 수집(07:36) 가용을 보고 적은 줄로 본다. 그날 출고는 그 뒤에 나간다
- *   당일을 빼면 하루 늦게 올리고, 넣으면 적은 시각이 출고 뒤였을 때 하루 일찍 올린다. 위 두 근거로 넣는다(문구에 「약」을 붙인다)
- * 반품 입고는 어느 로트로 돌아오는지 몰라 빼지 않는다. 모르면(문구·확인일·기록 창) null
+ * 「기존 재고 N개 먼저」 로트의 선입선출 판정. 확인일 **다음 날**부터 그 SKU 출고 합이 N 이상이면 옛 재고가 다 나갔다(done).
+ * 확인일 당일 출고는 세지 않는다(2026-12-08 실데이터 대조):
+ *   - 사람이 적은 12-01 줄 「화이트 독 농어 2kg · 기존 재고 9개」는 12-01 시작 10 에서 그날 출고 1 을 뺀 값(그날 마감)이었다.
+ *     당일을 세면 그 1개를 두 번 빼 하루 일찍 올린다. 일찍 올리면 아직 나가는 옛 재고보다 늦은 날짜를 고객에게 답하게 되므로 위험한 쪽
+ *   - 반대로 12-08 줄들과 「입고됨(MM-DD) · 기존 재고 N개 먼저」(볼트 expiry_from_orders.py location_text, 날짜별 기록 끝 = 어제)는
+ *     N 이 확인일 아침 값이라 당일 출고를 빼면 하루 늦게 올린다. 늦게 올리는 쪽(옛 날짜를 하루 더 보임)을 택한다
+ * 반품 입고는 어느 로트로 돌아오는지 몰라 빼지 않는다(그래서 「약」). 모르면(문구·확인일·기록 창) null
  */
 export function lotFifo(lot: Pick<ExpiryLot, "after_existing" | "location" | "checked_at">, shipouts: readonly { ymd: string; qty: number }[] | null | undefined,
   from: string | null | undefined): LotFifo | null {
   if (!lot.after_existing || !shipouts || !from || !isRealDate(from)) return null;
   const ahead = oldStockAhead(lot.location);
-  const since = lot.checked_at;
-  if (ahead === null || !since || !isRealDate(since) || since < from) return null;
+  if (ahead === null || !lot.checked_at || !isRealDate(lot.checked_at)) return null;
+  const since = addDays(lot.checked_at, 1);
+  if (since < from) return null;
   const shipped = shipouts.reduce((a, s) => (s.ymd >= since ? a + s.qty : a), 0);
   return { ahead, since, shipped, done: shipped >= ahead };
 }
@@ -288,8 +289,8 @@ export function unmatchedLedger(rows: readonly { barcode: string | null }[], led
 const mmdd = (ymd: string) => ymd.slice(5);
 
 /**
- * 선입선출 판정 글자. 다 나갔으면 「옛 재고 13개 출고 끝(12-01~ 출고 15개)」, 아직이면 「옛 재고 남은 약 5개」, 모르면 빈 문자열.
- * 「약」: 확인일 당일 출고를 넣어 센 값이고 반품은 빼지 않는다(lotFifo)
+ * 선입선출 판정 글자. 다 나갔으면 「옛 재고 13개 출고 끝(12-02~ 출고 15개)」(날짜 = 세기 시작한 날, 확인일 다음 날),
+ * 아직이면 「옛 재고 남은 약 5개」, 모르면 빈 문자열. 「약」: 반품을 빼지 않고 적은 시각을 모른다(lotFifo)
  */
 export function fifoText(l: Pick<ExpiryLot, "fifo">): string {
   const f = l.fifo;
