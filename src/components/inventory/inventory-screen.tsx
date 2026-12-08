@@ -18,11 +18,12 @@ import { RunwayAxis, RunwayBar } from "./runway-bar";
 import { InventoryDetail } from "./inventory-detail";
 import { CoupangOptionTable, RG_OPTION_TONE } from "./coupang-option-table";
 import {
-  GROUPS, SCALE_TONE, STATUS_TONE, coupangSourceLabel, coupangText, fmtInt, fmtManWon, fmtSpeed, fmtWon, md, scaleTitle, type InventoryResponse, type InventoryRowX,
+  GROUPS, SCALE_TONE, STATUS_TONE, coupangSourceLabel, coupangText, coupangTitle, fmtInt, fmtManWon, fmtSpeed, fmtWon, md, scaleTitle, type InventoryResponse, type InventoryRowX,
 } from "./inventory-ui";
 import { ExpiryCell, ExpiryInline, expiryMobileText } from "./expiry-cell";
 import { ProductName } from "./product-name";
 import { PriceBoard } from "./price-board/price-board";
+import { InventoryLoading, SheetSummary, SheetTable } from "./sheet-table";
 import { FinePrint } from "@/components/ui/fine-print";
 
 /** 데스크톱 표 칸 너비 (머리줄과 행이 같은 값을 쓴다) */
@@ -47,8 +48,16 @@ export function InventoryScreen() {
   const [filterClosed, setFilterClosed] = useState<Partial<Record<InvGroup, boolean>>>({});
   // 「제품별 / 쿠팡 옵션별」 보기(2026-11-27). 쿠팡은 세트 옵션마다 재고·입고·품절이 따로라 옵션 하나에 한 줄로도 본다. 카드는 제품 판정이라 누르면 제품별로 돌아간다
   // 「가격」 보기(2026-12-03): 같은 제품을 판매처별로 묶어 판매가·개당가를 본다. 그리기는 ./price-board/*, 계산은 src/lib/price-board-core.ts
-  const [view, setView] = useState<InvView>("product");
-  const pickCard = useCallback((k: InvCardKey) => { setCardFilter((f) => toggleCardFilter(f, k)); setFilterClosed({}); setView("product"); }, []);
+  // 「시트처럼」 보기(2026-12-08): 회의용 단순 표(./sheet-table.tsx). 고른 보기는 이 브라우저에 기억해 다음에 열면 그대로
+  const [view, setViewState] = useState<InvView>("product");
+  useEffect(() => { const v = readSavedView(); if (v) setViewState(v); }, []);
+  const setView = useCallback((v: InvView) => { setViewState(v); saveView(v); }, []);
+  // 카드(시트 보기는 요약 줄 숫자)를 누르면 그 상태만 본다. 시트 보기에서 누르면 시트 보기 그대로, 쿠팡 옵션별·가격이면 제품별로
+  const pickCard = useCallback((k: InvCardKey) => {
+    setCardFilter((f) => toggleCardFilter(f, k));
+    setFilterClosed({});
+    if (view !== "sheet" && view !== "product") setView("product");
+  }, [view, setView]);
 
   // 「새로 읽기」를 빨리 누르면 늦게 온 앞 요청이 뒤 결과를 덮지 않게 앞 요청을 취소한다
   const inflight = useRef<AbortController | null>(null);
@@ -90,7 +99,7 @@ export function InventoryScreen() {
   const cardProps = (k: InvCardKey) => ({ active: cardFilter === k, onClick: () => pickCard(k) });
 
   return (
-    <div className="space-y-4">
+    <div className={view === "sheet" ? "space-y-2" : "space-y-4"}>
       {data?.mode === "dev-files" && (
         <div className="rounded-lg border px-3 py-2 text-xs" style={{ background: "var(--sig-warn-surface)", borderColor: "var(--sig-warn-border)", color: "var(--sig-warn)" }}>
           개발용 원천 파일로 그린 화면입니다(볼트 위킵 원천 json). 운영 화면에서는 이 띠가 안 보이고 DB 표를 읽습니다.
@@ -103,15 +112,18 @@ export function InventoryScreen() {
         </div>
       )}
       {data?.setupNeeded && <SetupNotice missing={data.missing} />}
-      {!data && !failed && <div className="h-40 rounded-xl border bg-muted/30 animate-pulse" />}
+      {!data && !failed && <InventoryLoading />}
 
       {ready && (
         <>
-          <Freshness data={ready} loading={loading} onRefresh={() => load(true)} />
+          <Freshness data={ready} loading={loading} onRefresh={() => load(true)} warningsOnly={view === "sheet"} />
           {/* 「가격」 보기에서는 재고 카드·재고 안내 줄을 숨겨 가격 결론이 위로 오게 한다(12-03 화면 리뷰) */}
           {view !== "price" && <CoupangRgNotice data={ready} />}
 
-          {view !== "price" && <section data-tour="inventory-cards" className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 sm:gap-3">
+          {view === "sheet" && (
+            <SheetSummary cards={cards} cardFilter={cardFilter} onPick={pickCard} data={ready} loading={loading} onRefresh={() => load(true)} />
+          )}
+          {(view === "product" || view === "options") && <section data-tour="inventory-cards" className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 sm:gap-3">
             <CountCard status="soldout" n={cards.card.soldout} {...cardProps("soldout")}
               sub={`재고 합 0${cards.counts.late ? " · 입고 지연 포함" : ""}`} held={ready.scale ? cards.card.held_soldout : undefined} />
             <CountCard status="order" n={cards.card.order} {...cardProps("order")}
@@ -126,7 +138,7 @@ export function InventoryScreen() {
             <div data-tour="inventory-tabs" className="flex flex-wrap items-center gap-1 rounded-lg bg-muted p-1">
               {tabs.map((b) => (
                 <button key={b.key} type="button" onClick={() => setTab(b.key)} aria-pressed={activeTab === b.key}
-                  className={`px-2.5 sm:px-3 py-1 rounded-md text-xs sm:text-sm ${activeTab === b.key ? "bg-card shadow-sm text-foreground" : "text-muted-foreground hover:text-foreground"}`}>
+                  className={`${view === "sheet" ? "px-2 py-0.5 text-xs sm:text-[13px]" : "px-2.5 sm:px-3 py-1 text-xs sm:text-sm"} rounded-md ${activeTab === b.key ? "bg-card shadow-sm text-foreground" : "text-muted-foreground hover:text-foreground"}`}>
                   {b.label} <span className="num text-muted-foreground">{b.count}</span>
                 </button>
               ))}
@@ -136,7 +148,8 @@ export function InventoryScreen() {
           {/* 2026-12-03 김호 「이런 설명은 너무 읽기 싫은데」: 늘 보이는 건 한 줄, 계산식은 「자세히」 안(예전 문단 그대로).
               하루 출고 한 줄(inventory-window)은 요약 줄 앞부분으로 합쳤다(같은 말 두 번 안 하게) */}
           {view !== "price" && <>
-          <FinePrint id="inventory-rule" tour="inventory-rule"
+          {/* 시트 보기는 계산 규칙 줄을 빼 표를 위로 올린다(회의 화면). 경고는 그대로 */}
+          {view !== "sheet" && <FinePrint id="inventory-rule" tour="inventory-rule"
             summary={<>
               <span data-tour="inventory-window"
                 title={`최근 ${RATE_DAYS}일 중 재고 있던 날의 위킵 출고 평균. 그런 날이 ${MIN_STOCK_DAYS}일 미만이면 ${RATE_DAYS_WIDE}일로 넓히고, 그래도 모자라면 판단 불가`}>
@@ -153,7 +166,7 @@ export function InventoryScreen() {
               발주 필요 ≤ 주의 일수(사입 15 · 너티 20) · 곧 발주 ≤ 30 · 과재고 &gt; 60일(재고가 한 번 발주량 = 최근 3회 발주 중 최대 이하이고 남은 날 120일 이하이면 과재고 아님). 발주를 넣으면 입고 대기.
             </p>
             <ScaleRule data={ready} />
-          </FinePrint>
+          </FinePrint>}
           <ScaleWarning data={ready} />
           <InputWarnings data={ready} />
           </>}
@@ -161,9 +174,13 @@ export function InventoryScreen() {
           {view === "options" && <CoupangOptionTable data={ready} tabKey={activeTab} />}
           {view === "price" && <PriceBoard tabKey={activeTab} own={own} invRows={ready.rows} />}
 
-          {view === "product" && cardFilter && (
+          {(view === "product" || view === "sheet") && cardFilter && (
             <CardFilterBar k={cardFilter} n={viewRows.length} late={viewRows.filter((r) => r.status === "late").length} cards={cards}
               tabLabel={activeTab === "all" ? null : tabs.find((t) => t.key === activeTab)?.label ?? null} onClear={() => setCardFilter(null)} />
+          )}
+
+          {view === "sheet" && (
+            <SheetTable rows={viewRows} tabRows={rows} tabs={tabs} own={own} activeTab={activeTab} asOf={ready.as_of} />
           )}
 
           {view === "product" && <div className="space-y-3">
@@ -245,14 +262,16 @@ function SetupNotice({ missing }: { missing: string[] }) {
   );
 }
 
-function Freshness({ data, loading, onRefresh }: { data: Exclude<InventoryResponse, { setupNeeded: true }>; loading: boolean; onRefresh: () => void }) {
+/** 기준 날짜 줄과 수집 멈춤 경고. warningsOnly = 시트 보기(날짜는 요약 줄 오른쪽에 작게, 경고 띠만 여기) */
+function Freshness({ data, loading, onRefresh, warningsOnly = false }: { data: Exclude<InventoryResponse, { setupNeeded: true }>; loading: boolean; onRefresh: () => void; warningsOnly?: boolean }) {
   const today = data.today || kstDate();
   const stale = !data.as_of || data.as_of < addDays(today, -1);
   // 날짜별 입고·출고는 보통 어제까지. 2일 넘게 밀리면 빈 최근 날이 「출고 0 인 재고 있던 날」로 세져 하루 출고가 낮게 잡힌다
   const dailyStale = !data.daily_through || data.daily_through < addDays(today, -2);
   const readAt = data.read_at ? kstIso(data.read_at).replace("T", " ").slice(0, 16) : "-";
+  if (warningsOnly && !stale && !dailyStale) return null;
   return (
-    <div data-tour="inventory-freshness" className="space-y-2">
+    <div data-tour={warningsOnly ? undefined : "inventory-freshness"} className="space-y-2">
       {!stale && dailyStale && (
         <div className="rounded-lg border px-3 py-2 text-sm" style={{ background: "var(--sig-warn-surface)", borderColor: "var(--sig-warn-border)", color: "var(--sig-warn)" }}>
           날짜별 입고·출고가 {data.daily_through ?? "없음"}까지만 들어와 있습니다. 그 뒤 날짜가 출고 0 으로 세져 하루 출고가 낮게(남은 날이 길게) 잡혔을 수 있습니다.
@@ -263,7 +282,7 @@ function Freshness({ data, loading, onRefresh }: { data: Exclude<InventoryRespon
           위킵 재고 수집이 멈췄습니다. 마지막 재고 {data.as_of ?? "없음"} 기준이라 아래 판정이 오늘과 다를 수 있습니다. 위킵 로그인이 풀렸는지 확인하세요.
         </div>
       )}
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+      {!warningsOnly && <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
         <span>위킵 재고 <b className="num text-foreground">{data.as_of ?? "-"}</b> (읽은 시각 {readAt} KST)</span>
         <span>날짜별 입고·출고 <b className="num text-foreground">{data.daily_through ?? "-"}</b>까지</span>
         <span>쿠팡 로켓그로스 <b className="num text-foreground">{data.coupang_rg?.date ?? "없음"}</b>{data.coupang_rg && !data.coupang_rg.fresh ? " (오래됨)" : ""}</span>
@@ -272,7 +291,7 @@ function Freshness({ data, loading, onRefresh }: { data: Exclude<InventoryRespon
         <button type="button" onClick={onRefresh} disabled={loading} className="ml-auto px-2 py-0.5 rounded border bg-card hover:bg-muted disabled:opacity-50">
           {loading ? "읽는 중" : "새로 읽기"}
         </button>
-      </div>
+      </div>}
     </div>
   );
 }
@@ -457,15 +476,6 @@ function Badge({ status, coupangMissing }: { status: InvStatus; coupangMissing?:
   );
 }
 
-/** 쿠팡 칸 마우스 설명: 출처·입고 중·판매 속도 근거 */
-function coupangTitle(row: InventoryRow): string {
-  const src = row.coupang_source === "wing" ? `WING 로켓그로스 재고현황 ${row.coupang_as_of} 판매 가능(옵션 묶음을 낱개로 환산)`
-    : row.coupang_source === "manual" ? `설정 손 입력 ${row.coupang_as_of}` : row.coupang_missing ? "쿠팡 재고 미입력" : "쿠팡 로켓그로스에 이 SKU 옵션 없음";
-  const inbound = (row.coupang_inbound ? ` · 입고 중 ${fmtInt(row.coupang_inbound)}` : "")
-    + (row.coupang_rg?.inbound_requested ? ` · 입고 요청만(위킵 미출고) ${fmtInt(row.coupang_rg.inbound_requested)}` : "");
-  const speed = row.coupang_per_day === null ? "" : ` · 하루 판매 ${fmtSpeed(row.coupang_per_day)}(${row.coupang_speed_basis === "wing30" ? "RG 30일 ÷ 30" : "판매 원장 쿠팡"})`;
-  return `${src}${inbound}${speed}${row.coupang_note ? ` · ${row.coupang_note}` : ""}`;
-}
 const fmtDays = (n: number | null) => (n === null ? "계산 불가" : `${fmtSpeed(n)}일`);
 
 function Row({ row, asOf, first, active, onClick }: { row: InventoryRowX; asOf: string | null; first: boolean; active: boolean; onClick: () => void }) {
@@ -574,7 +584,19 @@ function CoupangRgNotice({ data }: { data: Exclude<InventoryResponse, { setupNee
   );
 }
 
-type InvView = "product" | "options" | "price";
+type InvView = "product" | "sheet" | "options" | "price";
+const VIEW_KEY = "inventory.view";
+const VIEWS: readonly InvView[] = ["product", "sheet", "options", "price"];
+/** 이 브라우저에 기억한 보기. 없거나 모르는 값이면 null(마운트 뒤에 읽는다: 서버 그림과 어긋나지 않게) */
+function readSavedView(): InvView | null {
+  try {
+    const v = window.localStorage.getItem(VIEW_KEY);
+    return VIEWS.includes(v as InvView) ? (v as InvView) : null;
+  } catch { return null; }
+}
+function saveView(v: InvView) {
+  try { window.localStorage.setItem(VIEW_KEY, v); } catch { /* 저장 못 해도 화면은 그대로 */ }
+}
 
 /** 「제품별 / 쿠팡 옵션별 / 가격」 보기 전환. 옵션 쪽 버튼에 품절임박·품절 옵션 수를 같이 보인다 */
 function ViewToggle({ view, onChange, data }: { view: InvView; onChange: (v: InvView) => void; data: Exclude<InventoryResponse, { setupNeeded: true }> }) {
@@ -588,6 +610,8 @@ function ViewToggle({ view, onChange, data }: { view: InvView; onChange: (v: Inv
       <span className="text-muted-foreground">보기</span>
       <div className="flex gap-0.5 rounded-md bg-muted p-0.5" role="group" aria-label="표 보기">
         <button type="button" onClick={() => onChange("product")} aria-pressed={view === "product"} className={btn("product")}>제품별</button>
+        <button type="button" onClick={() => onChange("sheet")} aria-pressed={view === "sheet"} className={btn("sheet")}
+          title="옛 구글시트처럼 한 상품 한 줄. 브랜드 → 제품명 → 용량 순, 머리를 누르면 그 칸으로 정렬">시트처럼</button>
         <button type="button" onClick={() => onChange("options")} aria-pressed={view === "options"} className={btn("options")}
           title="쿠팡 로켓그로스 옵션(세트) 하나에 한 줄. 세트마다 재고·입고·품절이 따로입니다">
           쿠팡 옵션별

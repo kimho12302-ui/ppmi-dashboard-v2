@@ -108,3 +108,13 @@ export const EXPIRY_TONE: Record<ExpiryTone, Tone> = {
   past: STATUS_TONE.soldout, soon: STATUS_TONE.soldout, warn: STATUS_TONE.order, normal: { ...STATUS_TONE.ok, color: "var(--foreground)" },
 };
 export const RECHECK_TONE: Tone = STATUS_TONE.nomove;
+
+/** 쿠팡 칸 마우스 설명: 출처·입고 중·판매 속도 근거 */
+export function coupangTitle(row: InventoryRow): string {
+  const src = row.coupang_source === "wing" ? `WING 로켓그로스 재고현황 ${row.coupang_as_of} 판매 가능(옵션 묶음을 낱개로 환산)`
+    : row.coupang_source === "manual" ? `설정 손 입력 ${row.coupang_as_of}` : row.coupang_missing ? "쿠팡 재고 미입력" : "쿠팡 로켓그로스에 이 SKU 옵션 없음";
+  const inbound = (row.coupang_inbound ? ` · 입고 중 ${fmtInt(row.coupang_inbound)}` : "")
+    + (row.coupang_rg?.inbound_requested ? ` · 입고 요청만(위킵 미출고) ${fmtInt(row.coupang_rg.inbound_requested)}` : "");
+  const speed = row.coupang_per_day === null ? "" : ` · 하루 판매 ${fmtSpeed(row.coupang_per_day)}(${row.coupang_speed_basis === "wing30" ? "RG 30일 ÷ 30" : "판매 원장 쿠팡"})`;
+  return `${src}${inbound}${speed}${row.coupang_note ? ` · ${row.coupang_note}` : ""}`;
+}
