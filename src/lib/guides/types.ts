@@ -43,6 +43,11 @@ export interface TourStep {
   target: string;
   title: string;
   body: string;
+  /**
+   * 화면의 한 보기에서만 있는 요소(예: 재고 「제품별」의 묶음, 「시트처럼」의 표 줄, 행이 있어야 생기는 첫 줄).
+   * 없으면 건너뛰는 것은 같고, 「화면을 불러오는 중」 판단(보이는 단계가 절반 미만)에는 세지 않는다(2026-12-08).
+   */
+  optional?: boolean;
 }
 
 export interface ScreenGuide {

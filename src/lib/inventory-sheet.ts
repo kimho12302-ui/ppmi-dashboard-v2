@@ -42,16 +42,25 @@ export function nextSheetSort(current: SheetSort | null, key: SheetColKey): Shee
 }
 
 // ── 용량 ──
-const WEIGHT_RE = /([\d][\d.,]*)\s*(kg|mg|ml|g|l)(?![a-z])/i;
-const COUNT_RE = /(?:[x×*]\s*(\d+))|(?:(\d+)\s*(?:개입|개|매|입|본입|봉|팩|포|정|캔|병|박스|칸|세트|ea)(?![a-z]))/i;
+const WEIGHT_RE = /(\d[\d.,]*)\s*(kg|mg|ml|g|l)(?![a-z])/i;
+// 묶음 수: 단위 뒤에 한글·영문이 더 붙으면(「3개월」) 묶음이 아니다
+const COUNT_RE = /(?:[x×*]\s*(\d+))|(?:(\d+)\s*(?:개입|개|매|입|본입|봉|팩|포|정|캔|병|박스|칸|세트|ea)(?![a-z가-힣]))/i;
+
+/** 「1,000」 = 천(쉼표 뒤 세 자리), 「1,5」 = 1.5(쉼표 소수, 유럽식 표기) */
+export function parseSizeNumber(raw: string): number {
+  const t = String(raw ?? "").replace(/[.,]+$/, "");
+  const n = /,\d{3}(?!\d)/.test(t) ? t.replace(/,/g, "") : t.replace(/,/g, ".");
+  return Number(n);
+}
 const UNIT_TO_BASE: Record<string, number> = { kg: 1000, g: 1, mg: 0.001, l: 1000, ml: 1 };
 
-/** 용량 토막(「2.5kg」 「미니 2.5kg」 「50g 5개」 「(미디움) 12kg」) → 비교용 숫자. 무게·부피는 g·ml 로, 묶음 수는 따로. 못 읽으면 null */
+/** 용량 토막(「2.5kg」 「1,5kg」 「미니 2.5kg」 「50g 5개」 「(미디움) 12kg」) → 비교용 숫자. 무게·부피는 g·ml 로, 묶음 수는 따로. 못 읽으면 null */
 export function parseSize(tail: string): { amount: number | null; count: number | null } {
   const s = String(tail ?? "");
   const w = s.match(WEIGHT_RE);
-  const amount = w ? Number(w[1].replace(/,/g, "")) * (UNIT_TO_BASE[w[2].toLowerCase()] ?? 1) : null;
-  const rest = w ? s.replace(w[0], " ") : s;
+  const amount = w ? parseSizeNumber(w[1]) * (UNIT_TO_BASE[w[2].toLowerCase()] ?? 1) : null;
+  // 괄호 토막(「(3개월)」 「(미디움)」)은 묶음 수로 읽지 않는다
+  const rest = (w ? s.replace(w[0], " ") : s).replace(/\([^()]*\)/g, " ");
   const c = rest.match(COUNT_RE);
   const count = c ? Number(c[1] ?? c[2]) : null;
   return { amount: amount !== null && Number.isFinite(amount) ? amount : null, count: count !== null && Number.isFinite(count) ? count : null };
@@ -71,8 +80,13 @@ export function sheetName(row: Pick<InventoryRow, "bare_name" | "name">): { head
 export function sheetSortHead(head: string): string {
   let s = String(head ?? "").trim();
   const sup = supplierFromName(s);
-  if (sup) s = s.slice(sup.length).trim();
-  return s.replace(/^N&D\s+/i, "").trim();
+  // 낱말 경계: 공급사 이름 뒤가 공백·끝이거나 바로 「N&D」가 붙을 때만 뗀다(「파미나스」 같은 다른 낱말은 그대로)
+  if (sup) {
+    const rest = s.slice(sup.length);
+    if (rest === "" || /^\s/.test(rest) || /^N&D/i.test(rest)) s = rest.trim();
+  }
+  // 「N&D 펌킨」 · 「N&D펌킨」(붙여 씀) 둘 다. 뒤가 영문·숫자면 다른 낱말이라 두지 않는다
+  return s.replace(/^N&D(?![a-z0-9])\s*/i, "").trim();
 }
 
 const collator = new Intl.Collator("ko", { numeric: true, sensitivity: "base" });
@@ -116,7 +130,7 @@ export function sheetSortValue(r: SheetRow, key: SheetColKey): number | string |
     case "scale": return r.scale.value;
     case "cost": return r.unit_cost;
     case "value": return r.total_stock <= 0 ? null : r.value;
-    case "expiry": return r.expiry?.primary?.expiry ?? null;
+    case "expiry": return sheetExpiryDate(r);
   }
 }
 
@@ -154,18 +168,29 @@ export function sortSheetRows<T extends SheetRow>(rows: readonly T[], sort: Shee
   });
 }
 
+/**
+ * 유통기한 칸에 보이는 날짜: 지금 출고분(primary), 없으면 기존 재고가 먼저 나가는 입고분(incoming).
+ * 「제품별」 ExpiryCell 과 같은 판정(입고분만 있어도 칸에 보인다)
+ */
+export function sheetExpiryDate(r: Pick<SheetRow, "expiry">): string | null {
+  return r.expiry?.primary?.expiry ?? r.expiry?.incoming?.expiry ?? null;
+}
+
 // ── 빈 칸 숨김 ──
-/** 칸이 이 행에서 「값 있음」인가. 0 과 빈칸은 없음. 쿠팡 미입력(너티)은 알려야 할 값이라 있음 */
+/**
+ * 칸이 이 행에서 「값 있음」인가. 0 과 빈칸은 없음. 예외:
+ * 쿠팡은 값이 0 이어도(쿠팡 재고 소진) 미입력(너티)이어도 알려야 할 값이라 있음, 입고 중만 있어도 있음
+ */
 export function sheetCellFilled(r: SheetRow, key: SheetColKey): boolean {
   switch (key) {
     case "size": return sheetName(r).size !== "";
-    case "coupang": return (r.coupang ?? 0) !== 0 || r.coupang_missing;
+    case "coupang": return r.coupang !== null || r.coupang_missing || (r.coupang_inbound ?? 0) > 0;
     case "transit": return (r.transit ?? 0) + (r.internal ?? 0) !== 0;
     case "incoming": return !!r.incoming && r.incoming.qty !== 0;
     case "scale": return r.scale.pool !== null || r.scale.grade !== null;
     case "cost": return r.unit_cost !== null && r.unit_cost !== 0;
     case "value": return r.total_stock > 0 && r.value !== null && r.value !== 0;
-    case "expiry": return !!r.expiry?.primary;
+    case "expiry": return sheetExpiryDate(r) !== null;
     default: return true;
   }
 }
@@ -209,4 +234,19 @@ export function sheetItems<T extends SheetRow>(sorted: readonly T[], brands: boo
     for (const r of sorted) if (isSheetMuted(r)) out.push({ kind: "row", row: r });
   }
   return out;
+}
+
+/** 탭을 바꿔 정렬하던 칸이 숨으면 제품 순서로 돌아간다(숨은 칸 정렬이 남아 순서가 설명되지 않는 것을 막음) */
+export function sheetSortFor(sort: SheetSort | null, hidden: readonly SheetColKey[]): SheetSort | null {
+  return sort && hidden.includes(sort.key) ? null : sort;
+}
+
+// ── 고른 보기 기억 ──
+/** 재고 화면 보기. localStorage 「inventory.view」 에 기억한다 */
+export type InvView = "product" | "sheet" | "options" | "price";
+export const INV_VIEW_KEY = "inventory.view";
+export const INV_VIEWS: readonly InvView[] = ["product", "sheet", "options", "price"];
+/** 저장된 값 → 보기. 모르는 값·빈 값이면 null(기본 보기 그대로) */
+export function parseInvView(v: unknown): InvView | null {
+  return typeof v === "string" && (INV_VIEWS as readonly string[]).includes(v) ? (v as InvView) : null;
 }

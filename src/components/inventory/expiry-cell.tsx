@@ -31,7 +31,7 @@ const toneColor = (e: SkuExpiry) => (e.tone ? EXPIRY_TONE[e.tone].color : undefi
 const subColor = (e: SkuExpiry) => (e.tone === "normal" ? "var(--muted-foreground)" : toneColor(e));
 
 /** 선입선출 출고 계산으로 올린 큰 날짜 옆 「추정」(원장 그대로의 날짜와 구분, 12-08 검수 L3). 까닭은 마우스 올림·상세 로트 줄에 */
-function EstimateBadge() {
+export function EstimateBadge() {
   return (
     <span className="inline-block px-1 rounded text-[10px] whitespace-nowrap border border-dashed text-muted-foreground"
       title="입고분을 선입선출 출고 계산으로 지금 출고분으로 본 날짜입니다(원장 위치 문구는 아직 「기존 재고 먼저」)">
@@ -40,7 +40,7 @@ function EstimateBadge() {
   );
 }
 
-function RecheckBadge() {
+export function RecheckBadge() {
   return (
     <span className="inline-block px-1 rounded text-[10px] whitespace-nowrap border"
       style={{ color: RECHECK_TONE.color, background: RECHECK_TONE.surface, borderColor: RECHECK_TONE.border }}>

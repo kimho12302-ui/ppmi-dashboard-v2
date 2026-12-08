@@ -24,6 +24,7 @@ import { ExpiryCell, ExpiryInline, expiryMobileText } from "./expiry-cell";
 import { ProductName } from "./product-name";
 import { PriceBoard } from "./price-board/price-board";
 import { InventoryLoading, SheetSummary, SheetTable } from "./sheet-table";
+import { INV_VIEW_KEY, parseInvView, type InvView } from "@/lib/inventory-sheet";
 import { FinePrint } from "@/components/ui/fine-print";
 
 /** 데스크톱 표 칸 너비 (머리줄과 행이 같은 값을 쓴다) */
@@ -584,18 +585,12 @@ function CoupangRgNotice({ data }: { data: Exclude<InventoryResponse, { setupNee
   );
 }
 
-type InvView = "product" | "sheet" | "options" | "price";
-const VIEW_KEY = "inventory.view";
-const VIEWS: readonly InvView[] = ["product", "sheet", "options", "price"];
-/** 이 브라우저에 기억한 보기. 없거나 모르는 값이면 null(마운트 뒤에 읽는다: 서버 그림과 어긋나지 않게) */
+/** 이 브라우저에 기억한 보기. 없거나 모르는 값이면 null(마운트 뒤에 읽는다: 서버 그림과 어긋나지 않게). 판정은 src/lib/inventory-sheet.ts parseInvView */
 function readSavedView(): InvView | null {
-  try {
-    const v = window.localStorage.getItem(VIEW_KEY);
-    return VIEWS.includes(v as InvView) ? (v as InvView) : null;
-  } catch { return null; }
+  try { return parseInvView(window.localStorage.getItem(INV_VIEW_KEY)); } catch { return null; }
 }
 function saveView(v: InvView) {
-  try { window.localStorage.setItem(VIEW_KEY, v); } catch { /* 저장 못 해도 화면은 그대로 */ }
+  try { window.localStorage.setItem(INV_VIEW_KEY, v); } catch { /* 저장 못 해도 화면은 그대로 */ }
 }
 
 /** 「제품별 / 쿠팡 옵션별 / 가격」 보기 전환. 옵션 쪽 버튼에 품절임박·품절 옵션 수를 같이 보인다 */

@@ -11,21 +11,25 @@ import {
   type BrandTab, type InvBrand, type InvCardKey, type InventoryCards, type InventoryRow,
 } from "@/lib/inventory";
 import {
-  SHEET_COLS, SHEET_COL_LABEL, hiddenSheetCols, nextSheetSort, sheetBrandTab, sheetItems, sheetName, sortSheetRows, isSheetMuted,
+  SHEET_COLS, SHEET_COL_LABEL, hiddenSheetCols, nextSheetSort, sheetBrandTab, sheetItems, sheetName, sortSheetRows, isSheetMuted, sheetSortFor,
   type SheetColKey, type SheetSort,
 } from "@/lib/inventory-sheet";
 import { kstMonthDayTime } from "@/lib/date";
-import { expiryTitle } from "./expiry-cell";
+import { EstimateBadge, RecheckBadge, expiryTitle } from "./expiry-cell";
 import { EXPIRY_TONE, SCALE_TONE, STATUS_TONE, coupangText, coupangTitle, fmtInt, fmtManWon, fmtSpeed, md, scaleTitle, type InventoryRowX } from "./inventory-ui";
 import { InventoryDetail } from "./inventory-detail";
 
-/** 칸 너비(px). 상품명만 늘어난다. 상태·상품명은 가로로 밀어도 왼쪽에 붙어 있다 */
+/**
+ * 칸 너비(px). 상품명만 늘어난다. 상태·상품명은 가로로 밀어도 왼쪽에 붙어 있다.
+ * 숫자·상태가 말줄임으로 잘리지 않을 폭(검수 L5): 상태 「쿠팡 입고 요청」, 입고 예정 「1,200 · 12-20」, 재고 가치 1억대 「123,456,789」,
+ * 유통기한 「27-04-15 추정 재확인」·입고분만 「27-04-15 기존 재고 먼저」
+ */
 const COL_W: Record<Exclude<SheetColKey, "name">, number> = {
-  status: 84, size: 92, perDay: 64, wekeep: 64, coupang: 60, transit: 60, incoming: 92,
-  runway: 56, stockout: 56, scale: 60, cost: 70, value: 86, expiry: 88,
+  status: 104, size: 92, perDay: 64, wekeep: 64, coupang: 60, transit: 60, incoming: 108,
+  runway: 56, stockout: 56, scale: 60, cost: 76, value: 96, expiry: 144,
 };
-const NAME_MIN = 170;
-const GAP = 8;
+const NAME_MIN = 150;
+const GAP = 6;
 const PAD_X = 12;
 const NUMERIC: readonly SheetColKey[] = ["perDay", "wekeep", "coupang", "transit", "incoming", "runway", "stockout", "scale", "cost", "value", "expiry"];
 
@@ -36,10 +40,11 @@ function gridTemplate(cols: readonly SheetColKey[]): { template: string; minWidt
 }
 
 /**
- * 상태·상품명 왼쪽 고정 위치. 두 칸 배경이 틈 없이 이어지게 상태 칸은 왼쪽 여백만큼(-ml-3 pl-3), 상품명 칸은 칸 사이만큼(-ml-2 pl-2) 왼쪽으로 늘린다
+ * 상태·상품명 왼쪽 고정 위치. 두 칸 배경이 틈 없이 이어지게 상태 칸은 왼쪽 여백(PAD_X 12px)만큼(-ml-3 pl-3),
+ * 상품명 칸은 칸 사이(GAP 6px)만큼(-ml-1.5 pl-1.5) 왼쪽으로 늘린다. 둘 중 하나를 바꾸면 이 값도 같이
  */
-const STICKY_LEFT: Partial<Record<SheetColKey, number>> = { status: 0, name: PAD_X + COL_W.status + GAP - 8 };
-const STICKY_PAD: Partial<Record<SheetColKey, string>> = { status: "-ml-3 pl-3", name: "-ml-2 pl-2" };
+const STICKY_LEFT: Partial<Record<SheetColKey, number>> = { status: 0, name: PAD_X + COL_W.status };
+const STICKY_PAD: Partial<Record<SheetColKey, string>> = { status: "-ml-3 pl-3", name: "-ml-1.5 pl-1.5" };
 
 // ── 한 줄 요약 ──
 type ReadyData = { as_of: string | null; daily_through: string | null; coupang_rg?: { date: string; fresh: boolean } | null;
@@ -103,9 +108,12 @@ export function SheetTable({ rows, tabRows, tabs, own, activeTab, asOf }: {
   tabRows: readonly InventoryRowX[];
   tabs: readonly BrandTab[]; own: readonly string[]; activeTab: string; asOf: string | null;
 }) {
-  const [sort, setSort] = useState<SheetSort | null>(null);
+  const [sortState, setSort] = useState<SheetSort | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const hidden = useMemo(() => hiddenSheetCols(tabRows), [tabRows]);
+  // 탭을 바꿔 정렬하던 칸이 숨으면 제품 순서로 되돌린다(검수 L6). 그리는 값은 바로 거르고 상태도 비운다
+  const sort = sheetSortFor(sortState, hidden);
+  useEffect(() => { if (sortState && !sort) setSort(null); }, [sortState, sort]);
   const cols = useMemo(() => SHEET_COLS.filter((k) => !hidden.includes(k)), [hidden]);
   const { template, minWidth } = useMemo(() => gridTemplate(cols), [cols]);
   const brandOf = useCallback((r: InventoryRow) => sheetBrandTab(r, tabs, own), [tabs, own]);
@@ -118,7 +126,12 @@ export function SheetTable({ rows, tabRows, tabs, own, activeTab, asOf }: {
   const head = useRef<HTMLDivElement | null>(null);
   const body = useRef<HTMLDivElement | null>(null);
   const [visW, setVisW] = useState<number | null>(null);
-  const onScroll = useCallback(() => { if (head.current && body.current) head.current.scrollLeft = body.current.scrollLeft; }, []);
+  // 양방향(검수 M3): 본문을 밀면 머리, 머리를 밀면(가로 휠·터치패드) 본문. 값이 같으면 쓰지 않아 서로 다시 부르는 고리가 없다
+  const syncFrom = useCallback((from: HTMLDivElement | null, to: HTMLDivElement | null) => {
+    if (from && to && to.scrollLeft !== from.scrollLeft) to.scrollLeft = from.scrollLeft;
+  }, []);
+  const onBodyScroll = useCallback(() => syncFrom(body.current, head.current), [syncFrom]);
+  const onHeadScroll = useCallback(() => syncFrom(head.current, body.current), [syncFrom]);
   useEffect(() => {
     const el = body.current;
     if (!el) return;
@@ -143,8 +156,9 @@ export function SheetTable({ rows, tabRows, tabs, own, activeTab, asOf }: {
         <span className="ml-auto num">{rows.length}개</span>
       </div>
 
-      {/* 머리: 화면 위에 붙는다. 가로 스크롤은 본문을 따라간다 */}
-      <div ref={head} className="sticky top-0 z-20 overflow-hidden bg-muted border-b">
+      {/* 머리: 화면 위에 붙는다. 가로 위치는 본문과 양방향으로 맞춘다(머리 스크롤바는 숨김) */}
+      <div ref={head} onScroll={onHeadScroll}
+        className="sticky top-0 z-20 overflow-x-auto overscroll-x-contain bg-muted border-b [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         <div className="grid items-center h-8 text-[12px] text-muted-foreground" style={grid}>
           {cols.map((k) => {
             const on = sort?.key === k;
@@ -162,7 +176,7 @@ export function SheetTable({ rows, tabRows, tabs, own, activeTab, asOf }: {
         </div>
       </div>
 
-      <div ref={body} onScroll={onScroll} className="overflow-x-auto">
+      <div ref={body} onScroll={onBodyScroll} className="overflow-x-auto">
         <div style={{ minWidth }}>
           {items.length === 0 && <p className="px-3 py-3 text-[13px] text-muted-foreground">해당 상품 없음</p>}
           {items.map((it) => {
@@ -203,7 +217,7 @@ function headTitle(k: SheetColKey): string | undefined {
     case "scale": return "최근 90일 판매 매출 기준 ABC 등급";
     case "cost": return "개당 원가(원)";
     case "value": return "원가 × 재고(원)";
-    case "expiry": return "지금 출고분 기준 가장 빠른 유통기한(연도 두 자리). 「추정」 = 선입선출 계산으로 올린 날짜";
+    case "expiry": return "지금 출고분 기준 가장 빠른 유통기한(연도 두 자리). 「추정」 = 선입선출 계산으로 올린 날짜, 「재확인」 = 확인일 30일 넘음, 회색 「기존 재고 먼저」 = 입고분만 원장에 있음";
     default: return "누르면 이 칸으로 정렬, 한 번 더 누르면 반대, 또 누르면 제품 순서";
   }
 }
@@ -327,15 +341,30 @@ function ScaleChip({ row }: { row: InventoryRow }) {
   );
 }
 
+/**
+ * 유통기한 한 줄. 판정은 「제품별」 ExpiryCell(expiry-cell.tsx)과 같다: 지금 출고분 날짜(색) · 「추정」 · 「재확인」,
+ * 지금 출고분이 없고 입고분만 있으면 회색 입고분 날짜 + 「기존 재고 먼저」. 둘 다 있으면 입고분은 「+입고분」으로 줄이고 전부는 마우스 올림
+ */
 function ExpiryShort({ row }: { row: InventoryRowX }) {
   const e = row.expiry;
-  if (!e?.primary) {
+  if (!e || (!e.primary && !e.incoming)) {
     return <span className="text-muted-foreground" title={e ? expiryTitle(e) : "유통기한 원장에 없음"}>-</span>;
   }
   return (
-    <span className="inline-flex items-center gap-1 justify-end" title={expiryTitle(e)}>
-      <span style={{ color: e.tone ? EXPIRY_TONE[e.tone].color : undefined }}>{e.primary.expiry.slice(2)}</span>
-      {e.promoted === "fifo" && <span className="px-0.5 rounded border border-dashed text-[10px] leading-4 text-muted-foreground">추정</span>}
+    <span className="inline-flex items-center gap-1 justify-end whitespace-nowrap" title={expiryTitle(e)}>
+      {e.primary ? (
+        <>
+          <span style={{ color: e.tone ? EXPIRY_TONE[e.tone].color : undefined }}>{e.primary.expiry.slice(2)}</span>
+          {e.promoted === "fifo" && <EstimateBadge />}
+          {e.incoming && <span className="text-[10px] text-muted-foreground">+입고분</span>}
+        </>
+      ) : (
+        <>
+          <span className="text-muted-foreground">{e.incoming!.expiry.slice(2)}</span>
+          <span className="px-1 rounded border border-dashed text-[10px] leading-4 text-muted-foreground">기존 재고 먼저</span>
+        </>
+      )}
+      {e.recheck && <RecheckBadge />}
     </span>
   );
 }
@@ -350,7 +379,7 @@ export function InventoryLoading() {
       {widths.map((w, i) => (
         <div key={i} className="flex items-center gap-3 px-3 h-7 border-t first:border-t-0">
           <span className="h-3.5 w-14 rounded bg-muted animate-pulse" />
-          <span className="h-3.5 rounded bg-muted animate-pulse" style={{ width: `calc(${w} - 18rem)` }} />
+          <span className="h-3.5 rounded bg-muted animate-pulse" style={{ width: `max(2rem, calc(${w} - 18rem))` }} />
           <span className="ml-auto h-3.5 w-10 rounded bg-muted animate-pulse" />
           <span className="h-3.5 w-10 rounded bg-muted animate-pulse" />
           <span className="h-3.5 w-16 rounded bg-muted animate-pulse" />

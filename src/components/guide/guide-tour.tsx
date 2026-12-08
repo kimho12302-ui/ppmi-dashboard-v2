@@ -15,6 +15,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { TourStep } from "@/lib/guides";
+import { tourStillLoading } from "@/lib/guides/tour-loading";
 import { RichText } from "./rich-text";
 
 const MARGIN = 8; // 말풍선과 화면 가장자리 사이
@@ -61,12 +62,9 @@ function visibleSteps(steps: TourStep[]): TourStep[] {
   return steps.some((s) => s.target !== "") ? [LOADING] : [READY];
 }
 
-/** 화면 요소를 짚는 단계 중 지금 보이는 게 절반 미만이면 아직 화면을 그리는 중으로 본다 */
+/** 화면 요소를 짚는 단계 중 지금 보이는 게 절반 미만이면 아직 화면을 그리는 중으로 본다(한 보기에서만 있는 optional 단계는 세지 않음) */
 function stillLoading(steps: TourStep[]): boolean {
-  const targets = steps.filter((s) => s.target !== "");
-  if (targets.length === 0) return false;
-  const seen = targets.filter((s) => findTarget(s.target) !== null).length;
-  return seen * 2 < targets.length;
+  return tourStillLoading(steps, (t) => findTarget(t) !== null);
 }
 
 /** 링이 화면 밖으로 잘리지 않게 2px 안쪽으로 당긴다 */

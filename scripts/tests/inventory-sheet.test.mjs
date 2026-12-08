@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  parseSize, sheetName, sheetSortHead, compareSize, sortSheetRows, nextSheetSort, hiddenSheetCols, sheetItems, sheetBrandTab, isSheetMuted,
+  parseSize, parseSizeNumber, sheetName, sheetSortHead, compareSize, sheetExpiryDate, sheetSortFor, parseInvView, sortSheetRows, nextSheetSort, hiddenSheetCols, sheetItems, sheetBrandTab, isSheetMuted,
 } from "../../src/lib/inventory-sheet.ts";
 import { buildBrandTabs, ownSaipTabs } from "../../src/lib/inventory.ts";
 
@@ -52,7 +52,7 @@ test("제품 순서: 브랜드(탭 순서) → 제품명 → 용량 작은 순, 
   const { tabs, own } = tabsFor(rows);
   const order = (r) => sheetBrandTab(r, tabs, own).order;
   assert.deepEqual(sortSheetRows(rows, null, order).map((r) => r.sku_no), ["N1", "Q", "P100", "P25", "P7", "P12", "V", "I"]);
-  // 한국어 정렬이라 한글 이름(퀴노아)이 영문(N&D)보다 앞
+  // 「N&D 펌킨 …」은 정렬할 때 앞 「N&D」를 떼어 「펌킨」(ㅍ)으로 보므로 「퀴노아」(ㅋ) 뒤에 온다(sheetSortHead)
   // 원래 배열은 그대로
   assert.equal(rows[0].sku_no, "P12");
 });
@@ -87,7 +87,7 @@ test("칸 정렬: 용량은 숫자 환산, 상태는 급한 순", () => {
 });
 
 test("빈 칸 숨김: 탭에서 전부 0·빈 칸이면 숨기고, 쿠팡 미입력은 값으로 본다", () => {
-  const saip = [row("A", "가 1kg"), row("B", "나 2kg", { coupang: 0, transit: 0, internal: 0 })];
+  const saip = [row("A", "가 1kg"), row("B", "나 2kg", { transit: 0, internal: 0 })];
   assert.deepEqual(hiddenSheetCols(saip), ["coupang", "transit", "incoming", "expiry"]);
   const nutty = [row("N", "너티 바삭", { brand: "nutty", coupang: null, coupang_missing: true, incoming: { qty: 5, expected_at: "2026-12-20" } })];
   assert.deepEqual(hiddenSheetCols(nutty), ["size", "transit", "expiry"]);
@@ -130,4 +130,57 @@ test("실데이터 이름(2026-12-08): 앞 공급사·N&D 표기를 떼고 정�
   ];
   assert.deepEqual(sortSheetRows(rows, null, () => 0).map((r) => r.sku_no), ["D", "C", "A", "E", "F", "B", "G"]);
   assert.equal(sheetName(rows[0]).head, "파미나 N&D 펌킨 독 닭고기&석류");
+});
+
+test("쿠팡 칸: 탭 전체가 쿠팡 0 이어도(재고 소진) 숨기지 않는다, 입고 중만 있어도 보인다(검수 M1)", () => {
+  const allZero = [row("A", "가 1kg", { coupang: 0 }), row("B", "나 1kg", { coupang: 0 })];
+  assert.equal(hiddenSheetCols(allZero).includes("coupang"), false);
+  const inboundOnly = [row("A", "가 1kg", { coupang: null, coupang_inbound: 24 })];
+  assert.equal(hiddenSheetCols(inboundOnly).includes("coupang"), false);
+  const none = [row("A", "가 1kg", { coupang: null, coupang_inbound: null })];
+  assert.equal(hiddenSheetCols(none).includes("coupang"), true);
+});
+
+test("유통기한 칸: 입고분만 있는 상품도 날짜가 있고, 그런 탭에서도 칸이 숨지 않는다(검수 M2)", () => {
+  const lot = (d) => ({ expiry: d, after_existing: true });
+  const incomingOnly = row("A", "가 1kg", { expiry: { primary: null, incoming: lot("2027-04-15"), lots: [], tone: null, months_left: null, recheck: false, promoted: null } });
+  assert.equal(sheetExpiryDate(incomingOnly), "2027-04-15");
+  assert.equal(hiddenSheetCols([incomingOnly]).includes("expiry"), false);
+  const both = row("B", "나 1kg", { expiry: { primary: lot("2027-01-15"), incoming: lot("2027-06-15"), lots: [], tone: "normal", months_left: 1, recheck: true, promoted: null } });
+  assert.equal(sheetExpiryDate(both), "2027-01-15");
+  assert.equal(sheetExpiryDate(row("C", "다 1kg")), null);
+  // 정렬도 보이는 날짜로
+  assert.deepEqual(sortSheetRows([incomingOnly, both, row("C", "다 1kg")], { key: "expiry", dir: "asc" }, () => 0).map((r) => r.sku_no), ["B", "A", "C"]);
+});
+
+test("공급사 접두어는 낱말 경계에서만 떼고, 「N&D펌킨」 붙여쓰기도 뗀다(검수 L2)", () => {
+  assert.equal(sheetSortHead("파미나 N&D 펌킨 독"), "펌킨 독");
+  assert.equal(sheetSortHead("파미나N&D 펌킨 독"), "펌킨 독");
+  assert.equal(sheetSortHead("N&D펌킨 독"), "펌킨 독");
+  assert.equal(sheetSortHead("파미나스 사료"), "파미나스 사료");
+  assert.equal(sheetSortHead("파미나"), "");
+  assert.equal(sheetSortHead("N&DX 라인"), "N&DX 라인");
+});
+
+test("용량: 쉼표 소수(1,5kg)와 천 단위(1,000g), 괄호 토막은 묶음 수 아님(검수 L3)", () => {
+  assert.equal(parseSizeNumber("1,5"), 1.5);
+  assert.equal(parseSizeNumber("1,000"), 1000);
+  assert.equal(parseSizeNumber("12.5"), 12.5);
+  assert.deepEqual(parseSize("1,5kg"), { amount: 1500, count: null });
+  assert.deepEqual(parseSize("1,000g"), { amount: 1000, count: null });
+  assert.deepEqual(parseSize("(3개월) 2kg"), { amount: 2000, count: null });
+  assert.deepEqual(parseSize("3개월"), { amount: null, count: null });
+  assert.deepEqual(parseSize("2kg (3개입) 2개"), { amount: 2000, count: 2 });
+  assert.deepEqual(["2kg", "1,5kg", "1,000g"].sort(compareSize), ["1,000g", "1,5kg", "2kg"]);
+});
+
+test("탭을 바꿔 정렬하던 칸이 숨으면 제품 순서로(검수 L6)", () => {
+  assert.equal(sheetSortFor({ key: "coupang", dir: "desc" }, ["coupang", "transit"]), null);
+  assert.deepEqual(sheetSortFor({ key: "value", dir: "desc" }, ["coupang"]), { key: "value", dir: "desc" });
+  assert.equal(sheetSortFor(null, ["coupang"]), null);
+});
+
+test("기억한 보기 읽기: 아는 값만, 나머지는 null(검수 L9)", () => {
+  for (const v of ["product", "sheet", "options", "price"]) assert.equal(parseInvView(v), v);
+  for (const v of [null, undefined, "", "Sheet", "table", 1, {}]) assert.equal(parseInvView(v), null);
 });
