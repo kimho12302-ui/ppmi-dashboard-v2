@@ -348,6 +348,8 @@ export interface LoadedInputs {
   coupangRgError: string | null;
   /** 사입 발주 기록 읽기 상태. ok 가 아니면 한 번 발주량을 위킵 입고 기준으로만 셈(화면 경고) */
   orderLinesStatus: OrdersStatus;
+  /** input.daily 를 읽기 시작한 날(그날 포함). 유통기한 선입선출 판정이 확인일이 이 안에 드는지 본다(2026-12-08) */
+  dailyFrom: string;
   input: ComputeInput;
 }
 
@@ -392,6 +394,7 @@ export async function loadInventoryInputs(window: number): Promise<LoadedInputs>
     scaleError: scale instanceof Error ? scale.message : null,
     coupangRgError: rgError ? rgError.message : null,
     orderLinesStatus: orderLines.status,
+    dailyFrom: from,
     input: {
       snapshot, daily, map,
       stocks: pick("inventory_manual_stock", stocks, mock.stocks),

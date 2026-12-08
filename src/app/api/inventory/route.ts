@@ -5,7 +5,7 @@ import { loadInventoryInputs, loadOrderLines, loadRgOptionHistory, loadSkuDaily 
 import { buildOrderCompare } from "@/lib/inventory-order-compare";
 import { buildRgOptionChart } from "@/lib/coupang-rg-history";
 import { loadExpiryLedger } from "@/lib/review-cs";
-import { attachExpiry, unmatchedLedger } from "@/lib/inventory-expiry";
+import { attachExpiry, buildShipoutHistory, unmatchedLedger } from "@/lib/inventory-expiry";
 import { addDays, computeInventory, fillDailySeries, DEFAULT_SPEED_WINDOW, RATE_SERIES_DAYS, RATE_SERIES_LEAD, SPEED_WINDOWS, STATUS_LABEL, RG_OPTION_STATUS_LABEL } from "@/lib/inventory";
 
 // 재고 화면(/inventory) 읽기 (2026-11-10). 계산은 src/lib/inventory.ts, 원천 읽기는 src/lib/inventory-server.ts.
@@ -18,6 +18,8 @@ import { addDays, computeInventory, fillDailySeries, DEFAULT_SPEED_WINDOW, RATE_
 // 유통기한(2026-12-02): 카드·표 응답의 행마다 expiry(src/lib/inventory-expiry.ts SkuExpiry, 원장에 없으면 null)와
 //   expiry_ledger { pulled_at, rows, skipped, matched, unmatched } · expiry_error 를 붙인다. 원장은 cs_knowledge `_expiry_ledger`
 //   (관리자 키로만 읽힘). 키·표가 없으면 조용히 null, 읽기 실패면 expiry_error 와 함께 이번 응답은 캐시하지 않는다.
+//   「기존 재고 N개 먼저」 입고분은 이미 읽은 날짜별 위킵 출고로 선입선출 판정해 지금 출고분으로 올린다(2026-12-08, 로트마다 expiry.lots[].fifo).
+//   CS 쪽이 같은 판단을 쓰려면 행의 expiry.primary(지금 출고분)·incoming(입고분)을 읽으면 된다.
 
 const DETAIL_DAYS = ["30", "90", "180", "all"] as const;
 const ALL_FROM = "2026-01-01";
@@ -69,7 +71,7 @@ async function getImpl(req: NextRequest) {
     }
     const result = computeInventory(loaded.input);
     const today = kstDate();
-    const rows = attachExpiry(result.rows, expiry.ledger, today);
+    const rows = attachExpiry(result.rows, expiry.ledger, today, buildShipoutHistory(loaded.input.daily, loaded.dailyFrom));
     const ledger = expiry.ledger;
     const expiryLedger = ledger ? {
       pulled_at: ledger.pulled_at, rows: ledger.rows, skipped: ledger.skipped,

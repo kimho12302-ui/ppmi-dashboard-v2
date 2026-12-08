@@ -2,17 +2,24 @@
 // 규칙(대표 날짜·색·재확인)은 src/lib/inventory-expiry.ts. 여기는 그리기만 한다. 문구를 바꾸면 src/lib/guides/screens/inventory.ts 도 고친다.
 //   큰 글자 = 지금 출고분 기준 가장 빠른 날짜(색: 지남·임박 빨강, 6개월 안 주황)
 //   회색 보조 = 기존 재고가 먼저 나가는 입고분 「입고분 · 기존 재고 먼저」
+//     입고분은 위킵 가용 0 이거나 확인일부터 출고가 옛 재고 N개를 넘으면 큰 글자로 올라간다(선입선출, inventory-expiry.ts lotFifo, 2026-12-08)
 //   「재확인」 회색 배지 = 보이는 날짜의 확인일이 30일 넘었거나 없음
 // 자리: 아주 넓은 화면(2xl)은 표 맨 끝 칸(ExpiryCell), 그보다 좁은 넓은 화면은 상품명 아래 한 줄(ExpiryInline),
 //   휴대폰은 셋째 줄 글자(expiryMobileText). 칸을 늘 두면 1366~1440 화면에서 상품명 칸이 거의 사라진다(2026-12-02 실측 계산).
 // 행 전체가 버튼이라 누를 요소는 넣지 않는다. 로트 전부는 마우스 올림(title)과 상세(ExpiryLots)에.
-import { EXPIRY_RECHECK_DAYS, expiryToneText, lotLine, type SkuExpiry } from "@/lib/inventory-expiry";
+import { EXPIRY_RECHECK_DAYS, expiryToneText, fifoText, lotLine, type SkuExpiry } from "@/lib/inventory-expiry";
 import { EXPIRY_TONE, RECHECK_TONE } from "./inventory-ui";
+
+/** 대표 날짜가 선입선출로 올라온 입고분이면 그 이유 「 · 입고분, 옛 재고 13개 출고 끝(12-01~ 출고 15개)」, 아니면 빈 문자열 */
+export function primaryFifoNote(e: SkuExpiry): string {
+  const p = e.primary;
+  return p && p.after_existing && p.fifo?.done ? ` · 입고분, ${fifoText(p)}` : "";
+}
 
 /** 마우스 올림: 로트 전부 + 지금 나가는 기존 재고 날짜를 모르는 경우 그 뜻 */
 export function expiryTitle(e: SkuExpiry): string {
   const head = e.primary
-    ? `지금 출고분 기준 가장 빠른 유통기한 ${e.primary.expiry}${expiryToneText(e) ? ` (${expiryToneText(e)})` : ""}`
+    ? `지금 출고분 기준 가장 빠른 유통기한 ${e.primary.expiry}${expiryToneText(e) ? ` (${expiryToneText(e)})` : ""}${primaryFifoNote(e)}`
     : "원장에 있는 것은 입고분뿐입니다. 지금 나가는 기존 재고의 유통기한은 모릅니다(선입선출이라 기존 재고가 먼저 나감)";
   const recheck = e.recheck ? ` · 확인일이 ${EXPIRY_RECHECK_DAYS}일 넘었거나 없음: 답하기 전에 다시 확인` : "";
   return [`${head}${recheck}`, ...e.lots.map((l) => `- ${lotLine(l)}`)].join("\n");
@@ -89,7 +96,7 @@ export function ExpiryLots({ expiry }: { expiry: SkuExpiry }) {
   return (
     <span className="block">
       {expiry.primary
-        ? <>지금 출고분 가장 빠른 날짜 <b className="num" style={{ color: toneColor(expiry) }}>{expiry.primary.expiry}</b> {expiryToneText(expiry)}</>
+        ? <>지금 출고분 가장 빠른 날짜 <b className="num" style={{ color: toneColor(expiry) }}>{expiry.primary.expiry}</b> {expiryToneText(expiry)}{primaryFifoNote(expiry)}</>
         : <span className="text-muted-foreground">지금 나가는 기존 재고의 유통기한은 모릅니다(선입선출)</span>}
       {expiry.recheck && <> <RecheckBadge /></>}
       {expiry.lots.map((l, i) => (

@@ -6,6 +6,10 @@
 // 표시 원칙(볼트 Work/PPMI/projects/CS-통합응대/README.md 「상품별 유통기한 표시 권장안」):
 //   지금 나가는 물건 기준 가장 빠른 날짜 하나를 크게. 기존 재고가 먼저 나가는 입고분 로트는 회색 보조로 따로.
 //   남은 기간 3개월 안 「임박」(빨강) · 6개월 안 주황 · 그 밖 기본. 확인일이 30일 넘으면 「재확인」(회색).
+// 선입선출로 올리기(2026-12-08 김호 「고쳐」): 「기존 재고 N개 먼저」 입고분은 둘 중 하나면 지금 출고분으로 올린다.
+//   (1) 위킵 가용 0 이하(12-02, 문구가 낡았으니 재확인)
+//   (2) 그 줄 확인일부터 그 SKU 위킵 출고 합이 N 이상(옛 재고가 다 나감, lotFifo). 옛 재고가 다 팔리기 전에 다음 입고가 또 들어오면
+//       가용이 0 이 안 돼 (1)만으로는 다 팔린 뒤에도 입고분(회색)으로 남던 것을 고친다. 판정은 화면에서만, 원장 시트는 그대로 둔다
 //
 // 읽는 쪽: /api/inventory(재고 행에 expiry 를 붙임), 재고 화면, scripts/tests/inventory-expiry.test.mjs.
 // 이 파일은 순수 함수만 둔다(서버 모듈 import 금지, 브라우저 번들에도 들어간다). 날짜 계산은 inventory.ts 것을 쓴다.
@@ -29,8 +33,33 @@ export interface ExpiryLot {
   qty: string | null;
   memo: string | null;
   name: string | null;
-  /** 「기존 재고 N개 먼저 출고」 같은 입고분: 지금 나가는 물건이 아니다(선입선출) */
+  /** 「기존 재고 N개 먼저 출고」 같은 입고분: 지금 나가는 물건이 아니다(선입선출). 원장 문구 그대로의 사실(판정 결과는 fifo) */
   after_existing: boolean;
+  /**
+   * 선입선출 판정(summarizeExpiry 가 붙임). after_existing 로트만 값이 있고, N 을 못 읽었거나 확인일이 없거나
+   * 날짜별 출고 기록 창 밖이거나 출고 기록을 안 넘겼으면 null(모름: 전처럼 가용 0 규칙만 씀). 원장을 막 읽은 로트에는 없다
+   */
+  fifo?: LotFifo | null;
+}
+
+/** 「기존 재고 N개 먼저」 로트 하나의 선입선출 판정 */
+export interface LotFifo {
+  /** 위치 문구의 N: 확인일 기준 이 로트 앞에 있던 옛 재고 */
+  ahead: number;
+  /** 출고를 세기 시작한 날(= 확인일, 그날 출고 포함) */
+  since: string;
+  /** since 부터 읽은 기록 끝까지 그 SKU 위킵 출고 합 */
+  shipped: number;
+  /** shipped >= ahead: 옛 재고가 다 나가 이 로트가 지금 출고분 */
+  done: boolean;
+}
+
+/** 날짜별 위킵 출고(재고 API 가 이미 읽은 raw_wekeep_daily). attachExpiry 에 넘긴다 */
+export interface ShipoutHistory {
+  /** 날짜별 기록을 읽기 시작한 날(그날 포함). 확인일이 이보다 앞이면 그 사이 출고를 몰라 판정하지 않는다 */
+  from: string;
+  /** SKU 번호 → 날짜별 출고(같은 날 두 행이면 둘 다 들어 있어도 됨, 더해서 센다) */
+  bySku: Map<string, { ymd: string; qty: number }[]>;
 }
 
 export type ExpiryTone = "past" | "soon" | "warn" | "normal";
@@ -76,6 +105,46 @@ export function barcodeKey(v: unknown): string | null {
 /** 「입고 예정 · 기존 재고 13개 먼저 출고」처럼 기존 재고가 먼저 나가는 입고분인가. 모르는 문구는 지금 출고분으로 본다 */
 export function isAfterExisting(location: string | null | undefined): boolean {
   return typeof location === "string" && /기존\s*재고.*먼저/.test(location);
+}
+
+/** 「기존 재고 13개 먼저 출고」의 13(쉼표 허용). 입고분 문구가 아니거나 개수를 못 읽으면 null */
+export function oldStockAhead(location: string | null | undefined): number | null {
+  if (!isAfterExisting(location)) return null;
+  const m = /기존\s*재고\s*([\d,]+)\s*개/.exec(location as string);
+  if (!m) return null;
+  const n = Number(m[1].replace(/,/g, ""));
+  return Number.isInteger(n) && n >= 0 ? n : null;
+}
+
+/** 재고 API 가 읽은 날짜별 행을 SKU 별 출고로 묶는다(새 Map). from = 읽기 시작한 날 */
+export function buildShipoutHistory(daily: readonly { ymd: string; sku_no: string; shipout_qty: number }[], from: string): ShipoutHistory {
+  const bySku = new Map<string, { ymd: string; qty: number }[]>();
+  for (const r of daily) {
+    const qty = Number(r.shipout_qty) || 0;
+    if (!r.sku_no || !isRealDate(r.ymd) || qty === 0) continue;
+    const prev = bySku.get(r.sku_no);
+    bySku.set(r.sku_no, prev ? [...prev, { ymd: r.ymd, qty }] : [{ ymd: r.ymd, qty }]);
+  }
+  return { from, bySku };
+}
+
+/**
+ * 「기존 재고 N개 먼저」 로트의 선입선출 판정. 확인일부터 그 SKU 출고 합이 N 이상이면 옛 재고가 다 나갔다(done).
+ * 확인일 당일 출고도 센다. 근거:
+ *   - 「입고됨(MM-DD) · 기존 재고 N개 먼저」(볼트 expiry_from_orders.py location_text)의 N 은 /api/inventory?sku= 날짜별 기록
+ *     (끝 = 어제)으로 셈한 값이라 확인일(= 적은 날) 당일 출고가 N 에 아직 안 빠져 있다
+ *   - 「입고 예정 · 기존 재고 N개 먼저」는 사람이 그날 아침 위킵 수집(07:36) 가용을 보고 적은 줄로 본다. 그날 출고는 그 뒤에 나간다
+ *   당일을 빼면 하루 늦게 올리고, 넣으면 적은 시각이 출고 뒤였을 때 하루 일찍 올린다. 위 두 근거로 넣는다(문구에 「약」을 붙인다)
+ * 반품 입고는 어느 로트로 돌아오는지 몰라 빼지 않는다. 모르면(문구·확인일·기록 창) null
+ */
+export function lotFifo(lot: Pick<ExpiryLot, "after_existing" | "location" | "checked_at">, shipouts: readonly { ymd: string; qty: number }[] | null | undefined,
+  from: string | null | undefined): LotFifo | null {
+  if (!lot.after_existing || !shipouts || !from || !isRealDate(from)) return null;
+  const ahead = oldStockAhead(lot.location);
+  const since = lot.checked_at;
+  if (ahead === null || !since || !isRealDate(since) || since < from) return null;
+  const shipped = shipouts.reduce((a, s) => (s.ymd >= since ? a + s.qty : a), 0);
+  return { ahead, since, shipped, done: shipped >= ahead };
 }
 
 /** 사람이 시트에 적은 날짜를 ISO 로(12-02 검수: 「2027.05.11」·「2027/5/11」·「2027-5-11」이 조용히 버려지던 것). 못 읽으면 원문 그대로 */
@@ -164,14 +233,24 @@ export function needsRecheck(checkedAt: string | null, today: string): boolean {
 const earliest = (lots: readonly ExpiryLot[]): ExpiryLot | null =>
   lots.reduce<ExpiryLot | null>((best, l) => (!best || l.expiry < best.expiry ? l : best), null);
 
-/** 로트들을 행 하나의 요약으로. 로트가 없으면 null */
-export function summarizeExpiry(lots: readonly ExpiryLot[] | null | undefined, today: string, available?: number | null): SkuExpiry | null {
+/** summarizeExpiry 선입선출 재료: 날짜별 기록 시작일과 그 SKU 출고 */
+export interface FifoInput {
+  from: string;
+  shipouts: readonly { ymd: string; qty: number }[];
+}
+
+/** 로트들을 행 하나의 요약으로. 로트가 없으면 null. fifo 를 안 주면 선입선출 판정 없이 가용 0 규칙만 쓴다(12-02 동작) */
+export function summarizeExpiry(lots: readonly ExpiryLot[] | null | undefined, today: string, available?: number | null, fifo?: FifoInput | null): SkuExpiry | null {
   if (!lots || lots.length === 0) return null;
-  const sorted = [...lots].sort((a, b) => (a.expiry < b.expiry ? -1 : a.expiry > b.expiry ? 1 : 0));
+  const sorted = [...lots]
+    .sort((a, b) => (a.expiry < b.expiry ? -1 : a.expiry > b.expiry ? 1 : 0))
+    .map((l) => ({ ...l, fifo: lotFifo(l, fifo?.shipouts, fifo?.from) }));
   // 「기존 재고 먼저」인데 위킵 가용이 0이면 기존 재고는 다 나갔다(12-02 검수): 입고분을 지금 출고분으로 올리고, 문구가 낡았으니 재확인
   const stale = typeof available === "number" && available <= 0 && sorted.some((l) => l.after_existing);
-  const primary = earliest(sorted.filter((l) => stale || !l.after_existing));
-  const incoming = stale ? null : earliest(sorted.filter((l) => l.after_existing));
+  // 확인일부터 출고가 N 을 넘은 입고분도 지금 출고분(12-08). 이유는 로트 줄(lotLine)에 보이므로 재확인은 강제하지 않는다
+  const current = (l: ExpiryLot) => stale || !l.after_existing || !!l.fifo?.done;
+  const primary = earliest(sorted.filter(current));
+  const incoming = earliest(sorted.filter((l) => !current(l)));
   const shown = primary ?? incoming;
   return {
     primary,
@@ -183,12 +262,16 @@ export function summarizeExpiry(lots: readonly ExpiryLot[] | null | undefined, t
   };
 }
 
-/** 재고 행마다 바코드로 원장을 찾아 expiry 를 붙인다(새 배열·새 객체). 원장이 없으면 전부 null */
-export function attachExpiry<T extends { barcode: string | null; available?: number | null }>(rows: readonly T[], ledger: ExpiryLedger | null, today: string):
-  (T & { expiry: SkuExpiry | null })[] {
+/**
+ * 재고 행마다 바코드로 원장을 찾아 expiry 를 붙인다(새 배열·새 객체). 원장이 없으면 전부 null.
+ * history(날짜별 위킵 출고)를 주면 행의 sku_no 로 선입선출 판정을 한다. 없거나 sku_no 가 없으면 가용 0 규칙만
+ */
+export function attachExpiry<T extends { barcode: string | null; available?: number | null; sku_no?: string | null }>(rows: readonly T[], ledger: ExpiryLedger | null, today: string,
+  history?: ShipoutHistory | null): (T & { expiry: SkuExpiry | null })[] {
   return rows.map((r) => {
     const key = ledger ? barcodeKey(r.barcode) : null;
-    return { ...r, expiry: key && ledger ? summarizeExpiry(ledger.byBarcode.get(key), today, r.available) : null };
+    const fifo = history && r.sku_no ? { from: history.from, shipouts: history.bySku.get(r.sku_no) ?? [] } : null;
+    return { ...r, expiry: key && ledger ? summarizeExpiry(ledger.byBarcode.get(key), today, r.available, fifo) : null };
   });
 }
 
@@ -202,11 +285,25 @@ export function unmatchedLedger(rows: readonly { barcode: string | null }[], led
   return out;
 }
 
-/** 로트 한 줄 설명(마우스 올림·상세): 「2027-12-15 · 입고분(기존 재고 먼저) · 공급사 명세서 · 12-01 확인 · 40개 · 위치 문구」 */
+const mmdd = (ymd: string) => ymd.slice(5);
+
+/**
+ * 선입선출 판정 글자. 다 나갔으면 「옛 재고 13개 출고 끝(12-01~ 출고 15개)」, 아직이면 「옛 재고 남은 약 5개」, 모르면 빈 문자열.
+ * 「약」: 확인일 당일 출고를 넣어 센 값이고 반품은 빼지 않는다(lotFifo)
+ */
+export function fifoText(l: Pick<ExpiryLot, "fifo">): string {
+  const f = l.fifo;
+  if (!f) return "";
+  return f.done ? `옛 재고 ${f.ahead}개 출고 끝(${mmdd(f.since)}~ 출고 ${f.shipped}개)` : `옛 재고 남은 약 ${f.ahead - f.shipped}개`;
+}
+
+/** 로트 한 줄 설명(마우스 올림·상세): 「2027-12-15 · 입고분(기존 재고 먼저) · 옛 재고 남은 약 5개 · 공급사 명세서 · 12-01 확인 · 40개 · 위치 문구」 */
 export function lotLine(l: ExpiryLot): string {
+  const drained = l.after_existing && !!l.fifo?.done;
   return [
     l.expiry,
-    l.after_existing ? "입고분(기존 재고 먼저)" : null,
+    drained ? "지금 출고분(선입선출)" : l.after_existing ? "입고분(기존 재고 먼저)" : null,
+    l.after_existing ? fifoText(l) || null : null,
     l.source,
     l.checked_at ? `${l.checked_at} 확인` : "확인일 없음",
     l.qty ? `${l.qty}개` : null,

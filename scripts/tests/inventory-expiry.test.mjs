@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   addMonths, attachExpiry, barcodeKey, expiryTone, expiryToneText, isAfterExisting, monthsLeft, needsRecheck, parseExpiryLedger,
-  summarizeExpiry, unmatchedLedger, EXPIRY_LEDGER_KEY, normalizeDate,
+  summarizeExpiry, unmatchedLedger, EXPIRY_LEDGER_KEY, normalizeDate, oldStockAhead, lotFifo, buildShipoutHistory, fifoText, lotLine,
 } from "../../src/lib/inventory-expiry.ts";
 import { isInternalKnowledgeKey } from "../../src/lib/review-cs-links.ts";
 
@@ -146,4 +146,131 @@ test("유통기한: 기존 재고 먼저 입고분은 가용 0이면 지금 출�
   assert.equal(left.primary, null); assert.ok(left.incoming);
   const gone = summarizeExpiry(lots, TODAY, 0);
   assert.ok(gone.primary); assert.equal(gone.incoming, null); assert.equal(gone.recheck, true);
+});
+
+// ── 선입선출로 올리기(2026-12-08 김호 「고쳐」) ──
+// 기존 재고 13개 먼저(확인 12-01)인 입고분. 출고는 SKU 의 날짜별 기록, 기록 창은 2026-06-01 부터
+const FROM = "2026-06-01";
+const lots13 = () => parseExpiryLedger({ rows: [row({})] }).byBarcode.get("8010276036520");
+const ship = (pairs) => pairs.map(([ymd, qty]) => ({ ymd, qty }));
+
+test("선입선출: 위치 문구의 N 읽기(쉼표·0개·입고됨 줄), 못 읽으면 null", () => {
+  assert.equal(oldStockAhead("입고 예정 · 기존 재고 13개 먼저 출고"), 13);
+  assert.equal(oldStockAhead("입고됨(12-04) · 기존 재고 8개 먼저 출고"), 8);
+  assert.equal(oldStockAhead("입고 예정 · 기존 재고 1,005개 먼저 출고"), 1005);
+  assert.equal(oldStockAhead("기존 재고 0개 먼저 출고"), 0);
+  assert.equal(oldStockAhead("기존 재고 먼저 출고"), null);
+  assert.equal(oldStockAhead("기존 재고 몇 개 먼저 출고"), null);
+  assert.equal(oldStockAhead("다음 출고분(지금 위킵 재고 0)"), null);
+  assert.equal(oldStockAhead("입고됨(11-30)"), null);
+  assert.equal(oldStockAhead(null), null);
+});
+
+test("선입선출: 확인일부터 출고 합이 N 미만이면 입고분 그대로, 남은 약 n개", () => {
+  const e = summarizeExpiry(lots13(), TODAY, 30, { from: FROM, shipouts: ship([["2026-11-30", 50], ["2026-12-01", 4], ["2026-12-02", 8]]) });
+  assert.equal(e.primary, null);
+  assert.equal(e.incoming.expiry, "2027-12-15");
+  assert.deepEqual(e.incoming.fifo, { ahead: 13, since: "2026-12-01", shipped: 12, done: false });
+  assert.equal(fifoText(e.incoming), "옛 재고 남은 약 1개");
+  assert.match(lotLine(e.lots[0]), /입고분\(기존 재고 먼저\) · 옛 재고 남은 약 1개/);
+  assert.equal(e.recheck, false);
+});
+
+test("선입선출: 출고 합이 N 과 같으면 다 나간 것(지금 출고분), 이유 글자", () => {
+  const e = summarizeExpiry(lots13(), TODAY, 30, { from: FROM, shipouts: ship([["2026-12-01", 5], ["2026-12-02", 8]]) });
+  assert.equal(e.primary.expiry, "2027-12-15");
+  assert.equal(e.incoming, null);
+  assert.equal(e.tone, "normal");
+  assert.equal(e.months_left, 12);
+  // 가용 0 규칙과 달리 재확인을 강제하지 않는다(이유가 로트 줄에 보임). 확인일 12-01 이라 재확인 아님
+  assert.equal(e.recheck, false);
+  assert.equal(fifoText(e.primary), "옛 재고 13개 출고 끝(12-01~ 출고 13개)");
+  assert.match(lotLine(e.primary), /^2027-12-15 · 지금 출고분\(선입선출\) · 옛 재고 13개 출고 끝\(12-01~ 출고 13개\) · /);
+});
+
+test("선입선출: 출고 합이 N 보다 많으면 지금 출고분", () => {
+  const e = summarizeExpiry(lots13(), TODAY, 30, { from: FROM, shipouts: ship([["2026-12-02", 20]]) });
+  assert.equal(e.primary.expiry, "2027-12-15");
+  assert.equal(e.primary.fifo.shipped, 20);
+  assert.equal(e.primary.fifo.done, true);
+});
+
+test("선입선출: 확인일 당일 출고는 세고, 그 전날 출고는 안 센다", () => {
+  const sameDay = summarizeExpiry(lots13(), TODAY, 30, { from: FROM, shipouts: ship([["2026-12-01", 13]]) });
+  assert.equal(sameDay.primary.expiry, "2027-12-15");
+  const dayBefore = summarizeExpiry(lots13(), TODAY, 30, { from: FROM, shipouts: ship([["2026-11-30", 13]]) });
+  assert.equal(dayBefore.primary, null);
+  assert.equal(dayBefore.incoming.fifo.shipped, 0);
+  assert.equal(fifoText(dayBefore.incoming), "옛 재고 남은 약 13개");
+});
+
+test("선입선출: 확인일이 기록 창 밖이면 모름(전 동작: 입고분 그대로)", () => {
+  const e = summarizeExpiry(lots13(), TODAY, 30, { from: "2026-12-02", shipouts: ship([["2026-12-02", 100]]) });
+  assert.equal(e.primary, null);
+  assert.equal(e.incoming.fifo, null);
+  assert.equal(fifoText(e.incoming), "");
+  assert.equal(lotFifo({ after_existing: true, location: AFTER, checked_at: "2026-12-01" }, [], "2026-12-01").shipped, 0);
+  assert.equal(lotFifo({ after_existing: true, location: AFTER, checked_at: "2026-12-01" }, [], "2026-12-02"), null);
+});
+
+test("선입선출: N 을 못 읽거나 확인일이 없거나 출고 기록을 안 주면 모름", () => {
+  const noN = parseExpiryLedger({ rows: [row({ location: "입고 예정 · 기존 재고 먼저 출고" })] }).byBarcode.get("8010276036520");
+  const e1 = summarizeExpiry(noN, TODAY, 30, { from: FROM, shipouts: ship([["2026-12-02", 500]]) });
+  assert.equal(e1.primary, null); assert.equal(e1.incoming.fifo, null);
+  const noDate = parseExpiryLedger({ rows: [row({ checked_at: "" })] }).byBarcode.get("8010276036520");
+  const e2 = summarizeExpiry(noDate, TODAY, 30, { from: FROM, shipouts: ship([["2026-12-02", 500]]) });
+  assert.equal(e2.primary, null); assert.equal(e2.incoming.fifo, null);
+  const e3 = summarizeExpiry(lots13(), TODAY, 30);
+  assert.equal(e3.primary, null); assert.equal(e3.incoming.fifo, null);
+  // 지금 출고분 로트에는 판정을 붙이지 않는다
+  const now = summarizeExpiry(parseExpiryLedger({ rows: [row({ location: NEXT })] }).byBarcode.get("8010276036520"), TODAY, 30, { from: FROM, shipouts: [] });
+  assert.equal(now.primary.fifo, null);
+});
+
+test("선입선출: 가용 0 규칙은 그대로(출고가 모자라도 올리고 재확인)", () => {
+  const e = summarizeExpiry(lots13(), TODAY, 0, { from: FROM, shipouts: ship([["2026-12-02", 2]]) });
+  assert.equal(e.primary.expiry, "2027-12-15");
+  assert.equal(e.incoming, null);
+  assert.equal(e.recheck, true);
+  assert.equal(e.primary.fifo.done, false);
+});
+
+test("선입선출: 입고분 로트가 여럿이면 로트마다 따로 판정", () => {
+  const lots = parseExpiryLedger({ rows: [
+    row({ expiry: "2027-06-01", location: "입고됨(12-04) · 기존 재고 8개 먼저 출고", checked_at: "2026-12-04" }),
+    row({ expiry: "2027-12-15", location: "입고 예정 · 기존 재고 30개 먼저 출고", checked_at: "2026-12-05" }),
+  ] }).byBarcode.get("8010276036520");
+  const today = "2026-12-08";
+  // 12-04 부터 10개(8개 넘음), 12-05 부터 9개(30개 안 됨)
+  const e = summarizeExpiry(lots, today, 40, { from: FROM, shipouts: ship([["2026-12-03", 50], ["2026-12-04", 1], ["2026-12-06", 9]]) });
+  assert.equal(e.primary.expiry, "2027-06-01");
+  assert.equal(e.incoming.expiry, "2027-12-15");
+  assert.equal(fifoText(e.primary), "옛 재고 8개 출고 끝(12-04~ 출고 10개)");
+  assert.equal(fifoText(e.incoming), "옛 재고 남은 약 21개");
+  // 둘 다 다 나가면 둘 다 지금 출고분, 가장 빠른 날짜가 대표
+  const both = summarizeExpiry(lots, today, 40, { from: FROM, shipouts: ship([["2026-12-05", 30]]) });
+  assert.equal(both.primary.expiry, "2027-06-01");
+  assert.equal(both.incoming, null);
+});
+
+test("선입선출: 재고 행에 붙일 때 sku_no 로 출고를 찾고, 같은 날 두 줄도 더한다", () => {
+  const ledger = parseExpiryLedger({ rows: [row({})] });
+  const history = buildShipoutHistory([
+    { ymd: "2026-12-01", sku_no: "S1", shipout_qty: 7 }, { ymd: "2026-12-01", sku_no: "S1", shipout_qty: 6 },
+    { ymd: "2026-12-01", sku_no: "S2", shipout_qty: 99 }, { ymd: "2026-12-02", sku_no: "S1", shipout_qty: 0 },
+  ], FROM);
+  assert.equal(history.bySku.get("S1").length, 2);
+  const out = attachExpiry([
+    { sku_no: "S1", barcode: "8010276036520", available: 30 },
+    { sku_no: "S3", barcode: "8010276036520", available: 30 },
+    { barcode: "8010276036520", available: 30 },
+  ], ledger, TODAY, history);
+  assert.equal(out[0].expiry.primary.expiry, "2027-12-15");
+  assert.equal(out[1].expiry.primary, null); // 출고 기록 없음 = 0개 출고
+  assert.equal(out[1].expiry.incoming.fifo.shipped, 0);
+  assert.equal(out[2].expiry.incoming.fifo, null); // sku_no 없음 = 모름
+  // history 없이 부르면 12-02 동작 그대로
+  assert.equal(attachExpiry([{ sku_no: "S1", barcode: "8010276036520", available: 30 }], ledger, TODAY)[0].expiry.primary, null);
+  // 원장 로트는 그대로(새 객체로만 판정이 붙음)
+  assert.equal("fifo" in ledger.byBarcode.get("8010276036520")[0], false);
 });
