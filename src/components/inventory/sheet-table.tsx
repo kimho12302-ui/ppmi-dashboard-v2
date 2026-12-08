@@ -15,19 +15,23 @@ import {
   type SheetColKey, type SheetSort,
 } from "@/lib/inventory-sheet";
 import { kstMonthDayTime } from "@/lib/date";
-import { EstimateBadge, RecheckBadge, expiryTitle } from "./expiry-cell";
-import { EXPIRY_TONE, SCALE_TONE, STATUS_TONE, coupangText, coupangTitle, fmtInt, fmtManWon, fmtSpeed, md, scaleTitle, type InventoryRowX } from "./inventory-ui";
+import { expiryTitle } from "./expiry-cell";
+import { EXPIRY_TONE, RECHECK_TONE, SCALE_TONE, STATUS_TONE, coupangText, coupangTitle, fmtInt, fmtManWon, fmtSpeed, md, scaleTitle, type InventoryRowX } from "./inventory-ui";
 import { InventoryDetail } from "./inventory-detail";
 
 /**
  * 칸 너비(px). 상품명만 늘어난다. 상태·상품명은 가로로 밀어도 왼쪽에 붙어 있다.
- * 숫자·상태가 말줄임으로 잘리지 않을 폭(검수 L5): 상태 「쿠팡 입고 요청」, 입고 예정 「1,200 · 12-20」, 재고 가치 1억대 「123,456,789」,
- * 유통기한 「27-04-15 추정 재확인」·입고분만 「27-04-15 기존 재고 먼저」
+ * 숫자·상태가 말줄임으로 잘리지 않을 폭(검수 L5): 상태 「쿠팡 입고 요청」, 입고 예정 「1,200 · 12-20」, 재고 가치 1억대 「123,456,789」.
+ * 상품명이 1440 전체 탭에서 230px 이상 되게(검수 회귀, 2026-12-08): 판매 규모 머리 「규모」 40, 유통기한은 배지 대신 짧은 표기 104
+ * (「≈」 추정 · 「↻」 재확인 · 「+」 입고분 더 있음 · 회색 「입고분 날짜」 = 기존 재고 먼저), 용량은 말 토막을 작게 80,
+ * 쿠팡 옵션 품절·임박 표시는 상품명 뒤에서 쿠팡 칸 숫자 앞 「●N」 으로 옮김
  */
 const COL_W: Record<Exclude<SheetColKey, "name">, number> = {
-  status: 104, size: 92, perDay: 64, wekeep: 64, coupang: 60, transit: 60, incoming: 108,
-  runway: 56, stockout: 56, scale: 60, cost: 76, value: 96, expiry: 144,
+  status: 104, size: 80, perDay: 64, wekeep: 64, coupang: 60, transit: 60, incoming: 108,
+  runway: 56, stockout: 56, scale: 40, cost: 76, value: 96, expiry: 104,
 };
+/** 머리에 쓰는 짧은 이름(정렬 표시·숨긴 칸 목록은 SHEET_COL_LABEL 원래 이름). 풍선말에 원래 이름 */
+const HEAD_SHORT: Partial<Record<SheetColKey, string>> = { scale: "규모" };
 const NAME_MIN = 150;
 const GAP = 6;
 const PAD_X = 12;
@@ -168,7 +172,7 @@ export function SheetTable({ rows, tabRows, tabs, own, activeTab, asOf }: {
                 title={headTitle(k)}
                 className={`h-full flex items-center gap-0.5 whitespace-nowrap hover:text-foreground ${NUMERIC.includes(k) ? "justify-end" : "justify-start"} ${on ? "text-foreground font-semibold" : ""} ${k in STICKY_LEFT ? `sticky z-10 bg-muted ${STICKY_PAD[k]}` : ""}`}
                 style={k in STICKY_LEFT ? { left: STICKY_LEFT[k] } : undefined}>
-                {SHEET_COL_LABEL[k]}
+                {HEAD_SHORT[k] ?? SHEET_COL_LABEL[k]}
                 <span aria-hidden className="text-[10px] w-2">{on ? (sort!.dir === "asc" ? "▲" : "▼") : ""}</span>
               </button>
             );
@@ -214,10 +218,10 @@ function headTitle(k: SheetColKey): string | undefined {
     case "perDay": return `최근 ${RATE_DAYS}일 중 재고 있던 날의 위킵 출고 평균(발주서와 같은 기준). 그런 날이 ${MIN_STOCK_DAYS}일 미만이면 ${RATE_DAYS_WIDE}일로 넓힘`;
     case "wekeep": return "위킵 가용 재고";
     case "runway": return "남은 날 = (위킵 가용 + 이동 + 내부) ÷ 하루 출고. 너티는 쿠팡 쪽과 짧은 쪽";
-    case "scale": return "최근 90일 판매 매출 기준 ABC 등급";
+    case "scale": return "판매 규모: 최근 90일 판매 매출 기준 ABC 등급(없음 = 판매 없음)";
     case "cost": return "개당 원가(원)";
     case "value": return "원가 × 재고(원)";
-    case "expiry": return "지금 출고분 기준 가장 빠른 유통기한(연도 두 자리). 「추정」 = 선입선출 계산으로 올린 날짜, 「재확인」 = 확인일 30일 넘음, 회색 「기존 재고 먼저」 = 입고분만 원장에 있음";
+    case "expiry": return "지금 출고분 기준 가장 빠른 유통기한(연도 두 자리). ≈ = 추정(선입선출 계산으로 올린 날짜), ↻ = 재확인(확인일 30일 넘음), + = 기존 재고가 먼저 나가는 입고분도 있음, 회색 「입고분 날짜」 = 원장에 입고분만 있고 기존 재고가 먼저 나감. 마우스를 올리면 로트 전부";
     default: return "누르면 이 칸으로 정렬, 한 번 더 누르면 반대, 또 누르면 제품 순서";
   }
 }
@@ -257,10 +261,7 @@ function Cell({ row, k }: { row: InventoryRowX; k: SheetColKey }): ReactNode {
   switch (k) {
     case "status": return <StatusChip row={row} />;
     case "name": return <NameCell row={row} />;
-    case "size": {
-      const s = sheetName(row).size;
-      return s ? <b className="font-semibold" title={row.name}>{s}</b> : <span className="text-muted-foreground">-</span>;
-    }
+    case "size": return <SizeText row={row} />;
     case "perDay":
       return row.speed.unknown
         ? <span className="text-[12px] text-muted-foreground" title={`판단 불가: 최근 ${RATE_DAYS_WIDE}일 중 재고 있던 날 ${MIN_STOCK_DAYS}일 미만`}>판단 불가</span>
@@ -268,8 +269,13 @@ function Cell({ row, k }: { row: InventoryRowX; k: SheetColKey }): ReactNode {
     case "wekeep": return <span>{fmtInt(row.available)}</span>;
     case "coupang": {
       const shown = row.brand === "nutty" || row.coupang !== null;
-      return <span className={row.coupang_missing ? "" : "text-muted-foreground"} style={row.coupang_missing ? { color: "var(--sig-warn)" } : undefined}
-        title={coupangTitle(row)}>{shown ? coupangText(row) : ""}</span>;
+      return (
+        <span className="inline-flex items-baseline gap-1 justify-end">
+          <OptionAlertMark row={row} />
+          <span className={row.coupang_missing ? "" : "text-muted-foreground"} style={row.coupang_missing ? { color: "var(--sig-warn)" } : undefined}
+            title={coupangTitle(row)}>{shown ? coupangText(row) : ""}</span>
+        </span>
+      );
     }
     case "transit": {
       const other = row.transit === null && row.internal === null ? null : (row.transit ?? 0) + (row.internal ?? 0);
@@ -309,20 +315,42 @@ function StatusChip({ row }: { row: InventoryRow }) {
 function NameCell({ row }: { row: InventoryRow }) {
   const { head } = sheetName(row);
   const marks = row.tags.filter((t) => t === "파손" || t === "마케팅용");
-  const a = row.coupang_rg?.option_alerts;
-  const alert = a && (a.soon > 0 || a.soldout > 0);
   const sub = [row.supplier, row.note ? `메모: ${row.note}` : null, row.confidence !== "확실" && !row.confirmed ? `매칭 ${row.confidence}` : null,
     row.held ? (row.last_shipout ? `마지막 출고 ${md(row.last_shipout)}` : "읽은 기간 출고 없음") : null].filter(Boolean).join(" · ");
   return (
     <span className="flex items-center gap-1 min-w-0 w-full" title={`${row.name}${sub ? `\n${sub}` : ""}`}>
       {marks.map((m) => <span key={m} className="shrink-0 text-[11px] text-muted-foreground">[{m}]</span>)}
       <span className="truncate">{head}</span>
-      {alert && (
-        <span className="shrink-0 text-[11px] font-semibold" style={{ color: a!.soldout ? "var(--sig-danger)" : STATUS_TONE.soon.color }}
-          title={`쿠팡 로켓그로스 세트 옵션 ${[a!.soon ? `품절임박 ${a!.soon}` : null, a!.soldout ? `품절 ${a!.soldout}` : null].filter(Boolean).join(" · ")}. 줄을 누르면 옵션별 표`}>
-          옵션{a!.soldout ? `품절${a!.soldout}` : `임박${a!.soon}`}
-        </span>
-      )}
+    </span>
+  );
+}
+
+/** 쿠팡 칸 숫자 앞 「●N」: 로켓그로스 세트 옵션 중 품절(빨강)·품절임박(노랑) 수. 상품명 자리를 비우려고 이름 뒤에서 옮김 */
+function OptionAlertMark({ row }: { row: InventoryRow }) {
+  const a = row.coupang_rg?.option_alerts;
+  if (!a || (a.soon === 0 && a.soldout === 0)) return null;
+  const parts = [a.soon ? `품절임박 ${a.soon}` : null, a.soldout ? `품절 ${a.soldout}` : null].filter(Boolean).join(" · ");
+  return (
+    <span className="shrink-0 text-[10px] font-semibold" style={{ color: a.soldout ? "var(--sig-danger)" : STATUS_TONE.soon.color }}
+      title={`쿠팡 로켓그로스 세트 옵션 ${parts}. 줄을 누르면 옵션별 표`}>
+      ●{a.soldout || a.soon}
+    </span>
+  );
+}
+
+/** 용량: 숫자 토막(「12kg」 「50g 5개」)은 진하게, 말 토막(「(미디움)」 「미니」)은 작게 */
+function SizeText({ row }: { row: InventoryRow }) {
+  const s = sheetName(row).size;
+  if (!s) return <span className="text-muted-foreground">-</span>;
+  const parts = s.split(/\s+/);
+  return (
+    <span className="whitespace-nowrap" title={row.name}>
+      {parts.map((t, i) => (
+        <Fragment key={i}>
+          {i > 0 && " "}
+          {/\d/.test(t) ? <b className="font-semibold">{t}</b> : <span className="text-[11px] text-muted-foreground">{t}</span>}
+        </Fragment>
+      ))}
     </span>
   );
 }
@@ -342,29 +370,34 @@ function ScaleChip({ row }: { row: InventoryRow }) {
 }
 
 /**
- * 유통기한 한 줄. 판정은 「제품별」 ExpiryCell(expiry-cell.tsx)과 같다: 지금 출고분 날짜(색) · 「추정」 · 「재확인」,
- * 지금 출고분이 없고 입고분만 있으면 회색 입고분 날짜 + 「기존 재고 먼저」. 둘 다 있으면 입고분은 「+입고분」으로 줄이고 전부는 마우스 올림
+ * 유통기한 한 줄. 판정은 「제품별」 ExpiryCell(expiry-cell.tsx)과 같고 표기만 짧다(칸 104px, 상품명 자리 확보):
+ *   지금 출고분 날짜(색) · 앞 「≈」 = 추정(선입선출로 올린 날짜) · 뒤 「+」 = 기존 재고가 먼저 나가는 입고분도 있음 · 「↻」 = 재확인
+ *   지금 출고분이 없고 입고분만 있으면 회색 「입고분 날짜」(기존 재고 먼저). 원문 뜻과 로트 전부는 마우스 올림
  */
 function ExpiryShort({ row }: { row: InventoryRowX }) {
   const e = row.expiry;
   if (!e || (!e.primary && !e.incoming)) {
     return <span className="text-muted-foreground" title={e ? expiryTitle(e) : "유통기한 원장에 없음"}>-</span>;
   }
+  const notes = [e.promoted === "fifo" ? "≈ 추정: 입고분을 선입선출 출고 계산으로 지금 출고분으로 본 날짜" : null,
+    e.primary && e.incoming ? `+ 기존 재고가 먼저 나가는 입고분 ${e.incoming.expiry} 도 있음` : null,
+    !e.primary && e.incoming ? "입고분만 원장에 있음: 기존 재고 먼저 출고(지금 나가는 기존 재고 날짜는 모름)" : null,
+    e.recheck ? "↻ 재확인: 확인일이 30일 넘었거나 없음" : null].filter(Boolean).join("\n");
   return (
-    <span className="inline-flex items-center gap-1 justify-end whitespace-nowrap" title={expiryTitle(e)}>
+    <span className="inline-flex items-baseline gap-0.5 justify-end whitespace-nowrap" title={`${notes ? `${notes}\n` : ""}${expiryTitle(e)}`}>
       {e.primary ? (
         <>
+          {e.promoted === "fifo" && <span className="text-[11px] text-muted-foreground" aria-label="추정">≈</span>}
           <span style={{ color: e.tone ? EXPIRY_TONE[e.tone].color : undefined }}>{e.primary.expiry.slice(2)}</span>
-          {e.promoted === "fifo" && <EstimateBadge />}
-          {e.incoming && <span className="text-[10px] text-muted-foreground">+입고분</span>}
+          {e.incoming && <span className="text-[11px] text-muted-foreground" aria-label="입고분 더 있음">+</span>}
         </>
       ) : (
         <>
+          <span className="text-[11px] text-muted-foreground">입고분</span>
           <span className="text-muted-foreground">{e.incoming!.expiry.slice(2)}</span>
-          <span className="px-1 rounded border border-dashed text-[10px] leading-4 text-muted-foreground">기존 재고 먼저</span>
         </>
       )}
-      {e.recheck && <RecheckBadge />}
+      {e.recheck && <span className="text-[11px] font-semibold" style={{ color: RECHECK_TONE.color }} aria-label="재확인">↻</span>}
     </span>
   );
 }
