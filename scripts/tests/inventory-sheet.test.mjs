@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  parseSize, sheetName, compareSize, sortSheetRows, nextSheetSort, hiddenSheetCols, sheetItems, sheetBrandTab, isSheetMuted,
+  parseSize, sheetName, sheetSortHead, compareSize, sortSheetRows, nextSheetSort, hiddenSheetCols, sheetItems, sheetBrandTab, isSheetMuted,
 } from "../../src/lib/inventory-sheet.ts";
 import { buildBrandTabs, ownSaipTabs } from "../../src/lib/inventory.ts";
 
@@ -113,4 +113,21 @@ test("구분 줄: 전체 탭 제품 순서면 브랜드가 바뀌는 곳마다, 
     ["[너티 2]", "N1", "N2", "[파미나 1]", "F1", "[벳라이프 1]", "V1", "[보류 1]", "H1"]);
   // 브랜드 줄 없이(한 브랜드 탭이거나 칸 정렬 중)
   assert.deepEqual(sheetItems(sorted, false, brandOf).map((i) => i.kind), ["row", "row", "row", "row", "muted", "row"]);
+});
+
+test("실데이터 이름(2026-12-08): 앞 공급사·N&D 표기를 떼고 정렬해 같은 제품이 붙는다(화면 글자는 그대로)", () => {
+  assert.equal(sheetSortHead("파미나 N&D 펌킨 독 닭고기&석류"), "펌킨 독 닭고기&석류");
+  assert.equal(sheetSortHead("벳라이프 레날"), "레날");
+  assert.equal(sheetSortHead("펌킨 독 멧돼지&사과"), "펌킨 독 멧돼지&사과");
+  const rows = [
+    row("A", "파미나 N&D 펌킨 독 닭고기&석류 미니 2.5kg"),
+    row("B", "펌킨 독 멧돼지&사과 12kg"),
+    row("C", "펌킨 독 닭고기&석류 100g"),
+    row("D", "오션 독 대구&오렌지 7kg"),
+    row("E", "펌킨 독 멧돼지&사과 100g"),
+    row("F", "펌킨 독 멧돼지&사과 7kg"),
+    row("G", "펌킨 독 멧돼지&사과"),
+  ];
+  assert.deepEqual(sortSheetRows(rows, null, () => 0).map((r) => r.sku_no), ["D", "C", "A", "E", "F", "B", "G"]);
+  assert.equal(sheetName(rows[0]).head, "파미나 N&D 펌킨 독 닭고기&석류");
 });

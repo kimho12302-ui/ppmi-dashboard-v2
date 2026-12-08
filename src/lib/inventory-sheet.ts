@@ -2,7 +2,7 @@
 // 이 파일은 순수 함수만: 칸 목록 · 용량 떼기·환산 · 제품 순서 정렬 · 머리 눌러 정렬 · 빈 칸 숨김 · 브랜드 구분 줄.
 // 그리기는 src/components/inventory/sheet-table.tsx. 시험은 scripts/tests/inventory-sheet.test.mjs.
 // node 시험이 이 파일을 직접 읽으므로 @/ 별칭 없이 상대 경로로 import 한다.
-import { splitSizeTail, inBrandTab, type BrandTab, type InventoryRow, type InvStatus } from "./inventory";
+import { splitSizeTail, inBrandTab, supplierFromName, type BrandTab, type InventoryRow, type InvStatus } from "./inventory";
 import type { SkuExpiry } from "./inventory-expiry";
 
 /** 시트 보기 한 줄이 읽는 칸. 응답 행(InventoryRowX)은 expiry 가 붙어 있다 */
@@ -63,6 +63,18 @@ export function sheetName(row: Pick<InventoryRow, "bare_name" | "name">): { head
   return { head, size: tail };
 }
 
+/**
+ * 정렬에만 쓰는 제품명: 맨 앞 공급사 이름(「파미나 」, src/lib/inventory.ts supplierFromName 목록)과 라인 표기 「N&D 」를 뗀다.
+ * 위킵 이름이 「파미나 N&D 펌킨 독 …」과 「펌킨 독 …」으로 섞여 있어 같은 제품이 「파」와 「펌」으로 갈리던 것(2026-12-08 실데이터).
+ * 화면 글자는 그대로 둔다
+ */
+export function sheetSortHead(head: string): string {
+  let s = String(head ?? "").trim();
+  const sup = supplierFromName(s);
+  if (sup) s = s.slice(sup.length).trim();
+  return s.replace(/^N&D\s+/i, "").trim();
+}
+
 const collator = new Intl.Collator("ko", { numeric: true, sensitivity: "base" });
 
 /** 용량 작은 순: 무게·부피 → 묶음 수 → 글자. 숫자가 없는 용량은 뒤 */
@@ -92,7 +104,7 @@ const STATUS_ORDER: Record<InvStatus, number> = {
 export function sheetSortValue(r: SheetRow, key: SheetColKey): number | string | null {
   switch (key) {
     case "status": return STATUS_ORDER[r.status];
-    case "name": return sheetName(r).head;
+    case "name": return sheetSortHead(sheetName(r).head);
     case "size": return sheetName(r).size || null;
     case "perDay": return r.speed.unknown ? null : r.speed.perDay;
     case "wekeep": return r.available;
@@ -108,14 +120,14 @@ export function sheetSortValue(r: SheetRow, key: SheetColKey): number | string |
   }
 }
 
-/** 제품 순서: 브랜드(탭 순서) → 제품명 → 용량 작은 순 → 전체 이름 */
+/** 제품 순서: 브랜드(탭 순서) → 제품명(sheetSortHead) → 용량 작은 순 → 전체 이름 */
 export function compareProductOrder(a: SheetRow, b: SheetRow, brandOrder: (r: SheetRow) => number): number {
   const ba = brandOrder(a);
   const bb = brandOrder(b);
   if (ba !== bb) return ba - bb;
   const na = sheetName(a);
   const nb = sheetName(b);
-  return collator.compare(na.head, nb.head) || compareSize(na.size, nb.size) || collator.compare(a.name, b.name) || collator.compare(a.sku_no, b.sku_no);
+  return collator.compare(sheetSortHead(na.head), sheetSortHead(nb.head)) || compareSize(na.size, nb.size) || collator.compare(a.name, b.name) || collator.compare(a.sku_no, b.sku_no);
 }
 
 /**

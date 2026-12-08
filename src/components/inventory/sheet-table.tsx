@@ -132,7 +132,7 @@ export function SheetTable({ rows, tabRows, tabs, own, activeTab, asOf }: {
 
   return (
     <div className="rounded-xl border bg-card">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 px-3 py-1 text-[11px] text-muted-foreground border-b">
+      <div data-tour="inventory-sheet" className="flex flex-wrap items-center gap-x-3 gap-y-0.5 px-3 py-1 text-[11px] text-muted-foreground border-b">
         <span>
           정렬 <b className="text-foreground">{sort ? `${SHEET_COL_LABEL[sort.key]} ${sort.dir === "asc" ? "▲" : "▼"}` : "제품 순서"}</b>
           {sort && <button type="button" onClick={() => setSort(null)} className="ml-1.5 underline underline-offset-2 hover:text-foreground">제품 순서로</button>}
