@@ -38,6 +38,8 @@ test("null 칸은 건너뛰고, 다른 칸(바코드·상품코드·SKU·공급�
   assert.ok(matchesQuery(r, "파미나"));
   assert.ok(!matchesQuery(r, "null")); // null 이 글자 "null" 로 섞이지 않는다
   assert.ok(!matchesQuery(row("EMPTY"), "x"));
+  // 바코드가 숫자로 와도 글자로 찾는다
+  assert.ok(matchesQuery(row("NUM", { barcode: 8809123456789 }), "880912"));
 });
 
 test("칸 경계를 넘는 일치는 없다", () => {

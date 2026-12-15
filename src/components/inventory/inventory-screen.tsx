@@ -220,9 +220,10 @@ export function InventoryScreen() {
               <input type="search" value={query} onChange={onQueryChange} onCompositionStart={onCompositionStart} onCompositionEnd={onCompositionEnd}
                 placeholder="상품 검색 (이름·바코드·상품코드·SKU·공급사)"
                 aria-label="상품 검색" className="w-full sm:w-96 rounded-lg border bg-background px-3 py-1.5 text-sm" />
-              {/* 결과 수는 늘 같은 자리에서 읽어 준다(검색어가 없으면 빈 글). 시트 보기는 표 머리에 개수가 있어 화면에서는 숨기고 읽기만 */}
+              {/* 결과 수는 늘 같은 자리에서 읽어 준다(검색어가 없으면 빈 글). 시트 보기는 표 머리에 개수가 있어 화면에서는 숨기고 읽기만.
+                  카드 필터 중이면 아래 필터 띠가 「검색 결과 n / 상태 m」을 적고 읽어 주므로 여기는 비운다(같은 숫자 두 번 안 읽게) */}
               <span aria-live="polite" className={`num text-xs text-muted-foreground whitespace-nowrap ${view === "sheet" ? "sr-only" : ""}`}>
-                {q ? `검색 결과 ${shownRows.length}개` : ""}
+                {q && !cardFilter ? `검색 결과 ${shownRows.length}개` : ""}
               </span>
             </div>
           )}
