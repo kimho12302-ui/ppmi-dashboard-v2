@@ -1572,7 +1572,7 @@ export function filterByCard<T extends Pick<InventoryRow, "status" | "base_statu
  */
 export function normalizeQuery(s: string | null | undefined): string {
   if (s === null || s === undefined) return "";
-  return String(s).normalize("NFKC").replace(/[​-‍﻿]/g, "").replace(/\s+/g, "").toLowerCase();
+  return String(s).normalize("NFKC").replace(/[\u200B-\u200D\u2060\uFEFF\u00AD]/g, "").replace(/\s+/g, "").toLowerCase();
 }
 /** 검색이 보는 칸: 이름 · 머리표 뺀 이름 · 바코드 · 상품코드 · SKU · 공급사 · 구성 */
 export const SEARCH_FIELDS = ["name", "bare_name", "barcode", "product_code", "sku_no", "supplier", "component"] as const;

@@ -14,7 +14,7 @@ test("normalizeQuery: NFKC → 폭 없는 공백 제거 → 공백 제거 → �
   assert.equal(normalizeQuery(" Farmina  N&D "), "farminan&d");
   assert.equal(normalizeQuery("ＦＡＲＭＩＮＡ"), "farmina"); // 전각
   assert.equal(normalizeQuery("Ｎ＆Ｄ"), "n&d"); // 전각 &
-  assert.equal(normalizeQuery("파​미‌나‍﻿"), "파미나");
+  assert.equal(normalizeQuery("파\u200B미\u200C나\u200D\uFEFF"), "파미나");
   assert.equal(normalizeQuery("파미나".normalize("NFD")), "파미나".normalize("NFC"));
   assert.equal(normalizeQuery("파　미나"), "파미나"); // 전각 공백
   assert.equal(normalizeQuery(null), "");
@@ -65,10 +65,17 @@ test("NFC/NFD 섞임: 데이터가 NFD 여도, 검색어가 NFD 여도 찾는다
 });
 
 test("폭 없는 공백(U+200B)이 데이터·검색어 어디에 있어도 찾는다", () => {
-  const r = row("ZW", { name: "에너젯​바" });
+  const r = row("ZW", { name: "에너젯\u200B바" });
   assert.ok(matchesQuery(r, "에너젯바"));
-  assert.ok(matchesQuery(row("ZW2", { name: "에너젯바" }), "에너​젯바"));
-  assert.ok(matchesQuery(row("BOM", { name: "﻿냠냠" }), "냠냠"));
+  assert.ok(matchesQuery(row("ZW2", { name: "에너젯바" }), "에너\u200B젯바"));
+  assert.ok(matchesQuery(row("BOM", { name: "\uFEFF냠냠" }), "냠냠"));
+  assert.ok(matchesQuery(row("WJ", { name: "퓨" + String.fromCharCode(0x2060) + "레" }), "퓨레"));
+  assert.ok(matchesQuery(row("SHY", { name: "바" + String.fromCharCode(0x00ad) + "삭" }), "바삭"));
+});
+
+test("하이픈은 지우지 않는다(오메가-3 과 오메가3 은 다르다)", () => {
+  assert.ok(matchesQuery(row("H", { name: "오메가-3" }), "오메가-3"));
+  assert.ok(!matchesQuery(row("H2", { name: "오메가3" }), "오메가-3"));
 });
 
 test("전각 문자: 데이터·검색어 어느 쪽이 전각이어도 찾는다", () => {
@@ -78,7 +85,7 @@ test("전각 문자: 데이터·검색어 어느 쪽이 전각이어도 찾는�
 
 test("정규화하면 빈 검색어(공백·폭 없는 공백뿐)는 거르지 않는다", () => {
   const rows = [row("A", { name: "a" }), row("B", { name: "b" })];
-  for (const q of ["", "   ", "​", "　﻿"]) {
+  for (const q of ["", "   ", "\u200B", "　\uFEFF"]) {
     assert.equal(filterByQuery(rows, q), rows, JSON.stringify(q));
     assert.ok(matchesQuery(rows[0], q));
   }
