@@ -46,6 +46,7 @@ export function InventoryScreen() {
   // 카드를 누르면 그 카드 숫자에 든 행만 본다(2026-11-26). 판정은 src/lib/inventory.ts cardMatches 하나로 카드 숫자와 같다.
   // 브랜드 탭을 바꿔도 유지하고(카드 숫자도 그 범위로 다시 셈), 묶음은 필터 동안 펼친다(원래 접힘 상태는 건드리지 않음)
   const [cardFilter, setCardFilter] = useState<InvCardKey | null>(null);
+  const [query, setQuery] = useState("");
   const [filterClosed, setFilterClosed] = useState<Partial<Record<InvGroup, boolean>>>({});
   // 「제품별 / 쿠팡 옵션별」 보기(2026-11-27). 쿠팡은 세트 옵션마다 재고·입고·품절이 따로라 옵션 하나에 한 줄로도 본다. 카드는 제품 판정이라 누르면 제품별로 돌아간다
   // 「가격」 보기(2026-12-03): 같은 제품을 판매처별로 묶어 판매가·개당가를 본다. 그리기는 ./price-board/*, 계산은 src/lib/price-board-core.ts
@@ -97,6 +98,13 @@ export function InventoryScreen() {
   const rows = useMemo(() => (ready ? ready.rows.filter((r) => inBrandTab(r, activeTab, own)) : []), [ready, activeTab, own]);
   const cards = useMemo(() => buildCards(rows), [rows]);
   const viewRows = useMemo(() => (cardFilter ? filterByCard(rows, cardFilter) : rows), [rows, cardFilter]);
+  // 상품 검색(12-15 김호 「검색란 좀 넣어줘」): 띄어쓰기·대소문자 무시, 이름·바코드·상품코드·SKU·공급사에서 찾는다
+  const q = query.replace(/\s+/g, "").toLowerCase();
+  const shownRows = useMemo(() => (q
+    ? viewRows.filter((r) => [r.name, r.bare_name, r.barcode, r.product_code, r.sku_no, r.supplier, r.component]
+      .some((v) => v && String(v).replace(/\s+/g, "").toLowerCase().includes(q)))
+    : viewRows), [viewRows, q]);
+  const filtering = !!cardFilter || !!q;
   const cardProps = (k: InvCardKey) => ({ active: cardFilter === k, onClick: () => pickCard(k) });
 
   return (
@@ -175,36 +183,43 @@ export function InventoryScreen() {
           {view === "options" && <CoupangOptionTable data={ready} tabKey={activeTab} />}
           {view === "price" && <PriceBoard tabKey={activeTab} own={own} invRows={ready.rows} />}
 
+          {(view === "product" || view === "sheet") && (
+            <div className="flex items-center gap-2">
+              <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="상품 검색 (이름·바코드·공급사)"
+                aria-label="상품 검색" className="w-full sm:w-80 rounded-lg border bg-background px-3 py-1.5 text-sm" />
+              {q && <span className="num text-xs text-muted-foreground whitespace-nowrap">{shownRows.length}개</span>}
+            </div>
+          )}
           {(view === "product" || view === "sheet") && cardFilter && (
             <CardFilterBar k={cardFilter} n={viewRows.length} late={viewRows.filter((r) => r.status === "late").length} cards={cards}
               tabLabel={activeTab === "all" ? null : tabs.find((t) => t.key === activeTab)?.label ?? null} onClear={() => setCardFilter(null)} />
           )}
 
           {view === "sheet" && (
-            <SheetTable rows={viewRows} tabRows={rows} tabs={tabs} own={own} activeTab={activeTab} asOf={ready.as_of} />
+            <SheetTable rows={shownRows} tabRows={rows} tabs={tabs} own={own} activeTab={activeTab} asOf={ready.as_of} />
           )}
 
           {view === "product" && <div className="space-y-3">
             {GROUPS.map((g) => {
-              const list = viewRows.filter((r) => r.group === g.key);
+              const list = shownRows.filter((r) => r.group === g.key);
               // 보류(inventory.ts isHeld)는 ① 안 맨 아래에 접어 둔다. 카드 필터 중에는 카드 숫자와 같게 보류가 빠져 있다
-              const hold = g.key === "act" ? viewRows.filter((r) => r.group === "hold") : [];
+              const hold = g.key === "act" ? shownRows.filter((r) => r.group === "hold") : [];
               const empty = list.length === 0 && hold.length === 0;
               // 필터 중: 걸린 행이 있는 묶음은 펼치고(눌러서 접을 수 있음) 없는 묶음은 제목만
-              const isOpen = cardFilter ? !empty && !filterClosed[g.key] : open[g.key];
-              const toggle = () => (cardFilter
+              const isOpen = filtering ? !empty && !filterClosed[g.key] : open[g.key];
+              const toggle = () => (filtering
                 ? setFilterClosed((c) => ({ ...c, [g.key]: !c[g.key] }))
                 : setOpen((o) => ({ ...o, [g.key]: !o[g.key] })));
               return (
                 <section key={g.key} data-tour={`inventory-group-${g.key}`}
-                  className={`rounded-xl border bg-card overflow-hidden ${cardFilter && empty ? "opacity-60" : ""}`}>
-                  <button type="button" onClick={toggle} aria-expanded={isOpen} disabled={!!cardFilter && empty}
+                  className={`rounded-xl border bg-card overflow-hidden ${filtering && empty ? "opacity-60" : ""}`}>
+                  <button type="button" onClick={toggle} aria-expanded={isOpen} disabled={filtering && empty}
                     className="w-full flex items-center gap-2 px-3 sm:px-4 py-2.5 text-left hover:bg-muted/40 disabled:hover:bg-transparent disabled:cursor-default">
                     <span className="text-sm font-semibold">{g.no} {g.title}</span>
                     <span className="num text-sm text-muted-foreground">{list.length}</span>
                     {hold.length > 0 && <span className="num text-xs text-muted-foreground">+ 보류 {hold.length}</span>}
                     <span className="hidden sm:inline text-xs text-muted-foreground truncate" title={g.hintFull}>{g.hint}</span>
-                    <span className="ml-auto text-xs text-muted-foreground">{cardFilter && empty ? "해당 없음" : isOpen ? "접기" : "펼치기"}</span>
+                    <span className="ml-auto text-xs text-muted-foreground">{filtering && empty ? "해당 없음" : isOpen ? "접기" : "펼치기"}</span>
                   </button>
                   {isOpen && (list.length > 0 || hold.length > 0) && (
                     <div className="border-t">
@@ -227,7 +242,7 @@ export function InventoryScreen() {
                               {" "}· {showHold ? "접기" : "펼치기"} · 판매 규모 C 이하이고 최근 {HOLD_QUIET_DAYS}일 출고 0
                             </span>
                           </button>
-                          {(showHold || cardFilter) && hold.map((r) => (
+                          {(showHold || filtering) && hold.map((r) => (
                             <Fragment key={r.sku_no}>
                               <Row row={r} asOf={ready.as_of} first={false} active={selected === r.sku_no}
                                 onClick={() => setSelected((s) => (s === r.sku_no ? null : r.sku_no))} />
