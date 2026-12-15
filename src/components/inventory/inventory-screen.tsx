@@ -5,13 +5,13 @@
 //   묶음: ① 지금 손댈 것(펼침, 안에 보류 접힘) ② 정상(접힘) ③ 과재고(재고 가치 순) ④ 출고 0(재고 가치 순) ⑤ 판정 제외(접힘)
 //   2026-11-10 김호: 사입을 브랜드별 탭으로, 판매 규모 등급(ABC)으로 급한 순서를 가르고 안 팔리는 품절·발주 필요는 보류로.
 // 계산은 전부 src/lib/inventory.ts. 이 파일은 고르고 그리기만 한다. 문구를 바꾸면 src/lib/guides/screens/inventory.ts 도 고친다.
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { Fragment, memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type ChangeEvent, type CompositionEvent, type CSSProperties } from "react";
 import Link from "next/link";
 import { freshFetch } from "@/lib/fresh-fetch";
 import { kstDate, kstIso, kstMonthDayTime } from "@/lib/date";
 import {
   BRAND_LABEL, MIN_STOCK_DAYS, RATE_DAYS, RATE_DAYS_WIDE, STATUS_LABEL, buildCards, addDays, buildBrandTabs, inBrandTab, ownSaipTabs,
-  ABC_A_SHARE, ABC_B_SHARE, SCALE_LABEL, SCALE_POOL_LABEL, HOLD_QUIET_DAYS, filterByCard, toggleCardFilter,
+  ABC_A_SHARE, ABC_B_SHARE, SCALE_LABEL, SCALE_POOL_LABEL, HOLD_QUIET_DAYS, filterByCard, toggleCardFilter, filterByQuery, normalizeQuery,
   type InvBrand, type InvCardKey, type InvGroup, type InventoryRow, type InvStatus,
 } from "@/lib/inventory";
 import { RunwayAxis, RunwayBar } from "./runway-bar";
@@ -34,6 +34,9 @@ import { FinePrint } from "@/components/ui/fine-print";
 //   표(한 줄 격자)는 1360px 폭부터. 그보다 좁으면 상품명 칸이 50px 아래로 줄거나(1280) 칸 최소 합(약 890px)이 안 들어가 오른쪽이 잘리므로 휴대폰처럼 세 줄로
 const COLS = "min-[1360px]:grid-cols-[minmax(0,1.5fr)_56px_72px_60px_80px_68px_minmax(180px,2.1fr)_44px_74px_92px_84px] 2xl:grid-cols-[minmax(0,1.5fr)_56px_72px_60px_80px_68px_minmax(200px,2.1fr)_44px_74px_92px_84px_88px]";
 
+/** 한글 조합 중 이만큼 입력이 없으면 조합 중인 값으로 거른다(IME 는 마지막 글자를 다음 키 전까지 조합 중으로 둠) */
+const COMPOSE_IDLE_MS = 400;
+
 export function InventoryScreen() {
   const [data, setData] = useState<InventoryResponse | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
@@ -46,8 +49,38 @@ export function InventoryScreen() {
   // 카드를 누르면 그 카드 숫자에 든 행만 본다(2026-11-26). 판정은 src/lib/inventory.ts cardMatches 하나로 카드 숫자와 같다.
   // 브랜드 탭을 바꿔도 유지하고(카드 숫자도 그 범위로 다시 셈), 묶음은 필터 동안 펼친다(원래 접힘 상태는 건드리지 않음)
   const [cardFilter, setCardFilter] = useState<InvCardKey | null>(null);
+  // 상품 검색(12-15). query = 입력창 값(조합 중에도 그대로), applied = 거르기에 쓰는 값(한글 조합이 끝난 값만).
+  // 조합 중 중간값(「팜」)으로 거르면 열어 둔 상세가 사라졌다 다시 붙어 /api/inventory?sku= 를 다시 부른다. 판정은 src/lib/inventory.ts filterByQuery
   const [query, setQuery] = useState("");
+  const [applied, setApplied] = useState("");
+  // 필터(카드·검색) 중 눌러서 접은 묶음. 필터가 바뀌면(카드 누름·해제, 검색어 바뀜) 비워 찾은 상품이 접힌 묶음에 묻히지 않게 한다
   const [filterClosed, setFilterClosed] = useState<Partial<Record<InvGroup, boolean>>>({});
+  const composing = useRef(false);
+  const composeIdle = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const appliedNorm = useRef("");
+  const applyQuery = useCallback((v: string) => {
+    if (composeIdle.current) { clearTimeout(composeIdle.current); composeIdle.current = null; }
+    setApplied(v);
+    const n = normalizeQuery(v);
+    if (n !== appliedNorm.current) { appliedNorm.current = n; setFilterClosed({}); }
+  }, []);
+  const onQueryChange = useCallback((e: ChangeEvent<HTMLInputElement>) => {
+    const v = e.target.value;
+    setQuery(v);
+    const isComposing = composing.current || (e.nativeEvent as InputEvent).isComposing === true;
+    if (!isComposing) { applyQuery(v); return; }
+    // 한글 IME 는 마지막 글자를 다음 키나 포커스 이동 전까지 조합 중으로 둔다. 조합 중 멈추면 그 값으로 거른다
+    if (composeIdle.current) clearTimeout(composeIdle.current);
+    composeIdle.current = setTimeout(() => applyQuery(v), COMPOSE_IDLE_MS);
+  }, [applyQuery]);
+  const onCompositionStart = useCallback(() => { composing.current = true; }, []);
+  const onCompositionEnd = useCallback((e: CompositionEvent<HTMLInputElement>) => {
+    composing.current = false;
+    applyQuery(e.currentTarget.value);
+  }, [applyQuery]);
+  useEffect(() => () => { if (composeIdle.current) clearTimeout(composeIdle.current); }, []);
+  // 상세 열기·닫기(행 memo 가 다시 그려지지 않게 함수는 고정)
+  const toggleSelected = useCallback((sku: string) => setSelected((s) => (s === sku ? null : sku)), []);
   // 「제품별 / 쿠팡 옵션별」 보기(2026-11-27). 쿠팡은 세트 옵션마다 재고·입고·품절이 따로라 옵션 하나에 한 줄로도 본다. 카드는 제품 판정이라 누르면 제품별로 돌아간다
   // 「가격」 보기(2026-12-03): 같은 제품을 판매처별로 묶어 판매가·개당가를 본다. 그리기는 ./price-board/*, 계산은 src/lib/price-board-core.ts
   // 「시트처럼」 보기(2026-12-08): 회의용 단순 표(./sheet-table.tsx). 고른 보기는 이 브라우저에 기억해 다음에 열면 그대로
@@ -98,13 +131,12 @@ export function InventoryScreen() {
   const rows = useMemo(() => (ready ? ready.rows.filter((r) => inBrandTab(r, activeTab, own)) : []), [ready, activeTab, own]);
   const cards = useMemo(() => buildCards(rows), [rows]);
   const viewRows = useMemo(() => (cardFilter ? filterByCard(rows, cardFilter) : rows), [rows, cardFilter]);
-  // 상품 검색(12-15 김호 「검색란 좀 넣어줘」): 띄어쓰기·대소문자 무시, 이름·바코드·상품코드·SKU·공급사에서 찾는다
-  const q = query.replace(/\s+/g, "").toLowerCase();
-  const shownRows = useMemo(() => (q
-    ? viewRows.filter((r) => [r.name, r.bare_name, r.barcode, r.product_code, r.sku_no, r.supplier, r.component]
-      .some((v) => v && String(v).replace(/\s+/g, "").toLowerCase().includes(q)))
-    : viewRows), [viewRows, q]);
+  // 상품 검색(12-15 김호 「검색란 좀 넣어줘」): 띄어쓰기·대소문자·전각·폭 없는 공백 무시, 이름·바코드·상품코드·SKU·공급사에서 찾는다.
+  // 거르기·묶음 펼침·결과 수·문구는 모두 지연 값 q 하나에서 뽑는다(입력마다 표 전체를 바로 다시 그리지 않게)
+  const q = normalizeQuery(useDeferredValue(applied));
+  const shownRows = useMemo(() => filterByQuery(viewRows, q), [viewRows, q]);
   const filtering = !!cardFilter || !!q;
+  const clearCardFilter = useCallback(() => { setCardFilter(null); setFilterClosed({}); }, []);
   const cardProps = (k: InvCardKey) => ({ active: cardFilter === k, onClick: () => pickCard(k) });
 
   return (
@@ -184,15 +216,20 @@ export function InventoryScreen() {
           {view === "price" && <PriceBoard tabKey={activeTab} own={own} invRows={ready.rows} />}
 
           {(view === "product" || view === "sheet") && (
-            <div className="flex items-center gap-2">
-              <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="상품 검색 (이름·바코드·공급사)"
-                aria-label="상품 검색" className="w-full sm:w-80 rounded-lg border bg-background px-3 py-1.5 text-sm" />
-              {q && <span className="num text-xs text-muted-foreground whitespace-nowrap">{shownRows.length}개</span>}
+            <div data-tour="inventory-search" className="flex items-center gap-2">
+              <input type="search" value={query} onChange={onQueryChange} onCompositionStart={onCompositionStart} onCompositionEnd={onCompositionEnd}
+                placeholder="상품 검색 (이름·바코드·상품코드·SKU·공급사)"
+                aria-label="상품 검색" className="w-full sm:w-96 rounded-lg border bg-background px-3 py-1.5 text-sm" />
+              {/* 결과 수는 늘 같은 자리에서 읽어 준다(검색어가 없으면 빈 글). 시트 보기는 표 머리에 개수가 있어 화면에서는 숨기고 읽기만 */}
+              <span aria-live="polite" className={`num text-xs text-muted-foreground whitespace-nowrap ${view === "sheet" ? "sr-only" : ""}`}>
+                {q ? `검색 결과 ${shownRows.length}개` : ""}
+              </span>
             </div>
           )}
           {(view === "product" || view === "sheet") && cardFilter && (
-            <CardFilterBar k={cardFilter} n={viewRows.length} late={viewRows.filter((r) => r.status === "late").length} cards={cards}
-              tabLabel={activeTab === "all" ? null : tabs.find((t) => t.key === activeTab)?.label ?? null} onClear={() => setCardFilter(null)} />
+            <CardFilterBar k={cardFilter} n={viewRows.length} shown={q ? shownRows.length : null}
+              late={shownRows.filter((r) => r.status === "late").length} cards={cards}
+              tabLabel={activeTab === "all" ? null : tabs.find((t) => t.key === activeTab)?.label ?? null} onClear={clearCardFilter} />
           )}
 
           {view === "sheet" && (
@@ -204,6 +241,11 @@ export function InventoryScreen() {
               const list = shownRows.filter((r) => r.group === g.key);
               // 보류(inventory.ts isHeld)는 ① 안 맨 아래에 접어 둔다. 카드 필터 중에는 카드 숫자와 같게 보류가 빠져 있다
               const hold = g.key === "act" ? shownRows.filter((r) => r.group === "hold") : [];
+              // 보류 펼침: 필터 중에는 찾은 보류를 보여 주려 펼치고(묶음처럼 눌러서 접을 수 있음), 필터가 없으면 「보류 펼치기」 상태
+              const holdOpen = filtering ? !filterClosed.hold : showHold;
+              const toggleHold = () => (filtering
+                ? setFilterClosed((c) => ({ ...c, hold: !c.hold }))
+                : setShowHold((v) => !v));
               const empty = list.length === 0 && hold.length === 0;
               // 필터 중: 걸린 행이 있는 묶음은 펼치고(눌러서 접을 수 있음) 없는 묶음은 제목만
               const isOpen = filtering ? !empty && !filterClosed[g.key] : open[g.key];
@@ -226,26 +268,24 @@ export function InventoryScreen() {
                       <HeaderRow />
                       {list.map((r, i) => (
                         <Fragment key={r.sku_no}>
-                          <Row row={r} asOf={ready.as_of} first={g.key === "act" && i === 0} active={selected === r.sku_no}
-                            onClick={() => setSelected((s) => (s === r.sku_no ? null : r.sku_no))} />
+                          <Row row={r} asOf={ready.as_of} first={g.key === "act" && i === 0} active={selected === r.sku_no} onSelect={toggleSelected} />
                           {selected === r.sku_no && <InventoryDetail row={r} asOf={ready.as_of} />}
                         </Fragment>
                       ))}
-                      {list.length === 0 && <p className="px-4 py-3 text-xs text-muted-foreground">보류 말고 손댈 것 없음</p>}
+                      {list.length === 0 && <p className="px-4 py-3 text-xs text-muted-foreground">{q ? "검색 결과는 아래 보류에만 있음" : "보류 말고 손댈 것 없음"}</p>}
                       {hold.length > 0 && (
                         <div data-tour="inventory-hold" className="border-t bg-muted/20">
-                          <button type="button" onClick={() => setShowHold((v) => !v)} aria-expanded={showHold}
+                          <button type="button" onClick={toggleHold} aria-expanded={holdOpen}
                             className="w-full px-4 py-2 text-left text-xs hover:bg-muted/40">
                             <span className="font-medium text-foreground">안 팔려서 보류 중일 수 있음 {hold.length}개</span>
                             <span className="text-muted-foreground"
                               title={`사입 품절·발주 필요 중 90일 판매 규모가 C·판매 없음·미상이고 최근 ${HOLD_QUIET_DAYS}일 위킵 출고도 0. 일부러 발주를 끊었을 수 있어 위에서 뺐습니다(판정은 그대로)`}>
-                              {" "}· {showHold ? "접기" : "펼치기"} · 판매 규모 C 이하이고 최근 {HOLD_QUIET_DAYS}일 출고 0
+                              {" "}· {holdOpen ? "접기" : "펼치기"} · 판매 규모 C 이하이고 최근 {HOLD_QUIET_DAYS}일 출고 0
                             </span>
                           </button>
-                          {(showHold || filtering) && hold.map((r) => (
+                          {holdOpen && hold.map((r) => (
                             <Fragment key={r.sku_no}>
-                              <Row row={r} asOf={ready.as_of} first={false} active={selected === r.sku_no}
-                                onClick={() => setSelected((s) => (s === r.sku_no ? null : r.sku_no))} />
+                              <Row row={r} asOf={ready.as_of} first={false} active={selected === r.sku_no} onSelect={toggleSelected} />
                               {selected === r.sku_no && <InventoryDetail row={r} asOf={ready.as_of} />}
                             </Fragment>
                           ))}
@@ -355,13 +395,14 @@ function CountCard({ status, n, sub, held, active, onClick }: {
 }
 
 /** 카드 필터가 걸려 있을 때 목록 위 한 줄: 무엇을 보는 중인지 · 몇 개인지 · 카드 숫자에 든 것·빠진 것 · 해제 */
-function CardFilterBar({ k, n, late, cards, tabLabel, onClear }: {
-  k: InvCardKey; n: number; late: number; cards: ReturnType<typeof buildCards>; tabLabel: string | null; onClear: () => void;
+/** 카드 필터 띠. n = 카드 숫자(필터 행 수), shown = 검색까지 건 행 수(검색 중이 아니면 null). late 는 지금 보이는 행 기준 */
+function CardFilterBar({ k, n, shown, late, cards, tabLabel, onClear }: {
+  k: InvCardKey; n: number; shown: number | null; late: number; cards: ReturnType<typeof buildCards>; tabLabel: string | null; onClear: () => void;
 }) {
   const t = STATUS_TONE[k];
   const held = k === "soldout" ? cards.card.held_soldout : k === "order" ? cards.card.held_order : 0;
   const notes = [
-    n === 0 ? `${tabLabel ? "이 탭에는" : "지금은"} 해당 상품 없음` : null,
+    n === 0 ? `${tabLabel ? "이 탭에는" : "지금은"} 해당 상품 없음` : shown === 0 ? "검색어에 맞는 상품 없음" : null,
     late ?`입고 지연 ${late}개 포함(발주했는데 입고 예정일이 지남)` : null,
     held ? `보류 ${held}개는 카드 숫자처럼 빠짐(필터를 풀면 ① 아래 보류에 있음)` : null,
     k === "soon" && cards.card.incoming ? `발주를 넣은 입고 대기 ${cards.card.incoming}개는 빠짐` : null,
@@ -370,7 +411,7 @@ function CardFilterBar({ k, n, late, cards, tabLabel, onClear }: {
     <div role="status" aria-live="polite" className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border px-3 py-2 text-sm"
       style={{ borderColor: t.border, background: t.surface }}>
       <span className="font-semibold" style={{ color: t.color }}>{tabLabel ? `${tabLabel} · ` : ""}{STATUS_LABEL[k]}만 보는 중</span>
-      <span className="num">· {n}개</span>
+      <span className="num">· {shown === null ? `${n}개` : `검색 결과 ${shown} / ${STATUS_LABEL[k]} ${n}`}</span>
       {notes.length > 0 && <span className="text-xs text-muted-foreground">· {notes.join(" · ")}</span>}
       <button type="button" onClick={onClear} className="ml-auto rounded border bg-card px-2 py-0.5 text-xs hover:bg-muted">필터 해제</button>
     </div>
@@ -494,7 +535,8 @@ function Badge({ status, coupangMissing }: { status: InvStatus; coupangMissing?:
 
 const fmtDays = (n: number | null) => (n === null ? "계산 불가" : `${fmtSpeed(n)}일`);
 
-function Row({ row, asOf, first, active, onClick }: { row: InventoryRowX; asOf: string | null; first: boolean; active: boolean; onClick: () => void }) {
+// 검색어를 칠 때마다 표가 다시 그려져도 바뀌지 않은 행은 건너뛰게 memo(행 객체·onSelect 는 그대로 넘어온다)
+const Row = memo(function Row({ row, asOf, first, active, onSelect }: { row: InventoryRowX; asOf: string | null; first: boolean; active: boolean; onSelect: (sku: string) => void }) {
   const other = row.transit === null && row.internal === null ? null : (row.transit ?? 0) + (row.internal ?? 0);
   // 너티에 쿠팡 재고가 들어 있으면 위킵 쪽·쿠팡 쪽 남은 날을 둘 다 보인다(판정은 짧은 쪽)
   const both = row.coupang !== null && row.coupang_per_day !== null;
@@ -509,7 +551,7 @@ function Row({ row, asOf, first, active, onClick }: { row: InventoryRowX; asOf: 
     </span>
   );
   return (
-    <button type="button" onClick={onClick} aria-expanded={active} data-tour={first ? "inventory-row" : undefined}
+    <button type="button" onClick={() => onSelect(row.sku_no)} aria-expanded={active} data-tour={first ? "inventory-row" : undefined}
       className={`w-full text-left border-t first:border-t-0 px-3 sm:px-4 py-2 hover:bg-muted/40 ${active ? "bg-muted/50" : ""}`}>
       {/* 데스크톱: 한 줄 */}
       <div className={`hidden min-[1360px]:grid ${COLS} gap-2 items-center num text-xs`}>
@@ -549,7 +591,7 @@ function Row({ row, asOf, first, active, onClick }: { row: InventoryRowX; asOf: 
       </div>
     </button>
   );
-}
+});
 
 /** 규칙 한 줄 안 쿠팡 근거. WING 값이 새로우면 그쪽, 아니면 손 입력 + 판매 원장(옛 방식) */
 function CoupangRule({ data }: { data: Exclude<InventoryResponse, { setupNeeded: true }> }) {

@@ -1565,6 +1565,41 @@ export function filterByCard<T extends Pick<InventoryRow, "status" | "base_statu
   return rows.filter((r) => cardMatches(key, r));
 }
 
+/**
+ * 상품 검색(2026-12-15). 검색어와 데이터에 같은 정규화를 쓴다:
+ *   NFKC(전각 → 반각, 한글 NFD → NFC) → 폭 없는 공백(U+200B~U+200D, U+FEFF) 제거 → 공백 제거 → 소문자
+ * 정규화한 검색어가 빈 문자열이면 검색하지 않는다(모든 행 통과).
+ */
+export function normalizeQuery(s: string | null | undefined): string {
+  if (s === null || s === undefined) return "";
+  return String(s).normalize("NFKC").replace(/[​-‍﻿]/g, "").replace(/\s+/g, "").toLowerCase();
+}
+/** 검색이 보는 칸: 이름 · 머리표 뺀 이름 · 바코드 · 상품코드 · SKU · 공급사 · 구성 */
+export const SEARCH_FIELDS = ["name", "bare_name", "barcode", "product_code", "sku_no", "supplier", "component"] as const;
+export type InvSearchable = Partial<Pick<InventoryRow, (typeof SEARCH_FIELDS)[number]>>;
+// 행마다 정규화한 칸을 한 번만 만든다(행 객체는 응답에서 받은 그대로 바뀌지 않는다). 칸 사이는 줄바꿈으로 이어
+// 칸 경계를 넘는 일치가 생기지 않게 한다(정규화한 검색어에는 공백·줄바꿈이 없다)
+const haystackCache = new WeakMap<object, string>();
+function haystackOf(row: InvSearchable): string {
+  const hit = haystackCache.get(row);
+  if (hit !== undefined) return hit;
+  const s = SEARCH_FIELDS.map((k) => normalizeQuery(row[k] as string | null | undefined)).join("\n");
+  haystackCache.set(row, s);
+  return s;
+}
+/** 한 행이 검색어에 걸리는가. q 는 사용자가 친 그대로 넘겨도 되고 정규화한 값이어도 된다 */
+export function matchesQuery(row: InvSearchable, q: string): boolean {
+  const needle = normalizeQuery(q);
+  if (!needle) return true;
+  return haystackOf(row).includes(needle);
+}
+/** 검색어에 걸리는 행(넘겨받은 순서 그대로). 검색어가 비면 그대로 돌려준다 */
+export function filterByQuery<T extends InvSearchable>(rows: readonly T[], q: string): readonly T[] {
+  const needle = normalizeQuery(q);
+  if (!needle) return rows;
+  return rows.filter((r) => haystackOf(r).includes(needle));
+}
+
 const BRANDS: InvBrand[] = ["nutty", "saip", "ironpet", "other"];
 export function buildCards(rows: readonly InventoryRow[]): InventoryCards {
   const counts = Object.fromEntries(Object.keys(STATUS_LABEL).map((k) => [k, 0])) as Record<InvStatus, number>;
