@@ -179,7 +179,7 @@ test("예상 소진: 쿠팡 쪽이 짧으면 쿠팡 판매 가능 ÷ 쿠팡 하�
   assert.equal(s1.side, "coupang");
   assert.equal(s1.stock, 379);
   assert.equal(s1.perDay, 24.2);
-  assert.equal(s1.basis, "로켓그로스 30일 판매 ÷ 30");
+  assert.equal(s1.basis, "로켓그로스 30일 판매 ÷ 재고 있던 날");
   assert.equal(s1.date, "2026-12-17");
   assert.deepEqual(s1.other, { side: "wekeep", runway: 27.4, unknown: false });
   assert.equal(stockoutInfo({ ...r, runway_wekeep: 15.66 }, 28).side, "coupang"); // 같으면 쿠팡 쪽

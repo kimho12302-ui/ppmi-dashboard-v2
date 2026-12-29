@@ -600,7 +600,7 @@ function CoupangRule({ data }: { data: Exclude<InventoryResponse, { setupNeeded:
   if (rg?.fresh) {
     return (
       <span>
-        (쿠팡 재고 = WING 로켓그로스 {md(rg.date)} 판매 가능 · 하루 판매 = 로켓그로스 최근 30일 판매(취소 뺌) ÷ 30, 옵션 묶음은 낱개로 풀어 셈.
+        (쿠팡 재고 = WING 로켓그로스 {md(rg.date)} 판매 가능 · 하루 판매 = 로켓그로스 최근 30일 판매(취소 뺌) ÷ 재고 있던 날, 옵션 묶음은 낱개로 풀어 셈.
         입고 중은 남은 날에 안 넣고 상세에 「입고 중 포함」으로 따로)
       </span>
     );

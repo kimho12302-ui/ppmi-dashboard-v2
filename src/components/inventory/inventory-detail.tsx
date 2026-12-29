@@ -6,7 +6,7 @@
 //     보라 ◆ + 점선 + 그래프 아래 작은 표 = 발주(입고) 때 예상 vs 실제(2026-12-03, ?compare=1)
 //   맨 아래: 날짜별 원본 표(위킵 날짜별 그대로)
 import { useEffect, useMemo, useState } from "react";
-import { COUPANG_RG_SALES_DAYS, MIN_STOCK_DAYS, RATE_DAYS, RATE_DAYS_WIDE, RG_OPTION_SOON_DAYS, compareRgOptions, type InventoryRow } from "@/lib/inventory";
+import { COUPANG_RG_SALES_DAYS, MIN_STOCK_DAYS, RATE_DAYS, RATE_DAYS_WIDE, RG_MIN_STOCK_DAYS, RG_OPTION_SOON_DAYS, compareRgOptions, rgRunwayNote, type InventoryRow } from "@/lib/inventory";
 import { coupangSourceLabel, coupangText, fmt1, fmtInt, fmtWon, md, scaleTitle, type InventoryRowX } from "./inventory-ui";
 import { ExpiryLots } from "./expiry-cell";
 import { RgHealthCell, RgInboundCell, RgStatusBadge } from "./coupang-option-table";
@@ -57,7 +57,7 @@ export function InventoryDetail({ row, asOf }: { row: InventoryRowX; asOf: strin
           )}
           {row.coupang_note && <span className="block" style={{ color: "var(--sig-warn)" }}>{row.coupang_note}</span>}
           <span className="block text-muted-foreground">
-            {row.coupang_per_day !== null && <>쿠팡 하루 판매 {fmt1(row.coupang_per_day)}개({row.coupang_speed_basis === "wing30" ? `로켓그로스 ${COUPANG_RG_SALES_DAYS}일 ÷ ${COUPANG_RG_SALES_DAYS}` : "판매 원장 쿠팡, 판매자배송 섞일 수 있음"}) · </>}
+            {row.coupang_per_day !== null && <>쿠팡 하루 판매 {fmt1(row.coupang_per_day)}개({row.coupang_speed_basis === "wing30" ? `로켓그로스 ${COUPANG_RG_SALES_DAYS}일 판매 ÷ 재고 있던 날` : "판매 원장 쿠팡, 판매자배송 섞일 수 있음"}) · </>}
             {row.runway_coupang_with_inbound !== null && row.coupang_inbound ? <>쿠팡 입고 중 포함 {fmt1(row.runway_coupang_with_inbound)}일 · </> : null}
             재고 가치 {fmtWon(row.value)}{row.unit_cost ? ` (원가 ${fmtInt(row.unit_cost)}원 · ${row.cost_basis ?? "출처 없음"})` : " (원가 표에 없음: 설정 > 재고 > 원가)"}
             {row.runway_with_incoming !== null && <> · 입고 포함 {fmt1(row.runway_with_incoming)}일</>}
@@ -131,9 +131,9 @@ function CoupangOptions({ row }: { row: InventoryRow }) {
         <p className="text-sm font-semibold">쿠팡 로켓그로스 옵션별 ({md(row.coupang_as_of)} WING 재고현황)</p>
         <p className="text-[11px] text-muted-foreground">
           수량은 옵션 묶음, 괄호 안은 이 상품 낱개. 합계: 판매 가능 {fmtInt(rg.orderable)} · 입고 중 {fmtInt(rg.inbound)}(위킵에서 나간 것만){rg.inbound_requested ? <> · 입고 요청만 {fmtInt(rg.inbound_requested)}(위킵 미출고라 위킵 가용에 들어 있어 쿠팡 쪽에 안 셈)</> : null} ·
-          최근 30일 판매 {fmtInt(rg.sales_30d)}(하루 {fmt1(rg.sales_30d / COUPANG_RG_SALES_DAYS)}) · 최근 7일 {fmtInt(rg.sales_7d)}(하루 {fmt1(rg.sales_7d / 7)}).
-          판정은 30일 속도. 30일 안에 새로 연 옵션이나 품절 구간이 있으면 7일 속도가 더 빠를 수 있습니다.
-          옵션 남은 날 = 판매 가능 ÷ (30일 판매 ÷ 30), 품절임박 = 쿠팡 판정 품절임박이거나 남은 날 ≤ {RG_OPTION_SOON_DAYS}일. 입고 예정은 남은 날에 안 넣습니다.
+          최근 30일 판매 {fmtInt(rg.sales_30d)}(하루 {fmt1(rg.per_day ?? rg.sales_30d / COUPANG_RG_SALES_DAYS)}{rg.per_day === undefined ? "" : ", 재고 있던 날로 나눔"}) · 최근 7일 {fmtInt(rg.sales_7d)}(하루 {fmt1(rg.sales_7d / 7)}).
+          판정은 30일 판매 ÷ 재고 있던 날(품절·판매중지였던 날은 뺌). 30일 안에 새로 연 옵션은 7일 속도가 더 빠를 수 있습니다.
+          옵션 남은 날 = 판매 가능 ÷ (30일 판매 ÷ 재고 있던 날), 재고 있던 날이 {RG_MIN_STOCK_DAYS}일 미만이면 쿠팡 남은 날(없으면 {RG_MIN_STOCK_DAYS}일로 나눔). 품절임박 = 쿠팡 판정 품절임박이거나 남은 날 ≤ {RG_OPTION_SOON_DAYS}일. 입고 예정은 남은 날에 안 넣습니다.
           {!rg.active && " 판매 중인 옵션이 없어 쿠팡 쪽은 판정에서 뺐습니다."}
         </p>
       </div>
@@ -155,7 +155,7 @@ function CoupangOptions({ row }: { row: InventoryRow }) {
                 </td>
                 <td className="px-2 py-1 text-right">×{o.qty}</td>
                 <td className="px-2 py-1 text-right">{u(o.orderable, o.qty)}</td>
-                <td className="px-2 py-1 text-right whitespace-nowrap">
+                <td className="px-2 py-1 text-right whitespace-nowrap" title={o.runway === null || o.runway === undefined ? undefined : rgRunwayNote(o)}>
                   {o.status === "soldout" ? "0일" : o.runway === null || o.runway === undefined ? <span className="text-muted-foreground">{o.status === "suspended" ? "판매중지" : "판매 없음"}</span> : `${fmt1(o.runway)}일`}
                   {o.status === "soldout" && o.no_sales_30d
                     ? <span className="block text-[10px] whitespace-nowrap">30일 판매 없음</span>

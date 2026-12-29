@@ -6,7 +6,7 @@ import {
   parseWekeepName, thresholdsFor, mergeDailyRows, shipoutSpeed, fillDailySeries, runwayDays, statusFromRunway, orderDailyRate, unsellableOf,
   computeInventory, forecastLine, dailyThrough, DEFAULT_THRESHOLDS, coupangWindowFor, isRealDate, extractSheetCosts, matchSheetCosts,
   gradeByCumulative, buildBrandTabs, inBrandTab, ownSaipTabs, supplierFromName, summarizeCoupangRg,
-  rgOptionStatus, rgOptionRunway, pendingRgInbounds, rgOptionAlerts, RG_OPTION_SOON_DAYS,
+  rgOptionStatus, rgOptionRunway, rgStockDays, rgRunwayNote, pendingRgInbounds, rgOptionAlerts, RG_OPTION_SOON_DAYS, RG_MIN_STOCK_DAYS,
   lastBatchFor, arrivalBatches, underOneBatch, oneBatchReason, splitSizeTail,
 } from "../../src/lib/inventory.ts";
 
@@ -688,6 +688,68 @@ test("쿠팡 옵션 상태: 판매중지 → 품절 → 쿠팡 품절임박·우
   assert.equal(rgOptionRunway(12, 0), null);
   assert.equal(rgOptionRunway(12, null), null);
   assert.equal(rgOptionRunway(0, 30), 0);
+  // 재고 있던 날을 주면 그 일수로 나눈다(0 이어도 1 로)
+  assert.equal(rgOptionRunway(50, 10, 5), 25);
+  assert.equal(rgOptionRunway(50, 10, 0), 5);
+});
+
+const stockRec = (date, orderable, o = {}) => ({ date, vendor_item_id: 1, orderable, sale_suspended: false, ...o });
+
+test("쿠팡 옵션 재고 있던 날: 30일 창(기준일 앞 30일)에서 판매 가능 > 0 인 날, 기록 없는 날은 앞뒤 기록으로", () => {
+  // 기준일 기록뿐이면 모름
+  assert.equal(rgStockDays([stockRec("2026-12-29", 50)], "2026-12-29"), null);
+  assert.equal(rgStockDays([], "2026-12-29"), null);
+  // 창 앞 기록이 재고 있음 → 기록 없는 날 전부 재고 있던 날(30일)
+  assert.equal(rgStockDays([stockRec("2026-11-20", 9), stockRec("2026-12-29", 5)], "2026-12-29"), 30);
+  // 12-01 ~ 12-24 품절, 12-25 ~ 27 기록 없음(뒤 기록이 재고 있음 → 셈), 12-28 재고. 창 = 11-29 ~ 12-28
+  const recs = [stockRec("2026-11-27", 11), stockRec("2026-11-30", 1)];
+  for (let d = 1; d <= 24; d += 1) recs.push(stockRec(`2026-12-${String(d).padStart(2, "0")}`, 0));
+  recs.push(stockRec("2026-12-28", 52), stockRec("2026-12-29", 50));
+  assert.equal(rgStockDays(recs, "2026-12-29"), 6); // 11-29 · 11-30 · 12-25 · 12-26 · 12-27 · 12-28
+  // 판매중지인 날은 팔 수 없던 날. 기준일 뒤 기록은 안 본다
+  assert.equal(rgStockDays([stockRec("2026-12-27", 9, { sale_suspended: true }), stockRec("2026-12-28", 9, { sale_suspended: true }), stockRec("2026-12-29", 9), stockRec("2026-12-30", 9)], "2026-12-29"), 0);
+});
+
+test("쿠팡 옵션 남은 날: 품절이던 날은 속도 분모에서 빼고, 재고 있던 날이 적으면 쿠팡 남은 날(2026-12-29 바삭 115일 · 품절임박)", () => {
+  const map = [{ vendor_item_id: 1, sku_no: "S1", qty: 1 }, { vendor_item_id: 2, sku_no: "S1", qty: 2 }];
+  const hist = [];
+  for (let d = 1; d <= 24; d += 1) hist.push(stockRec(`2026-12-${String(d).padStart(2, "0")}`, 0));
+  hist.push(stockRec("2026-12-28", 52));
+  for (let d = 1; d <= 28; d += 1) hist.push({ ...stockRec(`2026-12-${String(d).padStart(2, "0")}`, d <= 14 ? 0 : 40), vendor_item_id: 2 });
+  const row = (id, o) => ({ date: "2026-12-29", vendor_item_id: id, product_name: "바삭", option_name: `${id}`, sale_suspended: false, orderable: 50, inbound: 0, sales_7d: 10, sales_30d: 13, ...o });
+  const rows = [row(1, { days_of_cover: 9, health_group: "ALMOST_OUT_OF_STOCK" }), row(2, { orderable: 40, sales_30d: 28, days_of_cover: 30 })];
+  // 지난 기록 없이: 옛 방식(÷ 30)
+  const old = summarizeCoupangRg(rows, map, "2026-12-29");
+  const o1 = old.options.find((o) => o.vendor_item_id === "1");
+  assert.ok(Math.abs(o1.runway - 50 / (13 / 30)) < 1e-9);
+  assert.equal(o1.runway_basis, "window");
+  assert.equal(o1.stock_days, null);
+  assert.ok(Math.abs(old.bySku.get("S1").per_day - (13 / 30 + (28 / 30) * 2)) < 1e-9);
+  // 지난 기록 있음: 1번은 재고 있던 날 4일(12-25 ~ 28, 7일 미만) → 쿠팡 9일, 2번은 재고 있던 14일 → 40 ÷ (28 ÷ 14) = 20일
+  const s = summarizeCoupangRg(rows, map, "2026-12-29", undefined, hist);
+  const a = s.options.find((o) => o.vendor_item_id === "1");
+  const b = s.options.find((o) => o.vendor_item_id === "2");
+  assert.equal(a.stock_days, 4);
+  assert.ok(a.stock_days < RG_MIN_STOCK_DAYS);
+  assert.equal(a.runway_basis, "coupang");
+  assert.equal(a.runway, 9);
+  assert.equal(a.status, "soon");
+  assert.match(rgRunwayNote(a), /쿠팡 남은 날 9일/);
+  assert.equal(b.stock_days, 14);
+  assert.equal(b.runway_basis, "stock_days");
+  assert.equal(b.runway, 20);
+  assert.match(rgRunwayNote(b), /재고 있던 14일/);
+  // 제품(낱개) 하루 판매 = 옵션별 하루 판매 × 묶음 수의 합
+  assert.ok(Math.abs(s.bySku.get("S1").per_day - (50 / 9 + 2 * 2)) < 1e-9);
+  // 쿠팡 남은 날이 없으면 우리 계산. 재고 있던 날이 4일뿐이라 7일로 나눈다(며칠 치 판매로 속도가 부풀지 않게)
+  const noDc = summarizeCoupangRg([row(1, { days_of_cover: null })], map, "2026-12-29", undefined, hist).options[0];
+  assert.equal(noDc.runway_basis, "stock_days");
+  assert.ok(Math.abs(noDc.runway - 50 / (13 / RG_MIN_STOCK_DAYS)) < 1e-9);
+  assert.match(rgRunwayNote(noDc), /4일뿐이라 7일로 나눔/);
+  // 지금 품절인 옵션의 수요도 제품 속도에 들어간다(30일 판매 ÷ max(재고 있던 날, 7))
+  const sold = summarizeCoupangRg([row(1, { orderable: 0, days_of_cover: 0, health_group: "OUT_OF_STOCK" })], map, "2026-12-29", undefined, hist);
+  assert.equal(sold.options[0].status, "soldout");
+  assert.ok(Math.abs(sold.bySku.get("S1").per_day - 13 / RG_MIN_STOCK_DAYS) < 1e-9);
 });
 
 test("쿠팡 입고 건: 진행 중만 예정일 순, 요청만(INIT_COMPLETED)·예정일 지남 표시", () => {

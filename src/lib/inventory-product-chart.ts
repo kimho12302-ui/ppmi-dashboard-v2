@@ -129,7 +129,7 @@ export function stockoutInfo(r: StockoutRow, coupangWindowDays: number): Stockou
   if (r.runway === null) return r.status === "unknown" ? { kind: "unknown" } : { kind: "nosale", days: r.speed.days, wide: !!r.speed.unknown };
   const coupangFirst = r.runway_coupang !== null && (r.runway_wekeep === null || r.runway_coupang <= r.runway_wekeep);
   if (coupangFirst && r.runway_coupang !== null) {
-    const basis = r.coupang_speed_basis === "wing30" ? "로켓그로스 30일 판매 ÷ 30" : `판매 원장 쿠팡 ${coupangWindowDays}일`;
+    const basis = r.coupang_speed_basis === "wing30" ? "로켓그로스 30일 판매 ÷ 재고 있던 날" : `판매 원장 쿠팡 ${coupangWindowDays}일`;
     return {
       kind: "date", date: r.stockout_date, side: "coupang",
       stock: r.coupang_rg ? r.coupang_rg.orderable_active : (r.coupang ?? 0),

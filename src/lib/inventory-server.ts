@@ -25,7 +25,7 @@ import { isGongguAggregate, isGongguOutOfDailySales } from "@/lib/gonggu";
 import {
   addDays, mergeDailyRows, coupangWindowFor, parseWekeepName, SALES_SCALE_DAYS, COUPANG_SALES_LAG_DAYS, RATE_SERIES_DAYS, RATE_SERIES_LEAD,
   type ComputeInput, type SalesScaleInput, type SkuCostRow, type DailyRow, type ManualStockRow, type NoteRow, type OrderRow, type RuleRow,
-  type SkuMapRow, type SnapshotRow, type RgInventoryRow, type RgInboundRow, type RgMapRow,
+  type SkuMapRow, type SnapshotRow, type RgInventoryRow, type RgInboundRow, type RgMapRow, type RgStockDayRow,
 } from "@/lib/inventory";
 import { latestBatchLines, type OrderLineRow, type OrdersStatus } from "@/lib/inventory-order-compare";
 
@@ -115,13 +115,14 @@ interface RawRg { date: string; vendorItemId: number; productName?: string | nul
   hiddenByVendor?: boolean; orderable: number; inbound: number; inbounds?: RgInboundRow[] | null; daysOfCover?: number | null; healthGroup?: string | null;
   sales7d?: number | null; sales30d?: number | null }
 interface RawRgMap { items: { vendorItemId: number; needs_review?: boolean; note?: string; components: { wekeep_sku_no: string; component?: string; qty: number }[] }[] }
-function devCoupangRg(dir: string, allDates = false): { rows: RgInventoryRow[]; map: RgMapRow[] } | null {
+function devCoupangRg(dir: string, allDates = false): { rows: RgInventoryRow[]; map: RgMapRow[]; history: RgStockDayRow[] } | null {
   const p = join(dir, "coupang-rg-inventory.json");
   const mp = join(dir, "coupang-rg", "coupang-rg-sku-map.draft.json");
   if (!existsSync(p) || !existsSync(mp)) return null;
   const items = Object.values(readJson<{ items: Record<string, RawRg> }>(p).items || {});
   const last = items.reduce((m, v) => (v.date > m ? v.date : m), "");
   return {
+    history: items.map((v) => ({ date: v.date, vendor_item_id: v.vendorItemId, orderable: v.orderable, sale_suspended: !!v.saleSuspended })),
     rows: items.filter((v) => allDates || v.date === last).map((v) => ({
       date: v.date, vendor_item_id: v.vendorItemId, product_name: v.productName ?? null, option_name: v.optionName ?? null,
       sale_suspended: !!v.saleSuspended, hidden_by_vendor: !!v.hiddenByVendor, orderable: v.orderable, inbound: v.inbound, inbounds: v.inbounds ?? null,
@@ -218,11 +219,13 @@ async function coupangSales(index: ComponentIndex): Promise<{ sales: { component
   };
 }
 
+/** 재고 있던 날을 세려고 읽는 RG 지난 기록 일수(30일 판매 창 + 창 앞 마지막 기록을 잡을 여유) */
+const RG_HISTORY_LOOKBACK_DAYS = 45;
 /**
  * 쿠팡 로켓그로스 재고: 최신 날짜 행 + 짝짓기 전부. 표가 없으면(SQL 실행 전) null 이고 화면은 손 입력으로 대체한다.
  * 그 밖의 읽기 오류는 올린다(못 읽은 것을 손 입력 값으로 몰래 바꾸지 않음)
  */
-async function coupangRgDb(): Promise<{ rows: RgInventoryRow[]; map: RgMapRow[] } | null> {
+async function coupangRgDb(): Promise<{ rows: RgInventoryRow[]; map: RgMapRow[]; history: RgStockDayRow[] | null } | null> {
   const head = await supabase.from("raw_coupang_rg_inventory").select("date").order("date", { ascending: false }).limit(1);
   if (head.error) {
     if (isMissingTable(head.error)) return null;
@@ -241,7 +244,17 @@ async function coupangRgDb(): Promise<{ rows: RgInventoryRow[]; map: RgMapRow[] 
     if (isMissingTable(map.error)) return null;
     throw new Error(`coupang_rg_sku_map: ${map.error.message}`);
   }
-  return { rows: (rows.data as RgInventoryRow[]) || [], map: (map.data as RgMapRow[]) || [] };
+  // 재고 있던 날(속도 분모)을 세는 지난 기록. 30일 창 앞의 마지막 기록까지 잡으려고 넉넉히 읽는다.
+  // 못 읽으면 null: 속도는 옛 방식(÷ 30)으로 나오고 재고 값은 그대로다
+  let history: RgStockDayRow[] | null = null;
+  try {
+    history = await fetchAll<RgStockDayRow>(supabase.from("raw_coupang_rg_inventory")
+      .select("date,vendor_item_id,orderable,sale_suspended")
+      .gte("date", addDays(date, -RG_HISTORY_LOOKBACK_DAYS)).lte("date", date).order("date"), "vendor_item_id");
+  } catch (e) {
+    console.error("[inventory] 쿠팡 RG 지난 기록 읽기 실패, 속도를 30일로 나눔:", (e as { message?: string })?.message ?? String(e));
+  }
+  return { rows: (rows.data as RgInventoryRow[]) || [], map: (map.data as RgMapRow[]) || [], history };
 }
 
 /**

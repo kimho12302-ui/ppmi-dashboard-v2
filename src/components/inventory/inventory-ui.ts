@@ -115,6 +115,6 @@ export function coupangTitle(row: InventoryRow): string {
     : row.coupang_source === "manual" ? `설정 손 입력 ${row.coupang_as_of}` : row.coupang_missing ? "쿠팡 재고 미입력" : "쿠팡 로켓그로스에 이 SKU 옵션 없음";
   const inbound = (row.coupang_inbound ? ` · 입고 중 ${fmtInt(row.coupang_inbound)}` : "")
     + (row.coupang_rg?.inbound_requested ? ` · 입고 요청만(위킵 미출고) ${fmtInt(row.coupang_rg.inbound_requested)}` : "");
-  const speed = row.coupang_per_day === null ? "" : ` · 하루 판매 ${fmtSpeed(row.coupang_per_day)}(${row.coupang_speed_basis === "wing30" ? "RG 30일 ÷ 30" : "판매 원장 쿠팡"})`;
+  const speed = row.coupang_per_day === null ? "" : ` · 하루 판매 ${fmtSpeed(row.coupang_per_day)}(${row.coupang_speed_basis === "wing30" ? "RG 30일 ÷ 재고 있던 날" : "판매 원장 쿠팡"})`;
   return `${src}${inbound}${speed}${row.coupang_note ? ` · ${row.coupang_note}` : ""}`;
 }

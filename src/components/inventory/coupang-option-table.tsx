@@ -6,7 +6,7 @@
 // 계산(남은 날·상태·입고 건 정리·정렬)은 전부 src/lib/inventory.ts. 여기는 그리기만 한다. 상세 패널 옵션 표도 아래 칸 부품을 같이 쓴다.
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import {
-  RG_OPTION_SOON_DAYS, RG_OPTION_STATUS_LABEL, isLiveSuspended, isRgWatch, rgHealthLabel,
+  RG_MIN_STOCK_DAYS, RG_OPTION_SOON_DAYS, RG_OPTION_STATUS_LABEL, isLiveSuspended, isRgWatch, rgHealthLabel, rgRunwayNote,
   type CoupangOptionRow, type RgOption, type RgOptionStatus, type RgPendingInbound,
 } from "@/lib/inventory";
 import { OptionRunwayBar, RunwayAxis } from "./runway-bar";
@@ -133,7 +133,7 @@ export function CoupangOptionTable({ data, tabKey }: { data: Ready; tabKey: stri
               {rg ? " · " : ""}한 줄 = 세트 하나, 행을 누르면 그래프
             </>}>
             <p>
-              한 줄 = 쿠팡 옵션(세트) 하나. 수량은 세트, 괄호 안은 낱개. 남은 날 = 판매 가능 ÷ (최근 30일 판매 ÷ 30).
+              한 줄 = 쿠팡 옵션(세트) 하나. 수량은 세트, 괄호 안은 낱개. 남은 날 = 판매 가능 ÷ (최근 30일 판매 ÷ 재고 있던 날). 품절·판매중지였던 날은 빼고 나눕니다(기록 없는 주말은 앞뒤 기록으로 채움). 재고 있던 날이 {RG_MIN_STOCK_DAYS}일 미만이면(방금 재입고) 쿠팡 남은 날을 쓰고, 쿠팡 값이 없으면 {RG_MIN_STOCK_DAYS}일로 나눕니다. 숫자에 마우스를 올리면 근거가 나옵니다.
               품절임박 = 쿠팡이 품절임박으로 판정했거나 남은 날 ≤ {RG_OPTION_SOON_DAYS}일. 입고 예정은 남은 날에 안 넣습니다.
               품절 개수는 최근 30일 판매가 있던 옵션만 셉니다(오래 안 판 등록은 흐리게).
               판매중지면 쿠팡이 판매 가능을 0 으로 줘서 품절로 세지 않고 「판매중지」로 따로 둡니다. 입고 예정은 아직 진행 중인 입고만, 예정일이 지났으면 「지연」.
@@ -155,7 +155,7 @@ export function CoupangOptionTable({ data, tabKey }: { data: Ready; tabKey: stri
             <tr>
               {HEAD.map((h) => (
                 <th key={h} className={`px-2 py-1.5 font-medium whitespace-nowrap align-bottom ${h === "제품" || h === "옵션" || h === "상태" || h === "쿠팡 판정" || h === "입고 예정" ? "text-left" : "text-right"} ${h === "남은 날" ? "w-[220px]" : ""}`}>
-                  {h === "남은 날" ? <><span className="block text-left">남은 날 (30일 속도)</span><RunwayAxis /></> : h}
+                  {h === "남은 날" ? <><span className="block text-left">남은 날 (재고 있던 날 속도)</span><RunwayAxis /></> : h}
                 </th>
               ))}
             </tr>
@@ -219,7 +219,7 @@ function OptionRow({ o, open, onToggle }: { o: CoupangOptionRow; open: boolean; 
       </td>
       <td className="px-2 py-1.5 text-right whitespace-nowrap">{o.qty ? `×${o.qty}` : o.products.length > 1 ? "1+1" : "-"}</td>
       <td className="px-2 py-1.5 text-right whitespace-nowrap">{setUnits(o.orderable, o.qty)}</td>
-      <td className="px-2 py-1.5"><OptionRunwayBar days={o.runway} status={o.status} /></td>
+      <td className="px-2 py-1.5" title={o.runway === null ? undefined : rgRunwayNote(o)}><OptionRunwayBar days={o.runway} status={o.status} /></td>
       <td className="px-2 py-1.5 text-left">
         <RgStatusBadge status={o.status} />
         {o.status === "soldout" && o.no_sales_30d && <span className="block text-[10px] whitespace-nowrap">30일 판매 없음</span>}

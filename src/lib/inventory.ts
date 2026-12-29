@@ -31,9 +31,9 @@ export const COUPANG_WINDOW_DAYS = 28;
  */
 export const COUPANG_SALES_LAG_DAYS = 5;
 /**
- * 쿠팡 로켓그로스(RG) 판매 속도 기간(일). WING 재고현황이 주는 「최근 30일 판매」(RG 창고에서 나간 것만, 순판매)를 ÷ 30.
+ * 쿠팡 로켓그로스(RG) 판매 속도 기간(일). WING 재고현황이 주는 「최근 30일 판매」(RG 창고에서 나간 것만, 순판매)를 옵션별 재고 있던 날로 나눈다(기록이 없으면 ÷ 30).
  * 판매 원장(product_sales) 쿠팡 전체는 판매자배송(위킵에서 나감)이 섞여 위킵 출고와 두 번 셀 수 있어 RG 값이 있으면 이쪽을 쓴다(2026-11-10).
- * 30일 안에 새로 등록된 옵션·품절 구간이 있으면 실제보다 느리게 나온다. 상세에 7일 속도를 같이 보인다.
+ * 품절·판매중지였던 날은 분모에서 뺀다(rgStockDays, 2026-12-29). 30일 안에 새로 등록된 옵션은 실제보다 느리게 나올 수 있다. 상세에 7일 속도를 같이 보인다.
  */
 export const COUPANG_RG_SALES_DAYS = 30;
 /** RG 원천 기준일이 오늘에서 이 일수보다 오래되면 쓰지 않고 손 입력·판매 원장으로 대체한다 */
@@ -212,7 +212,7 @@ export function splitRgInbound(r: Pick<RgInventoryRow, "inbound" | "inbounds">):
 }
 // ── 쿠팡 옵션(세트 SKU)별 상태 (2026-11-27 김호 "쿠팡 재고는 세트별로 SKU 가 다르게 잡힌다. SKU 별 재고가 별도다") ──
 /**
- * 쿠팡 옵션 하나를 「품절임박」으로 보는 우리 남은 날 기준(일). 남은 날 = 판매 가능 ÷ (30일 판매 ÷ 30), 이 일수 이하이면 품절임박.
+ * 쿠팡 옵션 하나를 「품절임박」으로 보는 우리 남은 날 기준(일). 남은 날 = 판매 가능 ÷ (30일 판매 ÷ 재고 있던 날), 이 일수 이하이면 품절임박.
  * 쿠팡 품절임박 표시가 daysOfCover 4·7 에서 떠 있던 것(2026-11-27)에 맞춤. 쿠팡이 ALMOST_OUT_OF_STOCK 으로 판정하면 우리 값과 상관없이 품절임박
  */
 export const RG_OPTION_SOON_DAYS = 7;
@@ -225,11 +225,53 @@ export function rgHealthLabel(h: string | null | undefined): string | null {
   if (!h) return null;
   return h === RG_HEALTH_ALMOST_OUT ? "품절임박" : h === "OUT_OF_STOCK" ? "품절" : h;
 }
-/** 옵션 남은 날 = 판매 가능 ÷ (30일 순판매 ÷ 30). 30일 판매가 없거나(null) 0 이하이면 null(계산 불가) */
-export function rgOptionRunway(orderable: number, sales30d: number | null | undefined): number | null {
+/**
+ * 옵션 남은 날 = 판매 가능 ÷ (30일 순판매 ÷ 재고 있던 날). 30일 판매가 없거나(null) 0 이하이면 null(계산 불가).
+ * stockDays 를 안 주면 30일 전부 재고가 있던 것으로 센다(÷ 30)
+ */
+export function rgOptionRunway(orderable: number, sales30d: number | null | undefined, stockDays: number = COUPANG_RG_SALES_DAYS): number | null {
   const s = Number(sales30d);
   if (sales30d === null || sales30d === undefined || !(s > 0)) return null;
-  return Math.max(0, Number(orderable) || 0) / (s / COUPANG_RG_SALES_DAYS);
+  return Math.max(0, Number(orderable) || 0) / (s / Math.max(1, stockDays));
+}
+/**
+ * 재고 있던 날이 이 일수보다 적으면 우리 속도(30일 판매 ÷ 재고 있던 날)는 표본이 적다. 쿠팡 남은 날(daysOfCover)이 있으면 그것을 쓰고, 없으면 이 일수로 나눈다.
+ * 2026-12-29 바삭 1세트: 12-01 ~ 12-24 품절 뒤 재입고, 30일 판매 13 ÷ 30 으로 115일이 나왔는데 쿠팡은 9일·품절임박이었다(김호 「115일인데 품절임박」)
+ */
+export const RG_MIN_STOCK_DAYS = 7;
+/** 남은 날 근거: window = 30일 판매 ÷ 30(재고 기록이 최신 하루뿐), stock_days = 30일 판매 ÷ 재고 있던 날, coupang = 쿠팡 남은 날(재고 있던 날이 적을 때) */
+export type RgRunwayBasis = "window" | "stock_days" | "coupang";
+/** 남은 날을 어떻게 냈는지 한 줄(표의 마우스 설명). 옛 캐시 응답(근거 없음)은 ÷ 30 으로 읽는다 */
+export function rgRunwayNote(o: Pick<RgOption, "orderable" | "sales_30d" | "days_of_cover" | "stock_days" | "runway_basis">): string {
+  if (o.runway_basis === "coupang") return `재고 있던 날이 ${o.stock_days}일(${RG_MIN_STOCK_DAYS}일 미만)이라 쿠팡 남은 날 ${o.days_of_cover}일을 씀`;
+  if (o.runway_basis === "stock_days") {
+    const few = (o.stock_days ?? 0) < RG_MIN_STOCK_DAYS;
+    return `판매 가능 ${o.orderable} ÷ (30일 판매 ${o.sales_30d ?? 0} ÷ ${few ? `${RG_MIN_STOCK_DAYS}일, 재고 있던 날이 ${o.stock_days}일뿐이라 ${RG_MIN_STOCK_DAYS}일로 나눔` : `재고 있던 ${o.stock_days}일`})`;
+  }
+  return `판매 가능 ${o.orderable} ÷ (30일 판매 ${o.sales_30d ?? 0} ÷ ${COUPANG_RG_SALES_DAYS})`;
+}
+/** 재고 있던 날을 세는 데 쓰는 RG 기록(날짜 × 옵션) */
+export interface RgStockDayRow { date: string; vendor_item_id: number | string; orderable: number; sale_suspended: boolean }
+/**
+ * 옵션 하나가 30일 판매 창(기준일 − 30 ~ 기준일 − 1, 쿠팡 「최근 30일 판매」와 같은 날들)에서 팔 수 있던 날 수.
+ * 팔 수 있던 날 = 아침 기록의 판매 가능 > 0 이고 판매중지 아님. 기록 없는 날(주말 등)은 앞뒤로 가장 가까운 기록 중 하나라도 팔 수 있었으면 센다
+ * (재입고·품절이 그 사이에 난 날을 빼면 속도가 부풀어 가짜 품절임박이 뜬다). 기준일 앞 기록이 하나도 없으면 null(모름)
+ */
+export function rgStockDays(records: readonly Pick<RgStockDayRow, "date" | "orderable" | "sale_suspended">[], latest: string): number | null {
+  const known = new Map<string, boolean>();
+  for (const r of records) if (r.date <= latest) known.set(r.date, !r.sale_suspended && (Number(r.orderable) || 0) > 0);
+  const dates = [...known.keys()].sort();
+  if (!dates.some((d) => d < latest)) return null;
+  let n = 0;
+  for (let i = COUPANG_RG_SALES_DAYS; i >= 1; i -= 1) {
+    const d = addDays(latest, -i);
+    const hit = known.get(d);
+    if (hit !== undefined) { if (hit) n += 1; continue; }
+    const before = dates.filter((x) => x < d).at(-1);
+    const after = dates.find((x) => x > d);
+    if ((before !== undefined && known.get(before)) || (after !== undefined && known.get(after))) n += 1;
+  }
+  return n;
 }
 /**
  * 옵션 상태: 판매중지 → suspended, 판매 가능 0 → soldout, 쿠팡 판정 품절임박이거나 우리 남은 날 ≤ RG_OPTION_SOON_DAYS → soon, 그 밖 ok.
@@ -295,8 +337,13 @@ export interface RgOption {
   days_of_cover: number | null;
   /** 쿠팡 재고 건강도(ALMOST_OUT_OF_STOCK · OUT_OF_STOCK · null) */
   health_group: string | null;
-  /** 우리 남은 날 = 판매 가능 ÷ (30일 판매 ÷ 30). 30일 판매가 없으면 null */
+  /** 우리 남은 날 = 판매 가능 ÷ 하루 판매(per_day). 속도를 못 내면 null */
   runway: number | null;
+  /** 30일 판매 창에서 팔 수 있던 날 수(rgStockDays). 재고 기록이 최신 하루뿐이면 null. 옛 캐시 응답에는 없다 */
+  stock_days?: number | null;
+  /** 하루 판매(옵션 묶음). 30일 판매 ÷ 재고 있던 날, 재고 있던 날이 RG_MIN_STOCK_DAYS 미만이면 판매 가능 ÷ 쿠팡 남은 날(쿠팡 값이 없으면 ÷ RG_MIN_STOCK_DAYS) */
+  per_day?: number | null;
+  runway_basis?: RgRunwayBasis;
   status: RgOptionStatus;
   /** 30일 판매가 0 이거나 비어 있음. 품절이어도 오래 안 판 등록일 수 있어 배지 개수에서 뺀다 */
   no_sales_30d: boolean;
@@ -326,6 +373,8 @@ export interface RgSku {
   inbound_requested: number;
   sales_7d: number;
   sales_30d: number;
+  /** 하루 판매(낱개) = 옵션별 하루 판매 × 묶음 수의 합. 재고 기록이 최신 하루뿐이면 sales_30d ÷ 30 과 같다 */
+  per_day: number;
   /** 판매중지 아닌 옵션이 하나라도 있나. 없으면 쿠팡 쪽 판정에서 뺀다(지난 30일 판매만 남은 옵션이 가짜 「발주 필요」를 만들지 않게) */
   active: boolean;
   needs_review: boolean;
@@ -354,19 +403,29 @@ export interface CoupangRgSummary {
 const rgName = (r: Pick<RgInventoryRow, "product_name" | "option_name">) => `${r.product_name ?? ""} / ${r.option_name ?? ""}`;
 
 /** 옵션 한 줄의 공통 값(묶음 수·짝 확인 제외). 상세 표와 「쿠팡 옵션별」 표가 같은 값을 쓴다 */
-function rgOptionBase(r: RgInventoryRow, today: string): Omit<RgOption, "qty" | "needs_review"> {
+function rgOptionBase(r: RgInventoryRow, today: string, stockDays: number | null): Omit<RgOption, "qty" | "needs_review"> {
   const orderable = Number(r.orderable) || 0;
   const { shipped: inbound, requested } = splitRgInbound(r);
   const s30 = r.sales_30d ?? null;
+  const rawDc = r.days_of_cover;
+  const dc = rawDc === null || rawDc === undefined || !Number.isFinite(Number(rawDc)) ? null : Number(rawDc);
+  // 하루 판매: 30일 판매 ÷ 재고 있던 날(품절·판매중지였던 날은 분모에서 뺀다. 기록이 최신 하루뿐이면 ÷ 30).
+  // 재고 있던 날이 적으면 며칠 치 판매로 속도가 부풀지 않게 RG_MIN_STOCK_DAYS 로 나눈다(지금 품절인 옵션의 수요도 이 값으로 제품 속도에 들어간다)
+  let perDay = Number(s30) > 0 ? Number(s30) / (stockDays === null ? COUPANG_RG_SALES_DAYS : Math.max(RG_MIN_STOCK_DAYS, stockDays)) : null;
+  let basis: RgRunwayBasis = stockDays === null ? "window" : "stock_days";
+  // 재고 있던 날이 적고(방금 재입고) 쿠팡 남은 날이 있으면 그것으로 대신한다
+  if (stockDays !== null && stockDays < RG_MIN_STOCK_DAYS && !r.sale_suspended && orderable > 0 && dc !== null && dc > 0) {
+    perDay = orderable / dc;
+    basis = "coupang";
+  }
   // 판매중지면 쿠팡이 주문 가능을 0 으로 준다(2026-11-30 껌 2박스: 09:42 판매중지 0, 09:58 풀린 뒤 55). 이 0 을 재고로 보고 「0일」로 세지 않는다
-  const runway = r.sale_suspended && orderable === 0 ? null : rgOptionRunway(orderable, s30);
-  const dc = r.days_of_cover;
+  const runway = (r.sale_suspended && orderable === 0) || perDay === null ? null : orderable / perDay;
   const health = r.health_group ?? null;
   return {
     vendor_item_id: String(r.vendor_item_id), name: rgName(r), sale_suspended: !!r.sale_suspended,
     orderable, inbound, inbound_requested: requested, sales_7d: r.sales_7d ?? null, sales_30d: s30,
-    days_of_cover: dc === null || dc === undefined || !Number.isFinite(Number(dc)) ? null : Number(dc),
-    health_group: health, runway,
+    days_of_cover: dc,
+    health_group: health, runway, stock_days: stockDays, per_day: perDay, runway_basis: basis,
     status: rgOptionStatus({ sale_suspended: !!r.sale_suspended, orderable, health_group: health, runway }),
     no_sales_30d: !(Number(s30) > 0),
     inbounds: pendingRgInbounds(r.inbounds, today),
@@ -410,13 +469,17 @@ export function rgOptionAlerts(options: readonly Pick<RgOption, "status" | "no_s
 /**
  * RG 원천 최신 날짜의 옵션을 짝짓기 표로 위킵 SKU 에 낱개 환산해 모은다(판매 가능 · 입고 중 · 7일 · 30일 순판매 × 묶음 수).
  * 원천이 없으면 null. 오래된 원천도 요약은 돌려준다(fresh=false, 계산에는 안 씀).
- * options = 「쿠팡 옵션별」 표: 옵션 하나에 한 줄(짝 없는 옵션 포함, 1+1 은 한 번). skuName 으로 위킵 SKU 이름을 붙인다
+ * options = 「쿠팡 옵션별」 표: 옵션 하나에 한 줄(짝 없는 옵션 포함, 1+1 은 한 번). skuName 으로 위킵 SKU 이름을 붙인다.
+ * history(또는 rows 의 지난 날짜)가 있으면 옵션마다 재고 있던 날을 세어 속도 분모로 쓴다(rgStockDays)
  */
-export function summarizeCoupangRg(rows: readonly RgInventoryRow[], map: readonly RgMapRow[], today: string, skuName?: (sku: string) => string | null):
+export function summarizeCoupangRg(rows: readonly RgInventoryRow[], map: readonly RgMapRow[], today: string, skuName?: (sku: string) => string | null,
+  history?: readonly RgStockDayRow[] | null):
   { summary: CoupangRgSummary; bySku: Map<string, RgSku>; options: CoupangOptionRow[] } | null {
   const date = rows.reduce<string | null>((m, r) => (!m || r.date > m ? r.date : m), null);
   if (!date) return null;
   const day = rows.filter((r) => r.date === date);
+  const records = new Map<string, RgStockDayRow[]>();
+  for (const h of [...rows, ...(history ?? [])]) records.set(String(h.vendor_item_id), [...(records.get(String(h.vendor_item_id)) ?? []), h]);
   const pairs = new Map<string, RgMapRow[]>();
   for (const m of map) pairs.set(String(m.vendor_item_id), [...(pairs.get(String(m.vendor_item_id)) ?? []), m]);
   const bySku = new Map<string, RgSku>();
@@ -425,7 +488,7 @@ export function summarizeCoupangRg(rows: readonly RgInventoryRow[], map: readonl
   let needsReview = 0;
   for (const r of day) {
     const id = String(r.vendor_item_id);
-    const base = rgOptionBase(r, today);
+    const base = rgOptionBase(r, today, rgStockDays(records.get(id) ?? [], date));
     const { orderable, inbound, inbound_requested: requested } = base;
     const ps = (pairs.get(id) ?? []).filter((p) => Number(p.qty) > 0);
     flat.push({
@@ -441,7 +504,7 @@ export function summarizeCoupangRg(rows: readonly RgInventoryRow[], map: readonl
     const s30 = r.sales_30d ?? null;
     for (const p of ps) {
       const q = Number(p.qty);
-      const prev = bySku.get(p.sku_no) ?? { orderable: 0, orderable_active: 0, sales_missing: false, inbound: 0, inbound_requested: 0, sales_7d: 0, sales_30d: 0, active: false, needs_review: false, options: [], option_alerts: { soldout: 0, soon: 0 } };
+      const prev = bySku.get(p.sku_no) ?? { orderable: 0, orderable_active: 0, sales_missing: false, inbound: 0, inbound_requested: 0, sales_7d: 0, sales_30d: 0, per_day: 0, active: false, needs_review: false, options: [], option_alerts: { soldout: 0, soon: 0 } };
       const options = [...prev.options, { ...base, qty: q, needs_review: !!p.needs_review }];
       bySku.set(p.sku_no, {
         orderable: prev.orderable + orderable * q,
@@ -451,6 +514,7 @@ export function summarizeCoupangRg(rows: readonly RgInventoryRow[], map: readonl
         inbound_requested: prev.inbound_requested + requested * q,
         sales_7d: prev.sales_7d + (Number(s7) || 0) * q,
         sales_30d: prev.sales_30d + (Number(s30) || 0) * q,
+        per_day: prev.per_day + (base.per_day ?? 0) * q,
         active: prev.active || !r.sale_suspended,
         needs_review: prev.needs_review || !!p.needs_review,
         options,
@@ -920,7 +984,7 @@ export interface InventoryRow {
   coupang_source: "wing" | "manual" | null;
   /** 쿠팡 입고 중(낱개, WING 값일 때만). 남은 날에는 안 넣는다 */
   coupang_inbound: number | null;
-  /** 쿠팡 판매 속도 근거: wing30 = RG 30일 순판매 ÷ 30, sales = 판매 원장 쿠팡(옛 방식), null = 없음 */
+  /** 쿠팡 판매 속도 근거: wing30 = RG 30일 순판매 ÷ 재고 있던 날(옵션별, 기록 없으면 ÷ 30), sales = 판매 원장 쿠팡(옛 방식), null = 없음 */
   coupang_speed_basis: "wing30" | "sales" | null;
   /** 쿠팡 쪽 한 줄 사정(판매 중인 옵션 없음, WING 값이 오래돼 손 입력을 씀 …). 없으면 null */
   coupang_note: string | null;
@@ -991,7 +1055,7 @@ export interface ComputeInput {
    * 쿠팡 로켓그로스 원천(최신 날짜 행만 넘겨도, 여러 날을 넘겨도 됨)과 옵션 → SKU 짝짓기. 없거나 기준일이 오래되면
    * 손 입력 쿠팡 재고와 판매 원장 쿠팡 판매 속도로 대체한다
    */
-  coupangRg?: { rows: readonly RgInventoryRow[]; map: readonly RgMapRow[] } | null;
+  coupangRg?: { rows: readonly RgInventoryRow[]; map: readonly RgMapRow[]; history?: readonly RgStockDayRow[] | null } | null;
   /** 너티 쿠팡 판매(기본 품목 낱개 수량, 기간 합). component 이름 그대로 */
   coupangSales?: readonly { component: string; qty: number }[];
   coupangWindow?: { from: string; to: string; days: number } | null;
@@ -1146,7 +1210,7 @@ export function computeInventory(input: ComputeInput): InventoryResult {
   // 쿠팡 로켓그로스: 옵션 → SKU 짝짓기로 낱개 환산. 기준일이 새로울 때만 손 입력·판매 원장 대신 쓴다
   // 「쿠팡 옵션별」 표의 제품 이름 = 위킵 상품명에서 머리표 뺀 것(매칭표 기본 품목 → SKU 번호 순으로 대체)
   const snapName = new Map(snap.map((r) => [r.sku_no, parseWekeepName(r.product_name).bare]));
-  const rg = input.coupangRg ? summarizeCoupangRg(input.coupangRg.rows, input.coupangRg.map, today, (sku) => snapName.get(sku) ?? mapBySku.get(sku)?.component ?? null) : null;
+  const rg = input.coupangRg ? summarizeCoupangRg(input.coupangRg.rows, input.coupangRg.map, today, (sku) => snapName.get(sku) ?? mapBySku.get(sku)?.component ?? null, input.coupangRg.history) : null;
   const rgFresh = !!rg?.summary.fresh;
 
   const rows0: InventoryRow[] = snap.map((s) => {
@@ -1184,14 +1248,14 @@ export function computeInventory(input: ComputeInput): InventoryResult {
       : (s.daily_avg_shipout_qty != null ? Number(s.daily_avg_shipout_qty) : null);
     const sheetBasis = brand === "nutty" ? `위킵 월평균 ${s.month_avg_shipout_qty ?? "-"} ÷ ${SHEET_MONTH_DAYS}` : `위킵 일평균 ${s.daily_avg_shipout_qty ?? "-"}`;
 
-    // 쿠팡 하루 판매: WING 값이 있으면 RG 30일 순판매 ÷ 30(판매중지 옵션뿐이면 쿠팡 쪽 판정에서 뺌),
+    // 쿠팡 하루 판매: WING 값이 있으면 옵션별 RG 30일 순판매 ÷ 재고 있던 날의 합(판매중지 옵션뿐이면 쿠팡 쪽 판정에서 뺌),
     // 없으면 옛 방식(판매 원장 쿠팡을 기본 품목으로 푼 합 ÷ 기간, 판매자배송이 섞일 수 있음)
     let coupangPerDay: number | null = null;
     let speedBasis: InventoryRow["coupang_speed_basis"] = null;
     let coupangNote: string | null = null;
     if (rgSku) {
       if (rgSku.active) {
-        coupangPerDay = rgSku.sales_30d / COUPANG_RG_SALES_DAYS; speedBasis = "wing30";
+        coupangPerDay = rgSku.per_day; speedBasis = "wing30";
         if (rgSku.sales_missing) coupangNote = "판매 중인 쿠팡 옵션에 30일 판매 통계가 비어 있어 쿠팡 속도가 낮게 잡혔을 수 있음";
       }
       else coupangNote = "쿠팡 로켓그로스 옵션이 모두 판매중지라 쿠팡 쪽은 판정에서 뺌";
