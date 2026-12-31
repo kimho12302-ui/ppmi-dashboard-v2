@@ -33,3 +33,12 @@ test("실행 중단 기준일: 기본 2일, 발주 기록은 8일", async () => 
   assert.equal(staleRunCutoffOf("saip-order-lines", "2026-12-03"), "2026-11-25");
   assert.equal(RUN_GRACE_DAYS["saip-order-lines"], 8);
 });
+
+// 2026-12-31 실패 0개일 때의 메모 「all ok」 를 실패한 단계 이름으로 읽어 늘 「단계 실패」 가 떴다
+test("daily-sync 메모: all ok 는 정상, 단계 이름은 실패", () => {
+  const health = (note) => buildDashboardHealth({ sources: [], collectors: [], referenceDate: "2026-12-30", today: "2026-12-31",
+    heartbeatNotes: [{ source: "workflow", note, last_run: "2026-12-31T00:36:25Z" }], ops: [], nowMs: Date.parse("2026-12-31T01:00:00Z") });
+  assert.equal(health("all ok").dailySync.level, "ok");
+  assert.ok(!health("all ok").issues.some((x) => x.key === "daily-sync"));
+  assert.equal(health("네이버 SA, GA4 퍼널").dailySync.note, "실패 단계: 네이버 SA, GA4 퍼널");
+});

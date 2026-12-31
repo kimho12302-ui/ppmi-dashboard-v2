@@ -252,8 +252,8 @@ const SOURCE_DEFS: SourceDef[] = [
   { id: "smartstore_balancelab", label: "스마트스토어 (밸런스랩)", type: "auto", collector: "smartstore-inflow", metrics: ["funnel"], entry: "/settings?tab=daily#smartstore", entryLabel: "스마트스토어 퍼널 입력", probe: funnelProbe("smartstore", "balancelab", ["sessions", "subscribers", "repurchases"]) },
   // brand='all' 행이 있으면 값이 0이어도 수집된 것이다(2026-12-31). 장바구니 0건인 날이 흔해 값>0 으로 재면 「고장」이 떴다.
   //   GA4 세션은 brand='nutty' 행에 따로 들어가 섞이지 않는다. /api/missing-dates 의 카페24 판정과 같은 기준이다.
-  //   장바구니 화면이 통째로 비면 수집기가 그날 보내지 않아 0건 행이 이틀쯤 늦게 생긴다 → 3일까지 허용.
-  { id: "cafe24_funnel", label: "카페24 퍼널", type: "auto", collector: "cafe24-cart", metrics: ["funnel"], lagDays: 3, entry: "/settings?tab=daily#cafe24", entryLabel: "카페24 퍼널 입력", probe: funnelProbe("cafe24", "all") },
+  //   장바구니 화면이 통째로 비면 수집기가 그날 보내지 않아 0건 행이 늦게 생긴다(실측 최대 4일: 12-24 행이 12-28 에 생김) → 5일까지 허용.
+  { id: "cafe24_funnel", label: "카페24 퍼널", type: "auto", collector: "cafe24-cart", metrics: ["funnel"], lagDays: 5, entry: "/settings?tab=daily#cafe24", entryLabel: "카페24 퍼널 입력", probe: funnelProbe("cafe24", "all") },
 ];
 
 // 하트비트 소스명 매핑 (고장 원인 구분용)
