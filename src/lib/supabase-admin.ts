@@ -4,7 +4,7 @@
 //   cs_inbox·review_inbox·cs_asks·cs_knowledge 는 RLS 를 켜고 anon·authenticated 권한을 주지 않는다
 //   (docs/sql/2026-12-01-review-cs.sql). 재고 화면 「가격」 보기의 raw_listing_price·listing_map·price_change_log 도 같다
 //   (docs/sql/2026-12-03-price-board.sql, src/lib/price-board.ts). 제품 정본 product_master·product_master_log 도 같다
-//   (docs/sql/2026-12-04-product-master.sql, src/lib/product-master-server.ts). 시험분석·펫세이프 문의 건수 b2b_inquiry 도 같다
+//   (docs/sql/2026-12-04-product-master.sql, src/lib/product-master-server.ts). 시험분석·펫세이프 문의 건수 b2b_inquiry_monthly 도 같다
 //   (docs/sql/2026-12-31-b2b-inquiry.sql, src/app/api/b2b/route.ts). 이 열 표는 이 클라이언트(RLS 우회)로만 읽고 쓴다.
 // 그 밖의 표는 src/lib/supabase.ts 를 쓴다(2026-12-31부터 같은 서버 전용 키). 이쪽은 키가 없을 때 null 을 돌려줘 「설정 필요」로 답하는 표용이다.
 // ★ 환경변수 이름에 NEXT_PUBLIC_ 을 붙이지 말 것(붙이면 브라우저 번들에 키가 들어간다).

@@ -69,8 +69,8 @@ export const DATA_TAGS = [
   "raw_saip_order_lines",
   // 제품 정본 표 (2026-12-04, docs/sql/2026-12-04-product-master.sql). 광고·사입 화면 찾기 표(PRODUCT_MASTER_SOURCE=db)
   "product_master",
-  // 시험분석·펫세이프 문의 건수 손 입력 (2026-12-31, docs/sql/2026-12-31-b2b-inquiry.sql). 관리자 키로만 읽힘
-  "b2b_inquiry",
+  // 시험분석·펫세이프 월별 문의 건수 (2026-12-31, docs/sql/2026-12-31-b2b-inquiry.sql). 관리자 키로만 읽힘
+  "b2b_inquiry_monthly",
   // 밸런스랩 재검사율 집계 (docs/sql/2027-01-bl-retest-cohort.sql)
   "bl_retest_cohort",
   // 사입 재구매·아이언펫 재검사 집계 (docs/sql/2027-01-brand-repurchase-cohort.sql)
