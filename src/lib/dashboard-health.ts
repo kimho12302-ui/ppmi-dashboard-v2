@@ -152,6 +152,7 @@ const HB_LABEL: Record<string, string> = {
   "coupang-rg-inventory": "쿠팡 로켓그로스 재고 (재고 화면)",
   // 2026-12-03 볼트 saip_order.py push-orders(파미나·고네이티브 발주서 폴더) → 같은 받는 API. 재고 상세 그래프 「발주 때 예상 vs 실제」
   "saip-order-lines": "사입 발주 기록 (재고 그래프)",
+  "bl-retest-cohort": "밸런스랩 재검사 집계 (밸런스랩 화면)",
 };
 
 /**

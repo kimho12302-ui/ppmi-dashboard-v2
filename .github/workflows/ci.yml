@@ -24,11 +24,13 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "24"
           cache: npm
       - run: npm ci
       - name: 타입 검사
         run: npx tsc --noEmit
+      - name: 테스트
+        run: npm test
       - name: 프로덕션 빌드
         run: npm run build
         env:

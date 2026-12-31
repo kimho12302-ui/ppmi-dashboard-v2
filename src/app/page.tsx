@@ -4,7 +4,7 @@ import { Suspense, useMemo, useState } from "react";
 import { PageShell } from "@/components/page-shell";
 import { KpiCard, type KpiConfidence } from "@/components/ui/kpi-card";
 import { SectionHeading } from "@/components/ui/section";
-import { AttributionGap } from "@/components/attribution-gap";
+import { AttributionGap, type Attribution } from "@/components/attribution-gap";
 import { Card, CardContent } from "@/components/ui/card";
 import { KpiSkeletonGrid } from "@/components/ui/loading";
 import { useFilterParams, useFetch, usePrefetch } from "@/hooks/use-dashboard-data";
@@ -50,7 +50,8 @@ interface DashboardData {
     roasThrough?: string | null; adSpendToSales?: number;
   };
   trend: { date: string; revenue: number; adSpend: number; maRevenue: number; maAdSpend: number; roas: number; [k: string]: string | number }[];
-  channels: { channel: string; spend: number; roas: number; reportedRevenue?: number }[];
+  channels: { channel: string; spend: number; roas: number | null; reportedRevenue?: number; excludedBrands?: string[]; reasons?: string[] }[];
+  attribution?: Attribution;
   salesLastDate?: string | null;
   brandRevenue: { brand: string; revenue: number; orders: number }[];
   brandProfit: { brand: string; revenue: number; orders: number; adSpend: number; adSpendToSalesDate?: number; cogs: number; profit: number; margin: number }[];
@@ -65,6 +66,12 @@ interface DashboardData {
   gongguSalesTotal: number;
 }
 
+
+/** 신고 ROAS 에서 뺀 브랜드와 이유(없으면 undefined) */
+function excludedNote(c: { excludedBrands?: string[]; reasons?: string[] }): string | undefined {
+  if (!c.excludedBrands?.length) return undefined;
+  return `${c.excludedBrands.map((b) => BRAND_LABELS[b] || b).join("·")} 제외: ${(c.reasons || []).join(", ")}`;
+}
 
 export default function OverviewPage() {
   return (
@@ -123,6 +130,7 @@ function OverviewInner() {
       color: channelMap[c.channel]?.color || channelColor(c.channel),
       spend: c.spend,
       roas: c.roas,
+      note: excludedNote(c),
     })).sort((a, b) => b.spend - a.spend);
   }, [data, channelMap]);
 
@@ -318,7 +326,7 @@ function OverviewInner() {
     rows.push("=== 매체별 광고비 ===");
     rows.push("매체,광고비,ROAS(신고)");
     for (const c of data?.channels || []) {
-      rows.push(`${c.channel},${c.spend},${c.roas.toFixed(2)}`);
+      rows.push(`${c.channel},${c.spend},${c.roas === null ? "판단 불가" : c.roas.toFixed(2)}`);
     }
     const csv = "﻿" + rows.join("\n");
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
@@ -584,7 +592,7 @@ function OverviewInner() {
       {/* 광고 신고 vs 실제: 매체별 신고 ROAS 는 이 표에서만 본다(합산 불가) */}
       <SectionHeading eyebrow="Attribution" title="광고 신고 vs 실제" note="채널 ROAS 를 더하면 실매출을 넘습니다" />
       <div data-tour="overview-attribution" className="empty:hidden">
-        <AttributionGap channels={data?.channels || []} actualRevenue={kpi.revenue} adSpend={kpi.adSpend} headlineRoas={kpi.roas} />
+        <AttributionGap data={data?.attribution} />
       </div>
 
       {/* 매체별 광고비 + 판매처별 매출 + TOP 5 제품. 두 축(매체·판매처)은 조인되지 않는다. */}
@@ -602,13 +610,16 @@ function OverviewInner() {
                   <div className="w-2 h-2 rounded-full" style={{ backgroundColor: c.color }} />
                   <span className="flex-1 truncate">{c.label}</span>
                   <span className="font-medium">{formatCurrency(c.spend)}</span>
-                  <span className={`w-14 text-right ${isRoasUntracked(c.roas, c.spend) ? "text-muted-foreground/60 italic" : "text-muted-foreground"}`}>
-                    {formatRoas(c.roas, c.spend)}
+                  <span title={c.note} className={`w-16 text-right whitespace-nowrap ${isRoasUntracked(c.roas, c.spend) ? "text-muted-foreground/60 italic" : "text-muted-foreground"}`}>
+                    {formatRoas(c.roas, c.spend)}{c.note && c.roas !== null ? "*" : ""}
                   </span>
                 </div>
               ))}
               {channelAds.length === 0 && <div className="text-sm text-muted-foreground">데이터 없음</div>}
             </div>
+            {channelAds.some((c) => c.note) && (
+              <p className="stamp text-muted-foreground mt-3">* 밸런스랩 메타·네이버는 구매 전환을 잴 수 없어 신고 ROAS 계산에서 뺐습니다(광고비에는 들어 있습니다)</p>
+            )}
             {/* 목록에 없는 채널의 이유를 밝힌다. 안 보이는 것과 0원인 것은 다르다. */}
             {(brokenAd.length > 0 || inactiveAdSources.length > 0) && (
               <div className="mt-3 pt-2 border-t border-border/60 space-y-1">

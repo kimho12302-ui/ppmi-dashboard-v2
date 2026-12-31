@@ -13,6 +13,7 @@ import { fetchSalesThrough, compareCut } from "@/lib/sales-through";
 import { loadComponentRows } from "@/lib/product-components-server";
 import { buildComponentIndex, expandSales } from "@/lib/product-components";
 import { BRAND_NAMES } from "@/lib/types";
+import { isReportedRevenueUntrustedBrand, reportedAdsByChannel } from "@/lib/conversion-tracking";
 
 const RAW_KEYS = ["sales", "ads", "products", "prevSales", "prevAds"] as const;
 type RawKey = (typeof RAW_KEYS)[number];
@@ -259,20 +260,29 @@ async function getImpl(req: NextRequest) {
       });
 
     // ── Channel breakdown ──
-    const channelMap = new Map<string, { spend: number; revenue: number }>();
-    for (const r of nonGa4Ad) {
-      const e = channelMap.get(r.channel) || { spend: 0, revenue: 0 };
-      e.spend += Number(r.spend);
-      e.revenue += Number(r.conversion_value || 0);
-      channelMap.set(r.channel, e);
-    }
-    const channels = Array.from(channelMap.entries()).map(([channel, d]) => ({
-      channel, spend: d.spend, roas: d.spend > 0 ? d.revenue / d.spend : 0,
-      // ★ 플랫폼이 '자기 덕분'이라고 신고한 매출. 채널끼리 더하면 안 된다 —
-      //   매체마다 같은 주문을 각자 자기 기여로 세기 때문에 실매출을 넘는다.
-      //   화면이 그 차이를 보여줄 수 있게 원값을 같이 내린다.
-      reportedRevenue: d.revenue,
+    // ★ 플랫폼이 '자기 덕분'이라고 신고한 매출(reportedRevenue). 채널끼리 더하면 안 된다.
+    //   매체마다 같은 주문을 각자 자기 기여로 세기 때문에 실매출을 넘는다.
+    // ★ 신고 ROAS·신고 매출은 구매 전환이 측정되는 행만(2026-12-31, conversion-tracking.ts). 밸런스랩 메타는 구매가 막혀 있고
+    //   밸런스랩 네이버는 장바구니가 매출로 잡힌다. 측정되는 행이 없으면 roas=null(화면은 「판단 불가」).
+    const channels = reportedAdsByChannel(nonGa4Ad).map((c) => ({
+      channel: c.channel, spend: c.spend, roas: c.roas, reportedRevenue: c.measuredValue,
+      excludedBrands: c.excludedBrands, reasons: c.reasons,
     }));
+
+    // 「광고 신고 vs 실제」: 신고를 믿을 수 없는 브랜드는 신고·광고비·실매출 셋 다에서 뺀다(같은 브랜드끼리 견주게).
+    // 고른 범위에 그런 브랜드밖에 없으면 channels 가 비고, 화면이 이유 한 줄을 띄운다.
+    const trusted = <T extends { brand: string }>(rows: readonly T[]) => rows.filter((r) => !isReportedRevenueUntrustedBrand(r.brand));
+    const trustedAds = trusted(nonGa4Ad);
+    const trustedSales = trusted(adjSales);
+    const trustedAdToSales = trustedAds.reduce((s, r) => (upTo(r.date, roasThrough) ? s + Number(r.spend) : s), 0);
+    const trustedRevToSales = trustedSales.reduce((s, r) => (upTo(r.date, roasThrough) ? s + Number(r.revenue) : s), 0);
+    const attribution = {
+      excludedBrands: Array.from(new Set([...nonGa4Ad, ...adjSales].map((r) => String(r.brand)).filter(isReportedRevenueUntrustedBrand))).sort(),
+      actualRevenue: trustedSales.reduce((s, r) => s + Number(r.revenue), 0),
+      adSpend: trustedAds.reduce((s, r) => s + Number(r.spend), 0),
+      realRoas: trustedAdToSales > 0 ? trustedRevToSales / trustedAdToSales : 0,
+      channels: reportedAdsByChannel(trustedAds).map((c) => ({ channel: c.channel, spend: c.spend, roas: c.roas ?? 0, reportedRevenue: c.measuredValue })),
+    };
 
     // ── Brand breakdown ──
     const brandRevMap = new Map<string, { revenue: number; orders: number }>();
@@ -461,7 +471,7 @@ async function getImpl(req: NextRequest) {
         // 직전 기간 이익은 원가율 가정으로 만든 추정치라 증감률을 내지 않는다(위 prevProfit 주석).
         profitPrevEstimated: true,
       },
-      trend, channels, salesLastDate,
+      trend, channels, attribution, salesLastDate,
       brandRevenue, brandProfit, groupRevenue, blTestLines, petBrands, saipBrands,
       ...(master.ok ? {} : { saipBrandsError: master.error }),
       salesByChannel, topProducts,

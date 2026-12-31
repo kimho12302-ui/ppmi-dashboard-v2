@@ -69,6 +69,8 @@ export const DATA_TAGS = [
   "raw_saip_order_lines",
   // 제품 정본 표 (2026-12-04, docs/sql/2026-12-04-product-master.sql). 광고·사입 화면 찾기 표(PRODUCT_MASTER_SOURCE=db)
   "product_master",
+  // 밸런스랩 재검사율 집계 (docs/sql/2027-01-bl-retest-cohort.sql)
+  "bl_retest_cohort",
 ] as const;
 export type DataTag = (typeof DATA_TAGS)[number];
 

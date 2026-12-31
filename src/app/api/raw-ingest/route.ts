@@ -7,6 +7,8 @@ import { refreshDateBatches } from "@/lib/coupang-keyword-range";
 import { collectorKeyDenied, readJsonBody } from "@/lib/api-body";
 import { validateListingRows } from "@/lib/price-board-core";
 import { ingestListingPrice, ingestWekeepMapping } from "@/lib/price-board";
+import { RETEST_SOURCE, validateRetestRows } from "@/lib/bl-retest";
+import { ingestRetest } from "@/lib/bl-retest-server";
 import { validateWekeepMapRows } from "@/lib/price-board-wekeep";
 
 // 원천(raw) 수집 값을 받는 자리. 2026-09-17 신설.
@@ -117,10 +119,20 @@ async function postImpl(req: NextRequest) {
     return NextResponse.json(res.body, { status: res.status });
   }
 
+  // 2026-12-31 밸런스랩 재검사 집계(첫 주문 월 × 판매처 묶음 사람 수). x-ppmi-key 만. 한 요청 = 표 전체. 모르는 칸이 있으면 400
+  if (body.source === RETEST_SOURCE) {
+    const denied = collectorKeyDenied(req, false);
+    if (denied) return denied;
+    const v = validateRetestRows(body.rows, kstDate());
+    if (!v.ok) return NextResponse.json({ error: v.error, details: v.details }, { status: 400 });
+    const res = await ingestRetest(v.rows);
+    return NextResponse.json(res.body, { status: res.status });
+  }
+
   const source = body.source as Source | undefined;
   if (!source || !(source in TARGET)) {
     return NextResponse.json(
-      { error: `모르는 source: ${String(body.source)}`, allowed: [...Object.keys(TARGET), ...COLLECTOR_SOURCES, "listing-price", "wekeep-sku-mapping"] },
+      { error: `모르는 source: ${String(body.source)}`, allowed: [...Object.keys(TARGET), ...COLLECTOR_SOURCES, "listing-price", "wekeep-sku-mapping", RETEST_SOURCE] },
       { status: 400 }
     );
   }
@@ -159,4 +171,4 @@ async function postImpl(req: NextRequest) {
 
 // 5분 캐시·쓰기 후 무효화 (src/lib/api-cache.ts)
 export const POST = revalidateAfter(postImpl, ["raw_coupang_keyword", "raw_gfa_campaign", "raw_wekeep_snapshot", "raw_wekeep_daily",
-  "raw_coupang_rg_inventory", "coupang_rg_sku_map", "raw_saip_order_lines", "sync_heartbeat"]);
+  "raw_coupang_rg_inventory", "coupang_rg_sku_map", "raw_saip_order_lines", "bl_retest_cohort", "sync_heartbeat"]);

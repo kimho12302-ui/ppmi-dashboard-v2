@@ -5,6 +5,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { supabase } from "@/lib/supabase";
 import { fetchAll } from "@/lib/db";
 import { cachedGET } from "@/lib/api-cache";
+import { funnelStoreOf } from "@/lib/funnel-agg";
 
 async function getImpl(req: NextRequest) {
   const sp = req.nextUrl.searchParams;
@@ -66,10 +67,10 @@ async function getImpl(req: NextRequest) {
     // ── Aggregate by date ──
     const dateMap = new Map<string, {
       impressions: number; clicks: number; sessions: number;
-      cart_adds: number; purchases: number; orders: number; repurchases: number;
+      cart_adds: number; purchases: number; orders: number;
       imp_meta: number; imp_naver: number; imp_google: number; imp_coupang: number;
       sess_smartstore: number; sess_cafe24: number; sess_coupang: number;
-      purch_smartstore: number; purch_cafe24: number; purch_coupang: number;
+      purch_smartstore: number; purch_cafe24: number; purch_coupang: number; purch_other: number;
       signups: number; signups_cafe24: number; signups_smartstore: number;
       cart_smartstore: number; cart_cafe24: number; cart_coupang: number;
       subscribers: number;
@@ -79,10 +80,10 @@ async function getImpl(req: NextRequest) {
       if (!dateMap.has(date)) {
         dateMap.set(date, {
           impressions: 0, clicks: 0, sessions: 0, cart_adds: 0,
-          purchases: 0, orders: 0, repurchases: 0,
+          purchases: 0, orders: 0,
           imp_meta: 0, imp_naver: 0, imp_google: 0, imp_coupang: 0,
           sess_smartstore: 0, sess_cafe24: 0, sess_coupang: 0,
-          purch_smartstore: 0, purch_cafe24: 0, purch_coupang: 0,
+          purch_smartstore: 0, purch_cafe24: 0, purch_coupang: 0, purch_other: 0,
           signups: 0, signups_cafe24: 0, signups_smartstore: 0,
           cart_smartstore: 0, cart_cafe24: 0, cart_coupang: 0,
           subscribers: 0,
@@ -112,10 +113,6 @@ async function getImpl(req: NextRequest) {
       const subscribers = Number(r.subscribers) || 0;
       d.sessions += sess;
       d.cart_adds += cart;
-      // brand="all" 재구매는 통합 스마트스토어 수치 → brand 특정 조회 시 제외 (이중집계 방지)
-      if (brand === "all" || r.brand !== "all") {
-        d.repurchases += Number(r.repurchases) || 0;
-      }
       d.signups += signups;
       d.subscribers += subscribers;
       // Channel breakdown (using r.channel)
@@ -138,17 +135,16 @@ async function getImpl(req: NextRequest) {
       const d = getDay(r.date);
       const orders = Number(r.orders) || 0;
       d.orders += orders;
-      const ch = r.channel || "";
-      if (ch.includes("smartstore") || ch.includes("공구")) d.purch_smartstore += orders;
-      else if (ch === "cafe24") d.purch_cafe24 += orders;
-      else if (ch === "coupang") d.purch_coupang += orders;
-      else d.purch_smartstore += orders;
+      // 공구·기타 판매처는 따로 둔다. 총 구매(orders)에는 들어가고 판매처별 전환율에는 안 들어간다(src/lib/funnel-agg.ts)
+      const store = funnelStoreOf(r.channel);
+      if (store) d[`purch_${store}`] += orders;
+      else d.purch_other += orders;
     }
 
     const dates = Array.from(dateMap.entries()).sort(([a], [b]) => a.localeCompare(b));
 
     // Totals
-    const totals = { impressions: 0, clicks: 0, sessions: 0, cart_adds: 0, purchases: 0, repurchases: 0, signups: 0 };
+    const totals = { impressions: 0, clicks: 0, sessions: 0, cart_adds: 0, purchases: 0, signups: 0 };
     const channelTotals = {
       cart_smartstore: 0, cart_cafe24: 0, cart_coupang: 0,
       sess_smartstore: 0, sess_cafe24: 0, sess_coupang: 0,
@@ -161,9 +157,7 @@ async function getImpl(req: NextRequest) {
       totals.sessions += d.sessions;
       totals.cart_adds += d.cart_adds;
       totals.signups += d.signups_cafe24 + d.signups_smartstore;
-      const funnelPurch = d.purch_smartstore + d.purch_cafe24 + d.purch_coupang;
-      totals.purchases += Math.max(funnelPurch, d.orders);
-      totals.repurchases += d.repurchases;
+      totals.purchases += d.orders;
       channelTotals.cart_smartstore += d.cart_smartstore;
       channelTotals.cart_cafe24 += d.cart_cafe24;
       channelTotals.cart_coupang += d.cart_coupang;
@@ -246,14 +240,13 @@ async function getImpl(req: NextRequest) {
           : "장바구니 수집이 구매보다 적어 전환율을 산출하지 않습니다 (장바구니=수기·GA4, 구매=주문 데이터로 소스가 달라 커버리지가 어긋남)",
         rateBase: cartCoverage.cart, rateNum: cartCoverage.purch },
     ];
-    const repurchase = { value: totals.repurchases, rate: totals.purchases > 0 ? (totals.repurchases / totals.purchases * 100) : 0 };
 
     // Daily trend
     const trend = dates.map(([date, d]) => ({
       date,
       sessions: d.sessions,
       cart_adds: d.cart_adds,
-      purchases: Math.max(d.purch_smartstore + d.purch_cafe24 + d.purch_coupang, d.orders),
+      purchases: d.orders,
       impressions: d.impressions,
       sessions_smartstore: d.sess_smartstore,
       sessions_cafe24: d.sess_cafe24,
@@ -261,6 +254,7 @@ async function getImpl(req: NextRequest) {
       purchases_smartstore: d.purch_smartstore,
       purchases_cafe24: d.purch_cafe24,
       purchases_coupang: d.purch_coupang,
+      purchases_other: d.purch_other,
       imp_meta: d.imp_meta,
       imp_naver: d.imp_naver,
       imp_google: d.imp_google,
@@ -268,22 +262,19 @@ async function getImpl(req: NextRequest) {
     }));
 
     // Channel-level funnel summaries — purchases from daily_sales (기준 데이터)
-    const channelMap = new Map<string, { sessions: number; cart_adds: number; purchases: number; repurchases: number }>();
+    const channelMap = new Map<string, { sessions: number; cart_adds: number; purchases: number }>();
     for (const r of funnelRows) {
       const ch = r.channel;
-      const existing = channelMap.get(ch) || { sessions: 0, cart_adds: 0, purchases: 0, repurchases: 0 };
+      const existing = channelMap.get(ch) || { sessions: 0, cart_adds: 0, purchases: 0 };
       existing.sessions += Number(r.sessions) || 0;
       existing.cart_adds += Number(r.cart_adds) || 0;
-      if (brand === "all" || r.brand !== "all") {
-        existing.repurchases += Number(r.repurchases) || 0;
-      }
       channelMap.set(ch, existing);
     }
     // 구매수는 daily_sales에서 채널별로 집계 (기획서: 매출 데이터가 기준)
     for (const r of salesRows) {
-      const ch = r.channel || "";
-      const chKey = ch === "cafe24" ? "cafe24" : ch === "coupang" ? "coupang" : "smartstore";
-      const existing = channelMap.get(chKey) || { sessions: 0, cart_adds: 0, purchases: 0, repurchases: 0 };
+      const chKey = funnelStoreOf(r.channel);
+      if (!chKey) continue;
+      const existing = channelMap.get(chKey) || { sessions: 0, cart_adds: 0, purchases: 0 };
       existing.purchases += Number(r.orders) || 0;
       channelMap.set(chKey, existing);
     }
@@ -293,12 +284,11 @@ async function getImpl(req: NextRequest) {
       sessions: d.sessions,
       cart_adds: d.cart_adds,
       purchases: d.purchases,
-      repurchases: d.repurchases,
       convRate: d.sessions > 0 ? (d.purchases / d.sessions * 100) : 0,
     }));
 
     // (metaData는 위 병렬 배치에서 이미 가져옴)
-    return NextResponse.json({ funnel, trend, channelFunnel, repurchase, metaAds: metaData || [] });
+    return NextResponse.json({ funnel, trend, channelFunnel, metaAds: metaData || [] });
   } catch (error) {
     console.error("Funnel API error:", error);
     return NextResponse.json({ error: "Failed to fetch funnel data" }, { status: 500 });
