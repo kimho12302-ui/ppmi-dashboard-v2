@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { supabase } from "@/lib/supabase";
 import { INACTIVE_SOURCE_IDS } from "@/lib/data-sources";
 import { cachedGET } from "@/lib/api-cache";
+import { fetchAll } from "@/lib/db";
 import { kstNow } from "@/lib/date";
 
 export const dynamic = "force-dynamic";
@@ -23,27 +24,28 @@ async function getImpl() {
     const from = days[days.length - 1];
     const to = days[0];
 
-    const [salesRes, adsRes, funnelRes] = await Promise.all([
-      supabase.from("daily_sales").select("date").gte("date", from).lte("date", to),
-      supabase.from("daily_ad_spend").select("date, channel, spend").gte("date", from).lte("date", to),
-      supabase
+    // 한 달치가 1,000행을 넘으면 그냥 읽을 때 뒤가 잘려, 들어온 날이 「미입력」으로 뜬다. fetchAll 은 끝까지 읽고 실패하면 던진다(2026-12-31)
+    const [sales, ads, funnel] = await Promise.all([
+      fetchAll<{ date: string }>(supabase.from("daily_sales").select("date").gte("date", from).lte("date", to)),
+      fetchAll<{ date: string; channel: string; spend: number | null }>(supabase.from("daily_ad_spend").select("date, channel, spend").gte("date", from).lte("date", to)),
+      fetchAll<{ date: string; brand: string; channel: string } & Record<string, number | null | string>>(supabase
         .from("daily_funnel")
         .select("date, brand, channel, sessions, impressions, cart_adds, purchases, repurchases, subscribers")
         .gte("date", from)
-        .lte("date", to),
+        .lte("date", to)),
     ]);
 
     // ★ '행이 있으면 입력됨'으로 세면 안 된다. 쿠팡 퍼널 업로드가 빈 날짜까지 0으로 채워 행을 만들기 때문에
     //   실제로는 값이 전무한 날짜가 누락 목록에서 빠졌다(2026-07-29 확인). 값의 존재로 판정한다.
     const hasVal = (r: Record<string, unknown>, cols: string[]) => cols.some((c) => Number(r[c] ?? 0) > 0);
 
-    const salesDates = new Set((salesRes.data || []).map((r) => r.date));
-    const coupangAdsDates = new Set((adsRes.data || []).filter((r) => r.channel === "coupang_ads" && Number(r.spend ?? 0) > 0).map((r) => r.date));
+    const salesDates = new Set(sales.map((r) => r.date));
+    const coupangAdsDates = new Set(ads.filter((r) => r.channel === "coupang_ads" && Number(r.spend ?? 0) > 0).map((r) => r.date));
     // GFA 는 0원 행도 '입력됨'으로 센다. 자동 수집 경로 네 곳이 전부 0을 건너뛰므로
     // 0원 행 = 사람이 "그날은 집행 0이었다"고 넣은 기록이다. (data-sources.ts 의 countZeroRows 주석 참고)
-    const gfaDates = new Set((adsRes.data || []).filter((r) => r.channel === "gfa").map((r) => r.date));
-    const metaDates = new Set((adsRes.data || []).filter((r) => r.channel === "meta").map((r) => r.date));
-    const googleDates = new Set((adsRes.data || []).filter((r) => r.channel === "google_pmax" || r.channel.startsWith("ga4_")).map((r) => r.date));
+    const gfaDates = new Set(ads.filter((r) => r.channel === "gfa").map((r) => r.date));
+    const metaDates = new Set(ads.filter((r) => r.channel === "meta").map((r) => r.date));
+    const googleDates = new Set(ads.filter((r) => r.channel === "google_pmax" || r.channel.startsWith("ga4_")).map((r) => r.date));
     // 카페24 퍼널.
     // ★ 값이 0이어도 brand='all' 행이 있으면 '수집됨'으로 센다.
     //   자사몰은 트래픽이 적어 장바구니·구매가 0인 날이 흔하다. 2026-09 실측: 결측으로
@@ -53,14 +55,14 @@ async function getImpl() {
     //   ※ 쿠팡 퍼널에는 같은 완화를 하지 않았다. 거기 0 은 주문이 있는데도 0이라 틀린 값이었다.
     //     0 을 인정할지는 '같은 날 주문이 있었나'로 갈린다. 원천마다 따로 판단한다.
     const cafe24Dates = new Set(
-      (funnelRes.data || []).filter((r) => r.channel === "cafe24" && r.brand === "all").map((r) => r.date)
+      funnel.filter((r) => r.channel === "cafe24" && r.brand === "all").map((r) => r.date)
     );
     // 기획서 2.7: 스마트스토어 일반(너티/아이언펫/사입) → brand="all", 밸런스랩은 별도
     const ssDates = new Set(
-      (funnelRes.data || []).filter((r) => r.channel === "smartstore" && r.brand === "all" && hasVal(r, ["sessions", "subscribers", "repurchases"])).map((r) => r.date)
+      funnel.filter((r) => r.channel === "smartstore" && r.brand === "all" && hasVal(r, ["sessions", "subscribers", "repurchases"])).map((r) => r.date)
     );
     const coupangFunnelDates = new Set(
-      (funnelRes.data || []).filter((r) => r.channel === "coupang" && hasVal(r, ["sessions", "impressions", "cart_adds", "purchases"])).map((r) => r.date)
+      funnel.filter((r) => r.channel === "coupang" && hasVal(r, ["sessions", "impressions", "cart_adds", "purchases"])).map((r) => r.date)
     );
 
     // ★ 운영을 멈춘 소스는 결측으로 세지 않는다.

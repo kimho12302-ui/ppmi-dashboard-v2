@@ -6,6 +6,7 @@ import { pacingUrl } from "@/lib/api-urls";
 import { Card, CardContent } from "@/components/ui/card";
 import { formatCurrency } from "@/lib/utils";
 import { BRAND_LABELS } from "@/lib/types";
+import { projectMonthEnd } from "@/lib/month-projection";
 import { BulletChart } from "@/components/charts/bullet-chart";
 
 interface PacingData {
@@ -150,8 +151,8 @@ export function PacingSection({ brand, from, to }: { brand: string; from?: strin
   //   「누적 + 일평균 × 잔여일」로 하면 누적에 원장 마지막 날 뒤(오늘 장중 등)가 섞일 때 그 날을 두 번 센다.
   //   초반(판단 보류)이거나 일평균이 0 이면 그리지 않는다(며칠치로 월말을 말하지 않는다).
   const adThroughActual = actual.adThroughSum ?? actual.ad;
-  const projRevenue = !early && remaining.dailyAvgRevenue > 0 ? remaining.dailyAvgRevenue * data.daysInMonth : null;
-  const projAd = !early && remaining.dailyAvgAd > 0 ? remaining.dailyAvgAd * data.daysInMonth : null;
+  const projRevenue = projectMonthEnd({ daysInMonth: data.daysInMonth, paceStatus: data.paceStatus, dailyAvg: remaining.dailyAvgRevenue });
+  const projAd = projectMonthEnd({ daysInMonth: data.daysInMonth, paceStatus: data.paceStatus, dailyAvg: remaining.dailyAvgAd });
   // 2026-11-27(전체 진단 2-4): 이 ROAS 는 목표와 같은 공구 포함 매출로 나눈 값이다. 같은 인사이트 화면의
   //   「전체 ROAS」 카드는 자체매출(공구 제외) 기준이라, 공구가 있는 달엔 두 값이 표시 없이 달랐다(밸런스랩 11월 2.23x vs 1.36x).
   //   공구가 있으면 「공구 포함」을 붙이고 자체 기준 값을 같이 보인다. 브랜드별 줄의 (자체 …x) 와 같은 식(revenueOwn ÷ adToSales).

@@ -3,10 +3,11 @@
 import { Suspense, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { Card, CardContent } from "@/components/ui/card";
+import { safeNext } from "@/lib/safe-next";
 
 function LoginForm() {
   const params = useSearchParams();
-  const next = params.get("next") || "/";
+  const next = safeNext(params.get("next"));
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -23,8 +24,7 @@ function LoginForm() {
     });
     const j = await r.json().catch(() => ({}));
     setBusy(false);
-    // 내부 경로로만 돌려보낸다
-    if (r.ok) window.location.href = next.startsWith("/") && !next.startsWith("//") ? next : "/";
+    if (r.ok) window.location.href = next;
     else setError(j.error || "로그인 실패");
   }
 

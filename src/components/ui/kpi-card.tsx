@@ -21,6 +21,16 @@ export interface KpiTarget {
   elapsedPercent?: number;
 }
 
+/**
+ * 숫자를 한 줄로 두는 데 드는 폭(em 어림). 이 값으로 카드 폭에 맞는 글씨 크기를 정한다(globals.css .kpi-value).
+ * 최소 7.2em = 「15,000,000원」. 짧은 값도 이만큼으로 쳐서 나란한 카드끼리 글씨 크기가 들쭉날쭉하지 않게 한다.
+ */
+export function kpiFitEm(value: string): number {
+  let em = 0;
+  for (const c of value) em += /[.,:\s]/.test(c) ? 0.32 : /[\u1100-\uffff]/.test(c) ? 1 : c === "%" ? 0.95 : 0.67;
+  return Math.max(7.2, Math.round(em * 100) / 100);
+}
+
 interface KpiCardProps {
   title: string;
   value: string;
@@ -71,7 +81,7 @@ export function KpiCard({
         <span className="absolute left-0 top-0 bottom-0 w-[3px]" style={{ backgroundColor: conf.color }} aria-hidden />
       )}
       <div className="flex items-start justify-between">
-        <div className="space-y-1 min-w-0 flex-1">
+        <div className="kpi-body space-y-1 min-w-0 flex-1">
           <div className="flex items-center gap-1.5 flex-wrap">
             <p className={titleClass}>{title}</p>
             {railed && conf && (
@@ -86,8 +96,8 @@ export function KpiCard({
           <p
             className={`num kpi-value font-bold leading-tight tracking-tight ${confidence?.level === "unmeasurable" ? "opacity-60" : ""}`}
             style={{
-              // hero/compact 는 CSS 클래스가 크기를 잡는다. default 만 기존 변수를 그대로 쓴다.
-              ...(size === "default" ? { fontSize: "var(--kpi-font-size)" } : {}),
+              // 최대 크기는 카드 계층별 CSS 가, 줄어드는 폭은 이 값이 정한다.
+              ["--kpi-fit" as string]: kpiFitEm(value),
               ...(confidence?.level === "unmeasurable" ? { color: "var(--muted-foreground)" } : {}),
             }}
           >
@@ -102,6 +112,10 @@ export function KpiCard({
             {changeLabel && <span className="text-[11px] text-muted-foreground">{changeLabel}</span>}
             {subtitle && <span className="text-xs text-muted-foreground">{subtitle}</span>}
           </div>
+          {/* 부분 측정 사유는 회색 한 줄. 주황 띠는 눈에 거슬린다는 사용자 의견으로 뺐다(2026-12-31). 문장은 툴팁에 숨기지 않는다. */}
+          {confidence?.level === "partial" && confidence.note && (
+            <p className="text-[11px] leading-snug text-muted-foreground">{confidence.note}</p>
+          )}
 
           {/* 목표 대비. 달성률 옆에 기간 경과율을 같이 세워 '진척도'로 오독되는 걸 막는다. */}
           {target && (
@@ -143,9 +157,9 @@ export function KpiCard({
         )}
       </div>
 
-      {/* ★ 각주 밴드. 오해가 실제로 발생한 항목은 툴팁이 아니라 숫자 밑에 인쇄한다. */}
+      {/* ★ 각주 밴드(측정 불가만). 오해가 실제로 발생한 항목은 툴팁이 아니라 숫자 밑에 인쇄한다. */}
       {/* note 가 빈 문자열이면 밴드를 생략한다. 같은 사유를 옆 카드가 이미 인쇄했을 때(예: 매출과 주문 수) 두 번 찍지 않는다. */}
-      {railed && conf && confidence.note && (
+      {railed && conf && confidence.level !== "partial" && confidence.note && (
         <div
           className={`stamp mt-2.5 py-1.5 border-t ${isHero ? "-mx-4 sm:-mx-6 -mb-4 sm:-mb-6 px-4 sm:px-6" : isCompact ? "-mx-3 sm:-mx-3.5 -mb-3 sm:-mb-3.5 px-3 sm:px-3.5" : "-mx-3 sm:-mx-5 -mb-3 sm:-mb-5 px-3 sm:px-5"}`}
           style={{ color: conf.color, backgroundColor: conf.surface, borderColor: conf.border }}

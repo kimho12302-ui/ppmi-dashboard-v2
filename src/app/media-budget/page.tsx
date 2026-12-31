@@ -2,6 +2,7 @@
 
 import { Suspense, useMemo, useState, useCallback } from "react";
 import { PageShell } from "@/components/page-shell";
+import { BudgetTabs } from "@/components/budget-tabs";
 import { Card, CardContent } from "@/components/ui/card";
 import { useFetch, useFilterParams } from "@/hooks/use-dashboard-data";
 import { BRAND_LABELS, CHANNEL_LABELS, type DailyAdTotal } from "@/lib/types";
@@ -154,6 +155,7 @@ function MediaBudgetInner() {
   if (loading) {
     return (
       <PageShell title="매체별 집행" description="매체별 광고비 일별 내역">
+        <BudgetTabs />
         <div className="h-64 flex items-center justify-center text-muted-foreground">로딩 중...</div>
       </PageShell>
     );
@@ -161,6 +163,7 @@ function MediaBudgetInner() {
 
   return (
     <PageShell title="매체별 집행" description={`매체별 광고비 일별 내역 (${rows.length}일)`}>
+      <BudgetTabs />
       {/* 요약 KPI */}
       <div data-tour="media-summary" className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <div className="bg-card border rounded-lg p-3">

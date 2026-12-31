@@ -2,6 +2,7 @@
 
 import { Suspense, useMemo } from "react";
 import { PageShell } from "@/components/page-shell";
+import { BudgetTabs } from "@/components/budget-tabs";
 import { KpiCard } from "@/components/ui/kpi-card";
 import { Card, CardContent } from "@/components/ui/card";
 import { useFetch } from "@/hooks/use-dashboard-data";
@@ -91,6 +92,7 @@ function BudgetInner() {
   if (loading) {
     return (
       <PageShell title="예산 페이싱" description="이번 달 광고 예산 집행 현황" hideFilters>
+        <BudgetTabs />
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
           {[1, 2, 3, 4].map((i) => (
             <Card key={i} className="p-5 animate-pulse"><CardContent className="p-0"><div className="h-8 w-28 bg-muted rounded" /></CardContent></Card>
@@ -102,6 +104,7 @@ function BudgetInner() {
 
   return (
     <PageShell title="예산 페이싱" description={`${yearNum}년 ${monthNum}월 광고 예산 집행 (${t?.daysElapsed ?? 0}/${t?.daysInMonth ?? 0}일 경과, 광고비 원장 ${adDays}일치${t?.adThrough ? ` · ${t.adThrough}까지` : ""}, 매체비 기준)`} hideFilters>
+      <BudgetTabs />
       {!hasTarget && (
         <Card data-tour="budget-no-target"><CardContent className="p-4 text-sm text-muted-foreground">
           이번 달 광고예산 목표가 없습니다. <a href="/settings?tab=targets" className="text-primary hover:underline">설정 &gt; 목표설정</a>에서 등록하면 목표 대비 소진율이 표시됩니다.
