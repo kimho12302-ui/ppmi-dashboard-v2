@@ -49,7 +49,7 @@ export function MarginCloseCard({ year, brand, endedMonths }: { year: number; br
         <div className="flex flex-wrap items-start justify-between gap-2 mb-2">
           <div>
             <h3 className="font-semibold text-sm">확정 이익{month && ` · ${Number(month.slice(0, 4))}년 ${Number(month.slice(5))}월`}</h3>
-            <p className="text-xs text-muted-foreground mt-0.5">물류비 청구서와 정산이 온 뒤 다시 계산한 값입니다. 다음 달 10일쯤 나옵니다.</p>
+            <p className="text-xs text-muted-foreground mt-0.5">물류비 청구서와 정산이 온 뒤 다시 계산한 값입니다. 다음 달 11일 이후에 나옵니다.</p>
           </div>
           <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
             달
