@@ -17,6 +17,7 @@ import { ProductAdTable } from "@/components/product-ad-table";
 import { ProductTrendChart } from "@/components/product-trend-chart";
 import { ROAS_UNJUDGEABLE_LABEL } from "@/lib/conversion-tracking";
 import { BlRetestSection } from "@/components/bl-retest-section";
+import { BrandRepurchaseSection } from "@/components/brand-repurchase-section";
 import { AttributionGap, type Attribution } from "@/components/attribution-gap";
 import { ComposedChart, Bar, Line, XAxis, YAxis, Tooltip, Legend, ResponsiveContainer, CartesianGrid } from "recharts";
 import {
@@ -352,6 +353,7 @@ function BrandInner({ brand }: { brand: string }) {
       </div>
 
       {brand === "balancelab" && <BlRetestSection />}
+      {(brand === "saip" || brand === "ironpet") && <BrandRepurchaseSection key={brand} brand={brand} />}
 
       <SectionHeading eyebrow="Products" title="제품" note="왼쪽은 판매 원장(매출), 아래는 광고 원장(광고비·ROAS)" />
       {/* 제품별 광고 성과 — 광고 원장(ad_product_performance) 기준 */}

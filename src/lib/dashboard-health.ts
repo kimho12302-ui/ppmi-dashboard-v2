@@ -153,6 +153,7 @@ const HB_LABEL: Record<string, string> = {
   // 2026-12-03 볼트 saip_order.py push-orders(파미나·고네이티브 발주서 폴더) → 같은 받는 API. 재고 상세 그래프 「발주 때 예상 vs 실제」
   "saip-order-lines": "사입 발주 기록 (재고 그래프)",
   "bl-retest-cohort": "밸런스랩 재검사 집계 (밸런스랩 화면)",
+  "brand-repurchase-cohort": "사입 재구매 · 아이언펫 재검사 집계 (사입 · 아이언펫 화면)",
 };
 
 /**
@@ -269,7 +270,8 @@ function classifyDailySync(hb: HeartbeatNote | undefined, today: string): Dashbo
   if (!hb) return { lastRun: null, level: "warn", verdict: "기록 없음", note: "daily-sync 실행 기록(sync_heartbeat workflow)을 찾지 못함" };
   const lastRun = day(hb.last_run);
   const stale = !lastRun || (Date.parse(today) - Date.parse(lastRun)) / DAY_MS > DAILY_SYNC_STALE_DAYS;
-  const steps = (hb.note || "").split(/[,;\n]/).map((x) => x.trim()).filter(Boolean);
+  // 실패가 없으면 수집기가 「all ok」 라고 적는다(marketing-dashboard report_sync_failures.py). 실패 단계 이름이 아니다.
+  const steps = (hb.note || "").split(/[,;\n]/).map((x) => x.trim()).filter((x) => x && x.toLowerCase() !== "all ok");
   const ignored = steps.filter((x) => IGNORED_SYNC_STEPS.has(x.toLowerCase()));
   const real = steps.filter((x) => !IGNORED_SYNC_STEPS.has(x.toLowerCase()));
   const ignoredNote = ignored.length ? `실패 단계 ${ignored.join(", ")} 는 광고 중단(의도)이라 무시` : "";

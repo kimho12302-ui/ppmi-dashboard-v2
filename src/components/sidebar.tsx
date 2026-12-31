@@ -31,7 +31,12 @@ interface NavItem {
   separator?: boolean;
   emoji?: string;   // emoji 가 있으면 svg 대신 emoji 아이콘 렌더
   section?: string; // separator 위에 표시할 섹션 라벨
+  owns?: string[];  // 메뉴에는 없지만 이 메뉴에 딸린 화면 주소
 }
+
+/** 주소가 그 메뉴이거나 딸린 화면인가. 앞부분만 견주면 「/ads」가 「/ads-x」에도 켜지므로 경로 칸으로 견준다 */
+const isUnder = (pathname: string, href: string) => (href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`));
+const isItemActive = (pathname: string, item: NavItem) => [item.href, ...(item.owns ?? [])].some((h) => isUnder(pathname, h));
 
 const NAV_ITEMS: NavItem[] = [
   // ── 현황: "지금 어떤가" — 열자마자 보는 것 ──
@@ -58,26 +63,33 @@ const NAV_ITEMS: NavItem[] = [
   // 와이에스환경 B2B 두 사업의 문의·광고비 (2026-12-31)
   { href: "/b2b", label: "시험분석·펫세이프", icon: "", emoji: "🧪" },
 
-  // ── 계획·기록 ──
-  { href: "/budget", label: "예산 페이싱", icon: "M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z", separator: true, section: "계획·기록" },
-  { href: "/media-budget", label: "매체별 집행", icon: "M3 6h18M3 12h18M3 18h18 M7 4v4 M13 10v4 M17 16v4" },
+  // ── 계획·기록 ── 「매체별 집행」은 예산 화면의 탭, 「Raw Data」는 대시보드 상태 화면 맨 아래로 옮겼다(2026-12-31).
+  { href: "/budget", label: "예산", owns: ["/media-budget"], icon: "M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z", separator: true, section: "계획·기록" },
   // 재고 (2026-11-10). 위킵 재고 기준 품절·발주 필요·과재고·예상 소진일
   { href: "/inventory", label: "재고", icon: "M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" },
   { href: "/monthly", label: "월별 요약", icon: "M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" },
-  { href: "/raw", label: "Raw Data", icon: "M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4m0 5c0 2.21-3.582 4-8 4s-8-1.79-8-4" },
 
   // ── 모집: 공구 진행자 찾기 (2026-10-14). 팀 비밀번호 화면 ──
   { href: "/influencers", label: "공구 셀러 발굴", icon: "", emoji: "🤝", separator: true, section: "모집" },
 
-  // ── 입력·설정: 매일 하는 일을 '설정' 뒤에 숨기지 않는다 ──
-  { href: "/daily", label: "일일 입력", icon: "M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z", separator: true, section: "입력·설정" },
-  { href: "/settings", label: "설정", icon: "M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.066 2.573c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.573 1.066c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.066-2.573c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z M15 12a3 3 0 11-6 0 3 3 0 016 0z" },
+  // ── 입력·설정 ── 「일일 입력」은 자동 수집으로 바뀌어 메뉴에서 뺐다(2026-12-31). 설정의 첫 탭이고 /daily 주소도 그대로 열린다.
+  { href: "/settings", label: "설정", owns: ["/daily"], separator: true, section: "입력·설정", icon: "M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.066 2.573c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.573 1.066c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.066-2.573c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z M15 12a3 3 0 11-6 0 3 3 0 016 0z" },
 ];
 
-/** 모바일 하단 탭 (4개 + 더보기). 매일 쓰는 것 위주. */
-const MOBILE_HREFS = ["/", "/daily", "/sales", "/ads"];
-const MOBILE_NAV_ITEMS = NAV_ITEMS.filter((item) => MOBILE_HREFS.includes(item.href));
+/** 모바일 하단 탭 (4개 + 더보기). 이 순서대로 놓인다. 2026-12-31: 일일 입력·매출 분석 대신 재고·밸런스랩 */
+const MOBILE_HREFS = ["/", "/ads", "/inventory", "/brand/balancelab"];
+const MOBILE_LABELS: Record<string, string> = { "/ads": "광고" };
+const MOBILE_NAV_ITEMS = MOBILE_HREFS.map((href) => NAV_ITEMS.find((item) => item.href === href)!);
 const MORE_NAV_ITEMS = NAV_ITEMS.filter((item) => !MOBILE_HREFS.includes(item.href));
+
+function NavIcon({ item }: { item: NavItem }) {
+  if (item.emoji) return <span className="w-5 h-5 flex-shrink-0 flex items-center justify-center text-base leading-none">{item.emoji}</span>;
+  return (
+    <svg className="w-5 h-5 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
+      <path strokeLinecap="round" strokeLinejoin="round" d={item.icon} />
+    </svg>
+  );
+}
 
 import { useState, useCallback } from "react";
 
@@ -115,7 +127,7 @@ export function Sidebar() {
           aria-label="대시보드 상태 보기"
           className={cn(
             "flex items-center gap-2 px-6 h-16 border-b transition-colors hover:bg-[var(--sidebar-hover)]",
-            pathname.startsWith("/status") && "bg-[var(--sidebar-active)]"
+            (isUnder(pathname, "/status") || isUnder(pathname, "/raw")) && "bg-[var(--sidebar-active)]"
           )}
           style={{ borderColor: "var(--sidebar-border)" }}
         >
@@ -126,8 +138,7 @@ export function Sidebar() {
         {/* Nav */}
         <nav data-tour="sidebar-nav" className="flex-1 px-3 py-4 space-y-0.5 overflow-y-auto">
           {NAV_ITEMS.map((item) => {
-            const isActive =
-              item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
+            const isActive = isItemActive(pathname, item);
             return (
               <div key={item.href}>
                 {item.separator && (
@@ -147,19 +158,7 @@ export function Sidebar() {
                   )}
                   style={isActive ? { backgroundColor: "var(--sidebar-active)" } : undefined}
                 >
-                  {item.emoji ? (
-                    <span className="w-5 h-5 flex-shrink-0 flex items-center justify-center text-base leading-none">{item.emoji}</span>
-                  ) : (
-                    <svg
-                      className="w-5 h-5 flex-shrink-0"
-                      fill="none"
-                      viewBox="0 0 24 24"
-                      stroke="currentColor"
-                      strokeWidth={1.5}
-                    >
-                      <path strokeLinecap="round" strokeLinejoin="round" d={item.icon} />
-                    </svg>
-                  )}
+                  <NavIcon item={item} />
                   {item.label}
                 </Link>
               </div>
@@ -184,8 +183,7 @@ export function Sidebar() {
         style={{ backgroundColor: "var(--sidebar-bg)", borderColor: "var(--sidebar-border)" }}
       >
         {MOBILE_NAV_ITEMS.map((item) => {
-          const isActive =
-            item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
+          const isActive = isItemActive(pathname, item);
           return (
             <Link
               key={item.href}
@@ -196,12 +194,10 @@ export function Sidebar() {
                   ? "text-[var(--sidebar-active-text)]"
                   : "text-[var(--muted-foreground)]"
               )}
-              onClick={() => setMoreOpen(false)}
+              onClick={(e) => { goBrand(e, item.href); setMoreOpen(false); }}
             >
-              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-                <path strokeLinecap="round" strokeLinejoin="round" d={item.icon} />
-              </svg>
-              {item.label}
+              <NavIcon item={item} />
+              {MOBILE_LABELS[item.href] ?? item.label}
             </Link>
           );
         })}
@@ -210,7 +206,7 @@ export function Sidebar() {
           onClick={() => setMoreOpen(!moreOpen)}
           className={cn(
             "flex flex-col items-center gap-1 py-1 px-2 rounded-lg text-xs transition-colors",
-            moreOpen || MORE_NAV_ITEMS.some((i) => pathname.startsWith(i.href))
+            moreOpen || MORE_NAV_ITEMS.some((i) => isItemActive(pathname, i))
               ? "text-[var(--sidebar-active-text)]"
               : "text-[var(--muted-foreground)]"
           )}
@@ -229,7 +225,7 @@ export function Sidebar() {
           style={{ backgroundColor: "var(--sidebar-bg)", borderColor: "var(--sidebar-border)" }}
         >
           {MORE_NAV_ITEMS.map((item) => {
-            const isActive = pathname.startsWith(item.href);
+            const isActive = isItemActive(pathname, item);
             return (
               <Link
                 key={item.href}
@@ -242,13 +238,7 @@ export function Sidebar() {
                     : "text-[var(--muted-foreground)] hover:bg-[var(--sidebar-hover)]"
                 )}
               >
-                {item.emoji ? (
-                  <span className="w-5 h-5 flex items-center justify-center text-base leading-none">{item.emoji}</span>
-                ) : (
-                  <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-                    <path strokeLinecap="round" strokeLinejoin="round" d={item.icon} />
-                  </svg>
-                )}
+                <NavIcon item={item} />
                 {item.label}
               </Link>
             );
