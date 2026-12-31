@@ -367,16 +367,23 @@
 }
 
 /* KPI 계층: hero 는 크게, compact 는 한 줄로 눌러서 스캔만 되게. */
-.kpi-hero .kpi-value { font-size: var(--kpi-hero-font-size); }
-.kpi-compact .kpi-value { font-size: var(--kpi-compact-font-size); }
+/* 숫자는 늘 한 줄. 정한 크기(--kpi-max)를 최대로 두고, 카드가 좁으면 폭에 맞춰 줄인다(--kpi-fit = 한 줄에 드는 em 폭). */
+.kpi-body { container-type: inline-size; }
+.kpi-value {
+  --kpi-max: var(--kpi-font-size);
+  white-space: nowrap;
+  font-size: min(var(--kpi-max), calc(100cqi / var(--kpi-fit, 7.2)));
+}
+.kpi-hero .kpi-value { --kpi-max: var(--kpi-hero-font-size); }
+.kpi-compact .kpi-value { --kpi-max: var(--kpi-compact-font-size); }
 
 /* 좁은 화면에서는 hero 도 카드 폭에 맞춰야 한다. 390px 에서 반폭 카드(164px)에
    28px 숫자를 넣으면 "1,846,247" 과 "원" 이 갈라진다. 금액이 두 줄로 끊기면
    자릿수를 다시 세게 되므로 계층보다 한 줄 유지가 우선이다.
    전폭 카드(매출)는 여유가 있으므로 크게 유지해 헤드라인 지위를 지킨다. */
 @media (max-width: 639px) {
-  .kpi-hero .kpi-value { font-size: 1.25rem; }
-  .kpi-hero.col-span-2 .kpi-value { font-size: 1.875rem; }
+  .kpi-hero .kpi-value { --kpi-max: 1.25rem; }
+  .kpi-hero.col-span-2 .kpi-value { --kpi-max: 1.875rem; }
 }
 
 :root {

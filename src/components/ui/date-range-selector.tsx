@@ -12,10 +12,10 @@ interface DateRangeSelectorProps {
   isCustom?: boolean;
 }
 
+// 「14일」 버튼은 거의 안 써서 뺐다(2026-12-31). 예전에 저장한 주소의 ?preset=14d 는 그대로 열린다.
 const PRESETS: { label: string; value: DatePreset }[] = [
   { label: "어제", value: "yesterday" },
   { label: "7일", value: "7d" },
-  { label: "14일", value: "14d" },
   { label: "30일", value: "30d" },
   { label: "이번 달", value: "this_month" },
   { label: "지난 달", value: "last_month" },
@@ -36,13 +36,13 @@ export function DateRangeSelector({ preset, onChange, onCustomRange, from, to, i
   };
 
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <div data-tour="shell-period-filter" className="flex items-center gap-0.5 rounded-lg bg-muted p-1 flex-wrap">
+    <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+      <div data-tour="shell-period-filter" className="flex items-center gap-0.5 rounded-lg bg-muted p-1 w-full overflow-x-auto sm:w-auto sm:flex-wrap">
         {PRESETS.map((p) => (
           <button
             key={p.value}
             onClick={() => { onChange(p.value); setShowCustom(false); }}
-            className={`px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
+            className={`flex-auto sm:flex-none px-0.5 sm:px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
               !isCustom && preset === p.value
                 ? "bg-card text-foreground shadow-sm"
                 : "text-muted-foreground hover:text-foreground"
@@ -54,7 +54,7 @@ export function DateRangeSelector({ preset, onChange, onCustomRange, from, to, i
         <button
           data-tour="shell-custom-range"
           onClick={() => setShowCustom(v => !v)}
-          className={`px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
+          className={`flex-auto sm:flex-none px-0.5 sm:px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
             isCustom || showCustom
               ? "bg-card text-foreground shadow-sm"
               : "text-muted-foreground hover:text-foreground"

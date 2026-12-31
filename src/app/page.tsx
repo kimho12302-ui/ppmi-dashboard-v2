@@ -8,7 +8,7 @@ import { AttributionGap, type Attribution } from "@/components/attribution-gap";
 import { Card, CardContent } from "@/components/ui/card";
 import { KpiSkeletonGrid } from "@/components/ui/loading";
 import { useFilterParams, useFetch, usePrefetch } from "@/hooks/use-dashboard-data";
-import { salesThroughLabel } from "@/lib/sales-through-label";
+import { md, salesThroughLabel } from "@/lib/sales-through-label";
 import { dashboardUrl, brandDetailUrl, pacingUrl } from "@/lib/api-urls";
 import { monthEndLine, type MonthEndPacing } from "@/lib/month-projection";
 import { useDataStatus } from "@/hooks/use-data-status";
@@ -223,7 +223,7 @@ function OverviewInner() {
     return Math.round((Date.parse(to) - Date.parse(latest)) / 86400000);
   }, [salesLastDate, to]);
   const salesGapNote = salesGapDays > 0
-    ? `판매 업로드가 ${salesLastDate}까지입니다. 선택 기간 마지막 ${salesGapDays}일이 비어 매출이 실제보다 낮습니다`
+    ? `판매 ${md(salesLastDate!)}까지 (${salesGapDays}일 비어 실제보다 낮음)`
     : null;
 
   const revenueConfidence: KpiConfidence | undefined = salesGapNote
@@ -258,7 +258,7 @@ function OverviewInner() {
     if (kpi.matchedRate > 0 && kpi.matchedRate < 0.95) {
       notes.push(`원가 매칭 ${matchedPct}%. 미매칭 품목은 원가 0으로 계산돼 이익이 과대 표시됩니다`);
     }
-    if (salesGapDays > 0) notes.push(`매출이 ${salesLastDate}까지만 반영됐습니다`);
+    if (salesGapDays > 0) notes.push(`판매 ${md(salesLastDate!)}까지`);
     if (notes.length === 0) return undefined;
     return { level: "partial", note: notes.join(" · ") };
     // eslint-disable-next-line react-hooks/exhaustive-deps
