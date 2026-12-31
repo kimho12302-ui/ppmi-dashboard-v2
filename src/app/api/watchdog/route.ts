@@ -77,7 +77,10 @@ export async function GET(req: NextRequest) {
     //   → 실제 daily_ad_spend 데이터로 '어제분(T-1)' 신선도를 판정한다.
     //   매일 자동수집되고 행수가 안정적인 채널만 사용(google=무집행, gfa/coupang=수기 → 제외).
     const lookbackStart = kstDate(-8);
-    const RELIABLE = ["naver_search", "naver_shopping", "meta"];
+    // 메타를 일부러 멈춘 동안에는 어제분이 없는 게 맞다. 빼지 않으면 크론마다 daily-sync 를 헛돌리고 알림을 보낸다(2026-12-31).
+    const { sources } = await getSourceStatuses();
+    const metaPaused = sources.some((s) => s.id === "meta_ads" && s.mode === "inactive");
+    const RELIABLE = ["naver_search", "naver_shopping", ...(metaPaused ? [] : ["meta"])];
     const { data: adRows } = await supabase
       .from("daily_ad_spend")
       .select("date,channel")
@@ -109,7 +112,6 @@ export async function GET(req: NextRequest) {
     const prevMonthEnd = new Date(Date.UTC(y, mo - 1, 0)).toISOString().slice(0, 10); // 전월 말일
     const pastGrace = dayOfMonth >= MANUAL_GRACE_DAY_OF_MONTH;
 
-    const { sources } = await getSourceStatuses();
     const staleManual = sources.filter(
       (s) => s.type === "manual" && (s.latestDate === null || s.latestDate < prevMonthEnd)
     );

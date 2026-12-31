@@ -2,6 +2,7 @@ import { supabase } from "@/lib/supabase";
 import { kstDate } from "@/lib/date";
 import { staleRunCutoffOf } from "@/lib/collector-grace";
 import { fetchAll } from "@/lib/db";
+import { healthWhilePaused, isPaused, type PausedSource } from "@/lib/source-pause";
 
 const DAY_MS = 86400000;
 
@@ -70,14 +71,15 @@ export type MetricKey = "adSpend" | "roas" | "revenue" | "funnel";
  * ★ 여기 없으면 집행을 안 해도 매일 "입력 안 했다"고 뜬다. 집행을 멈췄으면 여기 적는다.
  *   재개할 때는 해당 줄을 지우면 된다.
  */
-const INACTIVE_SOURCES: Record<string, { since: string; note: string }> = {
+const INACTIVE_SOURCES: Record<string, PausedSource> = {
   google_ads: {
     since: "2026-05-14",
     note: "구글 애즈 미집행 (2026-05-14 마지막 집행). GA4 광고비 익스포트(ga4_campaigns)도 같이 멈춤. 재개 시 이 목록에서 해제",
   },
-  coupang_funnel: {
-    since: "2026-07-17",
-    note: "로켓배송 전환으로 판매자 화면에서 퍼널(세션·장바구니·주문)을 볼 수 없음 (김호 확인 2026-09-15). 쿠팡 '광고비'는 계속 운영하므로 coupang_ads 는 그대로 둔다. 조회가 가능해지면 이 줄을 지운다",
+  meta_ads: {
+    since: "2026-12-29",
+    note: "메타 광고 중단 (2026-12-28 마지막 집행, 김호 확인 2026-12-30). 다시 집행하면 저절로 풀리지만 미입력 날짜 목록은 이 줄을 지워야 다시 센다",
+    resumeOnData: true,
   },
   gfa_ironpet: {
     since: "2026-09-15",
@@ -244,11 +246,14 @@ const SOURCE_DEFS: SourceDef[] = [
   { id: "gfa_ironpet", label: "GFA (아이언펫)", type: "manual", metrics: ["adSpend"], entry: "/settings?tab=daily#gfa", entryLabel: "GFA 광고비 입력", probe: adProbe("gfa", "ironpet", false) },
   { id: "gfa_balancelab", label: "GFA (밸런스랩)", type: "manual", metrics: ["adSpend"], entry: "/settings?tab=daily#gfa", entryLabel: "GFA 광고비 입력", probe: adProbe("gfa", "balancelab", false) },
   { id: "sales", label: "판매실적", type: "manual", metrics: ["revenue"], entry: "/settings?tab=upload", entryLabel: "판매 엑셀 업로드", probe: { kind: "sales" } },
-  { id: "coupang_funnel", label: "쿠팡 퍼널", type: "manual", metrics: ["funnel"], entry: "/settings?tab=upload", entryLabel: "엑셀 업로드", probe: funnelProbe("coupang", "all", ["sessions", "impressions", "cart_adds", "purchases"]) },
+  // 쿠팡 퍼널은 2026-07-17~09-19 비었다가 다시 들어온다. 볼트 coupang-funnel.mjs 가 매일 채운다(2026-12-31 미운영에서 뺌).
+  { id: "coupang_funnel", label: "쿠팡 퍼널", type: "auto", collector: "coupang-funnel", metrics: ["funnel"], entry: "/settings?tab=upload", entryLabel: "엑셀 업로드", probe: funnelProbe("coupang", "all", ["sessions", "impressions", "cart_adds", "purchases"]) },
   { id: "smartstore_ironpet", label: "스마트스토어 (아이언펫)", type: "auto", collector: "smartstore-inflow", metrics: ["funnel"], entry: "/settings?tab=daily#smartstore", entryLabel: "스마트스토어 퍼널 입력", probe: funnelProbe("smartstore", "all", ["sessions", "subscribers", "repurchases"]) },
   { id: "smartstore_balancelab", label: "스마트스토어 (밸런스랩)", type: "auto", collector: "smartstore-inflow", metrics: ["funnel"], entry: "/settings?tab=daily#smartstore", entryLabel: "스마트스토어 퍼널 입력", probe: funnelProbe("smartstore", "balancelab", ["sessions", "subscribers", "repurchases"]) },
-  // GA4 세션과 같은 행에 저장되므로 수기 전용 필드로만 판정한다.
-  { id: "cafe24_funnel", label: "카페24 퍼널", type: "auto", collector: "cafe24-cart", metrics: ["funnel"], entry: "/settings?tab=daily#cafe24", entryLabel: "카페24 퍼널 입력", probe: funnelProbe("cafe24", "all", ["cart_adds", "purchases", "repurchases"]) },
+  // brand='all' 행이 있으면 값이 0이어도 수집된 것이다(2026-12-31). 장바구니 0건인 날이 흔해 값>0 으로 재면 「고장」이 떴다.
+  //   GA4 세션은 brand='nutty' 행에 따로 들어가 섞이지 않는다. /api/missing-dates 의 카페24 판정과 같은 기준이다.
+  //   장바구니 화면이 통째로 비면 수집기가 그날 보내지 않아 0건 행이 이틀쯤 늦게 생긴다 → 3일까지 허용.
+  { id: "cafe24_funnel", label: "카페24 퍼널", type: "auto", collector: "cafe24-cart", metrics: ["funnel"], lagDays: 3, entry: "/settings?tab=daily#cafe24", entryLabel: "카페24 퍼널 입력", probe: funnelProbe("cafe24", "all") },
 ];
 
 // 하트비트 소스명 매핑 (고장 원인 구분용)
@@ -346,7 +351,7 @@ export async function getSourceStatuses(): Promise<{
   const hbRows = (hbData || []) as HeartbeatRow[];
   const hbMap = new Map(hbRows.map((h) => [h.source, h]));
 
-  const collectors = hbRows
+  const allCollectors = hbRows
     .filter((h) => !PSEUDO_HB_SOURCES.has(h.source))
     .map((h) => classifyCollector(h, yesterday, staleRunCutoffOf(h.source, today)))
     .sort((a, b) => (a.health === "running" ? 1 : 0) - (b.health === "running" ? 1 : 0));
@@ -365,7 +370,8 @@ export async function getSourceStatuses(): Promise<{
       const lastSync = hb?.last_success ? String(hb.last_success).slice(0, 10) : null;
       const lastRun = hb?.last_run ? String(hb.last_run).slice(0, 10) : null;
       const heartbeatDataDate = hb?.latest_data_date ? String(hb.latest_data_date).slice(0, 10) : null;
-      const inactive = INACTIVE_SOURCES[def.id];
+      const listed = INACTIVE_SOURCES[def.id];
+      const inactive = isPaused(listed, latestDate) ? listed : undefined;
 
       const mode: SourceMode = inactive ? "inactive" : def.type;
 
@@ -417,6 +423,9 @@ export async function getSourceStatuses(): Promise<{
       };
     })
   );
+
+  const pausedCollectors = new Set(sources.filter((s) => s.mode === "inactive").map((s) => HB_KEY[s.id]));
+  const collectors = allCollectors.map((c) => ({ ...c, health: healthWhilePaused(c.health, pausedCollectors.has(c.source)) }));
 
   return { sources, collectors, referenceDate: yesterday };
 }
