@@ -9,7 +9,8 @@ import { Card, CardContent } from "@/components/ui/card";
 import { KpiSkeletonGrid } from "@/components/ui/loading";
 import { useFilterParams, useFetch, usePrefetch } from "@/hooks/use-dashboard-data";
 import { salesThroughLabel } from "@/lib/sales-through-label";
-import { dashboardUrl, brandDetailUrl } from "@/lib/api-urls";
+import { dashboardUrl, brandDetailUrl, pacingUrl } from "@/lib/api-urls";
+import { monthEndLine, type MonthEndPacing } from "@/lib/month-projection";
 import { useDataStatus } from "@/hooks/use-data-status";
 import { useConfig } from "@/hooks/use-config";
 import {
@@ -92,6 +93,9 @@ function OverviewInner() {
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { data: targetsData } = useFetch<any>("/api/targets");
+  // 이번 달 월말 예상 한 줄. 인사이트 「목표 대비 페이싱」과 같은 응답·같은 식이다(2026-12-31)
+  const { data: pacing } = useFetch<MonthEndPacing>(pacingUrl(brand || "all"));
+  const monthEnd = pacing ? monthEndLine(pacing, formatCurrency) : null;
   const { data: eventsData } = useFetch<{ events: { id: number; date: string; title: string; color: string }[] }>(
     `/api/events?from=${from}&to=${to}${brand && brand !== "all" ? `&brand=${brand}` : ""}`
   );
@@ -388,6 +392,11 @@ function OverviewInner() {
         <KpiCard size="hero" title="광고비" value={formatCurrency(kpi.adSpend)} change={pctChange(kpi.adSpend, kpi.adSpendPrev)} changeLabel={changeLabel} confidence={adSpendConfidence} target={targetProp(kpi.adSpend, targets?.ad_budget_target, "예산")} onClick={() => toggleKpi("adSpend")} active={selectedKpi === "adSpend"} />
         <KpiCard size="hero" title="ROAS" subtitle={`판매 원장 매출 ÷ 매체비${roasThroughLabel ? ` (${roasThroughLabel})` : ""}`} value={roasMeasurable ? `${(kpi.roas || 0).toFixed(2)}x` : "-"} change={roasMeasurable ? pctChange(kpi.roas, kpi.roasPrev) : undefined} changeLabel={changeLabel} confidence={roasConfidence} />
       </div>
+      {monthEnd && (
+        <p data-tour="overview-month-end" className="text-xs text-muted-foreground -mt-2">
+          {monthEnd} · <Link href="/insights" className="underline underline-offset-2">인사이트에서 자세히</Link>
+        </p>
+      )}
       {/* MER 은 잡비가 있을 때만 나온다. 열 수를 고정하면 없는 날 오른쪽에 빈 칸이 남는다. */}
       <div data-tour="overview-kpi-sub" className={`grid grid-cols-2 gap-2.5 ${(kpi.miscCost || 0) > 0 ? "lg:grid-cols-4" : "lg:grid-cols-3"}`}>
         <KpiCard size="compact" title="주문 수" value={formatNumber(kpi.orders)} change={pctChange(kpi.ordersCmp ?? kpi.orders, kpi.ordersPrevCmp ?? kpi.ordersPrev)} changeLabel={changeLabel} confidence={quiet(revenueConfidence)} onClick={() => toggleKpi("orders")} active={selectedKpi === "orders"} />

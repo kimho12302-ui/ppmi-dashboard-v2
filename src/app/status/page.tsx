@@ -70,6 +70,12 @@ export default function StatusPage() {
           </section>
         </div>
       )}
+
+      {/* 상태를 못 읽어도 원본은 열 수 있게 위 조건 밖에 둔다 */}
+      <section data-tour="status-raw">
+        <SectionTitle title="원본 기록" hint="숫자를 원본 줄과 대조할 때" />
+        <Link href="/raw" className="inline-flex px-3 py-2 text-sm rounded-md border hover:bg-muted">Raw Data 열기 →</Link>
+      </section>
     </PageShell>
   );
 }
