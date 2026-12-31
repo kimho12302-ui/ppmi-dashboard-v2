@@ -6,6 +6,7 @@
 --  실행: 대시보드 DB 의 Supabase > SQL Editor 에 전체를 붙여넣고 실행. 여러 번 실행해도 안전하다.
 --  쓰는 쪽: POST /api/raw-ingest {source:'margin-daily', rows:[…]} (x-ppmi-key). (date, brand) 로 덮어쓴다.
 --  읽는 쪽: GET /api/margin?brand&from&to
+--  월 확정값은 여기 넣지 않는다. 확정 항목은 pnl_ledger(month, actual), 마감 합계는 pnl_close 에 둔다. pnl_ledger 에 일별 줄은 쓰지 않는다.
 --  되돌리기: drop table margin_daily;  (화면은 옛 계산을 옛 이름으로 보여 준다)
 -- ============================================================
 create table if not exists margin_daily (
@@ -31,7 +32,8 @@ create table if not exists margin_daily (
 );
 
 alter table margin_daily enable row level security;
-revoke all on margin_daily from anon, authenticated;
+revoke all on margin_daily from public, anon, authenticated;
+grant select, insert, update, delete on margin_daily to service_role;
 
 -- 확인: 0 이면 정상(첫 적재 전)
 select count(*) as margin_daily_rows from margin_daily;
