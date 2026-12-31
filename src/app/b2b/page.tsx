@@ -135,7 +135,7 @@ function InquiryInput({ data, reload }: { data: B2bData; reload: () => Promise<v
         <div>
           <h2 className="font-semibold">문의 건수 넣기</h2>
           <p className="text-xs text-muted-foreground mt-1">
-            문의가 들어온 날짜에 그날 건수를 넣습니다. 같은 날을 다시 저장하면 더하지 않고 바꿉니다. 문의가 없던 날은 0 을 넣으면 「입력 없음」과 구분됩니다.
+            문의가 들어온 날짜에 전화·메일·게시판 문의를 모두 더한 건수를 넣습니다. 같은 문의가 여러 경로로 오면 1건으로 셉니다. 같은 날을 다시 저장하면 더하지 않고 바꿉니다. 문의가 없던 날은 0 을 넣으면 「입력 없음」과 구분됩니다.
           </p>
         </div>
         {data.setup ? (
