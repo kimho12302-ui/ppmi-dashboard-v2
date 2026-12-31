@@ -12,7 +12,7 @@
 //
 // 자체 마케팅비 = 광고비 + 광고 외 마케팅비(표 bl_pnl_manual_cost, 체험 키트 원가 등 손 입력).
 
-import { classifyBlProduct } from "@/lib/brand-groups";
+import { classifyBlProduct } from "./brand-groups";
 
 export type PnlProductKey = "nutrition" | "heavy" | "saliva" | "food" | "supplement" | "paper" | "etc";
 
@@ -119,10 +119,13 @@ const CAMPAIGN_RULES: [RegExp, AdTarget][] = [
   [/모발.*뉴트리션|뉴트리션/, "nutrition"],
   [/모발.*중금속|중금속/, "heavy"],
   [/모발|영양실조|생로병사/, "hair"],
+  [/메디넥스/, "supplement"],
 ];
 // 밸런스랩 계정에 얹힌 남의 캠페인. 밸런스랩 광고비로 세지 않는다.
+// 밸런스랩 계정의 「S99.벌크」는 밸런스랩 검사 상품 광고고 「99.브랜드」는 밸런스랩 검색어라 센다(2026-12-31).
+// 사입 광고는 펫 계정의 「S99.사입_벌크」다.
 // 경진대회는 2026-05 메타 계정에 섞인 "생분해 플라스틱 아이디어 경진대회".
-const NOT_BALANCELAB = /아이언펫|벌크|와이에스환경|한국반려동물안전인증센터|수은세상|99\.브랜드|경진대회|생분해/;
+const NOT_BALANCELAB = /아이언펫|사입|와이에스환경|한국반려동물안전인증센터|수은세상|경진대회|생분해/;
 
 export function classifyAdName(name: string | null | undefined): AdTarget {
   const n = String(name || "");

@@ -1,6 +1,6 @@
 // 너티(/brand/nutty) 가이드·매뉴얼. 공통 틀은 _brand-shared.ts, 여기는 너티만의 차이.
 // 근거: brand-detail lineupKey (nutty 는 라인업 칸, 비면 「기타」), coupang-keywords.tsx (쿠팡 광고는 너티만),
-//       data-sources.ts INACTIVE_SOURCES (gfa_nutty 2026-10-05 마지막, coupang_funnel 2026-07-17 미운영).
+//       data-sources.ts INACTIVE_SOURCES (gfa_nutty 2026-10-05 마지막).
 import { buildBrandGuide, h, info, list, p, qa, table } from "./_brand-shared";
 
 const guide = buildBrandGuide({
