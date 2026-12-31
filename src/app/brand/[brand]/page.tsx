@@ -96,6 +96,9 @@ function BarRow({ label, value, max, sub, color = "#2563eb" }: { label: string; 
   );
 }
 
+/** 아직 못 받은 자료를 「없음」이나 0 으로 보이지 않게 한다 */
+const emptyText = (error: string | null | undefined) => (error ? `불러오지 못했습니다 (${error}). 새로고침해 주세요` : "로딩 중...");
+
 function BrandInner({ brand }: { brand: string }) {
   const { preset, from, to, isCustom, setPreset, setCustomRange } = useFilterParams();
   const margin = useMargin(brand, from, to);
@@ -105,7 +108,7 @@ function BrandInner({ brand }: { brand: string }) {
   const { channelMap } = useConfig();
   const enterAnim = useEnterAnim();
 
-  const { data: dash, loading } = useFetch<DashboardResp>(`/api/dashboard?brand=${brand}&from=${from}&to=${to}`);
+  const { data: dash, error: dashError } = useFetch<DashboardResp>(`/api/dashboard?brand=${brand}&from=${from}&to=${to}`);
   const { data: cg } = useFetch<ChannelGroupsResp>(`/api/channel-groups?brand=${brand}&from=${from}&to=${to}`);
   // 판매처 표의 ROAS·광고비중이 어디까지의 광고비 기준인지(기간 끝까지 다 들어왔으면 표시 안 함)
   const storeCut = cg?.compareThrough ?? null;
@@ -216,8 +219,8 @@ function BrandInner({ brand }: { brand: string }) {
             value={formatCurrency((detail?.selfSalesTotal || 0) + (detail?.gongguSalesTotal || 0))}
           />
         )}
-        <KpiCard size="hero" className={hasGonggu ? "" : "col-span-2 sm:col-span-1"} title={hasGonggu ? "자체매출" : "매출"} value={formatCurrency(kpi?.revenue || 0)} change={pct(kpi?.revenue, kpi?.revenuePrev)} />
-        <KpiCard size="hero" title="광고비" value={formatCurrency(kpi?.adSpend || 0)} change={pct(kpi?.adSpend, kpi?.adSpendPrev)} />
+        <KpiCard size="hero" className={hasGonggu ? "" : "col-span-2 sm:col-span-1"} title={hasGonggu ? "자체매출" : "매출"} value={kpi ? formatCurrency(kpi.revenue || 0) : "-"} change={pct(kpi?.revenue, kpi?.revenuePrev)} />
+        <KpiCard size="hero" title="광고비" value={kpi ? formatCurrency(kpi.adSpend || 0) : "-"} change={pct(kpi?.adSpend, kpi?.adSpendPrev)} />
         {/* ROAS 는 판매 원장 마지막 날까지의 매출 ÷ 그날까지의 광고비(서버 /api/dashboard, QA 3회차). 광고비 카드 금액은 기간 전체 */}
         <KpiCard size="hero" title="ROAS" subtitle={salesThroughLabel(kpi?.roasThrough, to) ?? undefined}
           value={kpi && (kpi.adSpendToSales ?? kpi.adSpend) > 0 && kpi.roasThrough !== null ? `${(kpi.roas || 0).toFixed(2)}x` : "-"}
@@ -225,7 +228,7 @@ function BrandInner({ brand }: { brand: string }) {
       </div>
       {/* 보조 지표는 폭을 묶는다. 전폭으로 늘리면 hero 와 무게가 같아져 계층이 무너진다. */}
       <div data-tour="brand-kpi-sub" className="grid grid-cols-2 gap-2.5 sm:max-w-lg">
-        <KpiCard size="compact" title="주문 수" value={formatNumber(kpi?.orders || 0)} change={pct(kpi?.orders, kpi?.ordersPrev)} />
+        <KpiCard size="compact" title="주문 수" value={kpi ? formatNumber(kpi.orders || 0) : "-"} change={pct(kpi?.orders, kpi?.ordersPrev)} />
         <ProfitKpi margin={margin} legacyProfit={kpi?.profit ?? 0} />
       </div>
       {hasGonggu && (
@@ -273,7 +276,7 @@ function BrandInner({ brand }: { brand: string }) {
                 </ComposedChart>
               </ResponsiveContainer>
             </div>
-          ) : <p className="text-sm text-muted-foreground py-10 text-center">{loading ? "로딩 중..." : detailError ? `불러오지 못했습니다 (${detailError}). 새로고침해 주세요` : "기간 내 판매 없음"}</p>}
+          ) : <p className="text-sm text-muted-foreground py-10 text-center">{detail ? "기간 내 판매 없음" : emptyText(detailError)}</p>}
         </CardContent>
       </Card>
 
@@ -336,7 +339,7 @@ function BrandInner({ brand }: { brand: string }) {
                   <p key={why} className="stamp text-muted-foreground">판단 불가: {why}</p>
                 ))}
               </div>
-            ) : <p className="text-sm text-muted-foreground py-6 text-center">광고 집행 없음</p>}
+            ) : <p className="text-sm text-muted-foreground py-6 text-center">{dash ? "광고 집행 없음" : emptyText(dashError)}</p>}
           </CardContent>
         </Card>
 
@@ -350,7 +353,7 @@ function BrandInner({ brand }: { brand: string }) {
                   <BarRow key={l.lineup} label={l.lineup} value={l.revenue} max={maxLineup} sub={`${formatNumber(l.quantity)}개`} />
                 ))}
               </div>
-            ) : <p className="text-sm text-muted-foreground py-6 text-center">데이터 없음</p>}
+            ) : <p className="text-sm text-muted-foreground py-6 text-center">{detail ? "데이터 없음" : emptyText(detailError)}</p>}
           </CardContent>
         </Card>
       </div>
@@ -392,7 +395,7 @@ function BrandInner({ brand }: { brand: string }) {
                 </tbody>
               </table>
             </div>
-          ) : <p className="text-sm text-muted-foreground py-6 text-center">데이터 없음</p>}
+          ) : <p className="text-sm text-muted-foreground py-6 text-center">{detail ? "데이터 없음" : emptyText(detailError)}</p>}
         </CardContent>
       </Card>
 
