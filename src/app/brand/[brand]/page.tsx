@@ -15,7 +15,8 @@ import { StoreDetailChartView } from "@/components/store-detail-chart";
 import { SectionHeading } from "@/components/ui/section";
 import { ProductAdTable } from "@/components/product-ad-table";
 import { ProductTrendChart } from "@/components/product-trend-chart";
-import { AttributionGap } from "@/components/attribution-gap";
+import { ROAS_UNJUDGEABLE_LABEL } from "@/lib/conversion-tracking";
+import { AttributionGap, type Attribution } from "@/components/attribution-gap";
 import { ComposedChart, Bar, Line, XAxis, YAxis, Tooltip, Legend, ResponsiveContainer, CartesianGrid } from "recharts";
 import {
   xAxisProps, yAxisProps, gridProps, legendProps, tooltipProps, barProps, activeDotProps, useEnterAnim, BAR_RADIUS,
@@ -36,7 +37,8 @@ const AD_CH_KOR: Record<string, string> = {
 interface DashboardResp {
   kpi: { revenue: number; revenuePrev: number; adSpend: number; adSpendPrev: number; roas: number; roasPrev: number; roasThrough?: string | null; adSpendToSales?: number; orders: number; ordersPrev: number; profit: number; profitPrev: number; aov: number };
   trend: { date: string; revenue: number; adSpend: number }[];
-  channels: { channel: string; spend: number; roas: number }[];
+  channels: { channel: string; spend: number; roas: number | null; excludedBrands?: string[]; reasons?: string[] }[];
+  attribution?: Attribution;
 }
 interface ChannelGroupsResp {
   // roasToSales·adRatio = 판매 원장 마지막 날까지의 광고비 기준(/api/channel-groups, QA2 H2). adSpend = 기간 전체.
@@ -310,7 +312,7 @@ function BrandInner({ brand }: { brand: string }) {
 
       <SectionHeading eyebrow="Attribution" title="광고 신고 vs 실제" note="채널 ROAS 를 더하면 실매출을 넘습니다" />
       <div data-tour="brand-attribution" className="empty:hidden">
-        <AttributionGap channels={dash?.channels || []} actualRevenue={kpi?.revenue || 0} adSpend={kpi?.adSpend || 0} headlineRoas={kpi?.roas} />
+        <AttributionGap data={dash?.attribution} />
       </div>
 
       <SectionHeading eyebrow="Channels" title="매체와 라인업" />
@@ -323,7 +325,10 @@ function BrandInner({ brand }: { brand: string }) {
               <div className="space-y-2">
                 {adChannels.map(c => (
                   <BarRow key={c.channel} label={AD_CH_KOR[c.channel] || c.channel} value={c.spend} max={maxAd}
-                    sub={c.roas > 0 ? `${c.roas.toFixed(1)}x` : "-"} color={AD_CHANNEL_COLORS[c.channel] || FALLBACK_COLOR} />
+                    sub={c.roas === null ? ROAS_UNJUDGEABLE_LABEL : c.roas > 0 ? `${c.roas.toFixed(1)}x` : "-"} color={AD_CHANNEL_COLORS[c.channel] || FALLBACK_COLOR} />
+                ))}
+                {Array.from(new Set(adChannels.flatMap((c) => c.reasons || []))).map((why) => (
+                  <p key={why} className="stamp text-muted-foreground">판단 불가: {why}</p>
                 ))}
               </div>
             ) : <p className="text-sm text-muted-foreground py-6 text-center">광고 집행 없음</p>}

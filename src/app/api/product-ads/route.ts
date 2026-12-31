@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { isPurchaseConversionMeasured } from "@/lib/conversion-tracking";
 import { NextRequest, NextResponse } from "next/server";
 import { supabase } from "@/lib/supabase";
 import { fetchAll } from "@/lib/db";
@@ -26,6 +27,11 @@ type Link = { group: string; salesProduct: string | null; basis: Basis | null; s
  * 원장이고(매출·ROAS·페이싱이 전부 거기 걸려 있다), 여기는 드릴다운 전용이다.
  * 한 테이블에 섞으면 /api/ads 가 행 단위로 합산해 무조건 이중계상된다.
  */
+/** 신고 ROAS. 구매 전환을 못 재는 매체에 쓴 돈이 섞여 있으면 null(화면은 「판단 불가」).
+ *  일부 매체 값만 그 줄 전체 광고비 옆에 두면 줄 안에서 범위가 어긋난다. */
+const reportedRoas = (p: { spend: number; measured_spend: number; conversion_value: number }): number | null =>
+  p.spend - p.measured_spend > 0.5 ? null : p.spend > 0 ? p.conversion_value / p.spend : 0;
+
 async function getImpl(req: NextRequest) {
   const sp = req.nextUrl.searchParams;
   const from = sp.get("from") || "";
@@ -154,6 +160,8 @@ async function getImpl(req: NextRequest) {
     const map = new Map<string, {
       product_id: string; product_name: string; brand: string; lineup: string | null; adNames: string[];
       spend: number; impressions: number; clicks: number; conversions: number; conversion_value: number;
+      /** 구매 전환이 측정되는 매체의 광고비. spend 보다 작으면 신고 ROAS 를 내지 않는다. 전환·전환매출도 같은 줄만 더한다(conversion-tracking.ts) */
+      measured_spend: number;
       link: Link;
       /** 이 줄 광고들이 손님을 보내는 판매처(여러 매체를 합친 줄이면 합집합) */
       stores: AdStore[];
@@ -164,12 +172,13 @@ async function getImpl(req: NextRequest) {
       const b = String(r.brand), name = String(r.product_name), ch = String(r.channel ?? "");
       const link = linkOf(b, String(r.product_id), name);
       const store = adStoreOf(b, ch);
+      const measured = isPurchaseConversionMeasured(ch, b);
       const cur = map.get(link.group) || {
         product_id: String(r.product_id),
         // 기본 품목·세트로 이은 줄은 판매 이름으로 보인다(광고 상품명은 adNames)
         product_name: link.basis === "item" || link.basis === "set" ? String(link.salesProduct) : name,
         brand: b, lineup: (r.lineup as string) ?? null, adNames: [],
-        spend: 0, impressions: 0, clicks: 0, conversions: 0, conversion_value: 0, link,
+        spend: 0, impressions: 0, clicks: 0, conversions: 0, conversion_value: 0, measured_spend: 0, link,
         stores: [] as AdStore[], unmappedChannels: [] as string[],
       };
       map.set(link.group, {
@@ -180,8 +189,9 @@ async function getImpl(req: NextRequest) {
         spend: cur.spend + (Number(r.spend) || 0),
         impressions: cur.impressions + (Number(r.impressions) || 0),
         clicks: cur.clicks + (Number(r.clicks) || 0),
-        conversions: cur.conversions + (Number(r.conversions) || 0),
-        conversion_value: cur.conversion_value + (Number(r.conversion_value) || 0),
+        conversions: cur.conversions + (measured ? Number(r.conversions) || 0 : 0),
+        conversion_value: cur.conversion_value + (measured ? Number(r.conversion_value) || 0 : 0),
+        measured_spend: cur.measured_spend + (measured ? Number(r.spend) || 0 : 0),
       });
     }
 
@@ -196,7 +206,7 @@ async function getImpl(req: NextRequest) {
         const sale = linked ? saleIn(saleMap(link.basis as Basis), link.saleKey as string, stores) : null;
         return {
           ...p,
-          roas: p.spend > 0 ? p.conversion_value / p.spend : 0,
+          roas: reportedRoas(p),
           salesProduct: link.salesProduct,
           salesBasis: link.basis,
           salesStores: stores,
@@ -209,14 +219,14 @@ async function getImpl(req: NextRequest) {
     const linkedCount = products.filter((p) => p.salesProduct !== null).length;
 
     // 라인업(밸런스랩 검사 제품) 합산. 펫 브랜드는 lineup 이 null 이라 빠진다.
-    const lineMap = new Map<string, { lineup: string; brand: string; spend: number; conversion_value: number }>();
+    const lineMap = new Map<string, { lineup: string; brand: string; spend: number; conversion_value: number; measured_spend: number }>();
     for (const p of products) {
       if (!p.lineup) continue;
-      const cur = lineMap.get(p.lineup) || { lineup: p.lineup, brand: p.brand, spend: 0, conversion_value: 0 };
-      lineMap.set(p.lineup, { ...cur, spend: cur.spend + p.spend, conversion_value: cur.conversion_value + p.conversion_value });
+      const cur = lineMap.get(p.lineup) || { lineup: p.lineup, brand: p.brand, spend: 0, conversion_value: 0, measured_spend: 0 };
+      lineMap.set(p.lineup, { ...cur, spend: cur.spend + p.spend, conversion_value: cur.conversion_value + p.conversion_value, measured_spend: cur.measured_spend + p.measured_spend });
     }
     const lineups = Array.from(lineMap.values())
-      .map((l) => ({ ...l, roas: l.spend > 0 ? l.conversion_value / l.spend : 0 }))
+      .map((l) => ({ ...l, roas: reportedRoas(l) }))
       .sort((a, b) => b.spend - a.spend);
 
     return NextResponse.json({

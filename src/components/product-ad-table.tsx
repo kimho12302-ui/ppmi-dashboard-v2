@@ -2,7 +2,7 @@
 
 import { useFetch } from "@/hooks/use-dashboard-data";
 import { Card, CardContent } from "@/components/ui/card";
-import { formatCurrency, formatNumber } from "@/lib/utils";
+import { formatCurrency, formatNumber, formatRoas } from "@/lib/utils";
 
 interface ProductAdRow {
   product_id: string;
@@ -14,7 +14,8 @@ interface ProductAdRow {
   clicks: number;
   conversions: number;
   conversion_value: number;
-  roas: number;
+  /** 매체 신고 ROAS. null = 구매 전환을 잴 수 없음 */
+  roas: number | null;
   salesProduct: string | null;
   /** 이 줄로 합친 광고 상품 이름들(같은 기본 품목으로 이어지는 광고는 한 줄) */
   adNames?: string[];
@@ -28,7 +29,7 @@ interface ProductAdRow {
 }
 const STORE_LABEL: Record<string, string> = { smartstore: "스마트스토어", cafe24: "자사몰(카페24)", coupang: "쿠팡" };
 const storeText = (stores?: string[]) => (stores || []).map((s) => STORE_LABEL[s] || s).join("·");
-interface LineupRow { lineup: string; brand: string; spend: number; conversion_value: number; roas: number }
+interface LineupRow { lineup: string; brand: string; spend: number; conversion_value: number; roas: number | null }
 
 /**
  * 제품(상품)별 광고 성과.
@@ -123,9 +124,7 @@ export function ProductAdTable({ from, to, brand }: { from: string; to: string; 
             <div key={l.lineup} className="surface-sunken p-3">
               <p className="text-xs text-muted-foreground truncate" title={l.lineup}>{l.lineup}</p>
               <p className="num font-bold mt-0.5">{formatCurrency(l.spend)}</p>
-              <p className="num text-xs mt-0.5" style={{ color: l.roas >= 1 ? "var(--sig-ok)" : "var(--sig-danger)" }}>
-                ROAS {l.roas.toFixed(2)}x
-              </p>
+              <p className="num text-xs mt-0.5 text-muted-foreground">신고 ROAS {formatRoas(l.roas, l.spend)}</p>
             </div>
           ))}
         </div>
@@ -156,10 +155,10 @@ export function ProductAdTable({ from, to, brand }: { from: string; to: string; 
                 </td>
                 <td className="py-2 text-right num font-medium">{formatCurrency(p.spend)}</td>
                 <td className="py-2 text-right num">{formatNumber(p.clicks)}</td>
-                <td className="py-2 text-right num">{formatNumber(p.conversions)}</td>
-                <td className="py-2 text-right num">{formatCurrency(p.conversion_value)}</td>
+                <td className="py-2 text-right num">{p.roas === null ? "-" : formatNumber(p.conversions)}</td>
+                <td className="py-2 text-right num">{p.roas === null ? "-" : formatCurrency(p.conversion_value)}</td>
                 <td className="py-2 text-right num text-muted-foreground">
-                  {p.spend > 0 ? `${p.roas.toFixed(2)}x` : "-"}
+                  {p.spend > 0 ? formatRoas(p.roas, p.spend) : "-"}
                 </td>
                 {/* 상품번호가 시트에 없으면 '연결 안 됨'(—). 연결됐는데 0이면 진짜 안 팔린 것. */}
                 <td className="py-2 text-right num" title={p.actualRevenue !== null && p.salesStores?.length ? `${storeText(p.salesStores)} 판매만` : undefined}>
@@ -180,6 +179,9 @@ export function ProductAdTable({ from, to, brand }: { from: string; to: string; 
             ))}
           </tbody>
         </table>
+        {products.some(p => p.roas === null) && (
+          <p className="stamp text-muted-foreground mt-2">판단 불가 = 밸런스랩 메타(구매 전환 막힘)·네이버(장바구니가 매출로 잡힘). 효과는 실매출·실 ROAS 로 봅니다</p>
+        )}
         {products.length > 20 && (
           <p className="stamp text-muted-foreground mt-2">상위 20개 · 전체 {products.length}개</p>
         )}
