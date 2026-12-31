@@ -15,6 +15,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { supabaseHeaders, supabaseKey } from "../lib/supabase-key.mjs";
 import { buildComponentIndex, expandSales } from "../../src/lib/product-components.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -25,13 +26,13 @@ const FROM_DB = process.argv.includes("--from-db");
 const env = Object.fromEntries(readFileSync(join(ROOT, ".env.local"), "utf8").split(/\r?\n/)
   .filter((l) => l.includes("=") && !l.startsWith("#"))
   .map((l) => { const i = l.indexOf("="); return [l.slice(0, i).trim(), l.slice(i + 1).trim().replace(/^"|"$/g, "")]; }));
-const URL = env.NEXT_PUBLIC_SUPABASE_URL, KEY = env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+const URL = env.NEXT_PUBLIC_SUPABASE_URL, KEY = supabaseKey(env);
 
 async function all(table, select, filters = "", order = "id.asc") {
   const out = [];
   for (let from = 0; ; from += 1000) {
     const r = await fetch(`${URL}/rest/v1/${table}?select=${select}${filters}&order=${order}`, {
-      headers: { apikey: KEY, Authorization: `Bearer ${KEY}`, Range: `${from}-${from + 999}` },
+      headers: { ...supabaseHeaders(KEY), Range: `${from}-${from + 999}` },
     });
     if (!r.ok) throw new Error(`${table} ${r.status} ${await r.text()}`);
     const rows = await r.json();

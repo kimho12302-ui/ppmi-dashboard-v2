@@ -8,6 +8,7 @@ import { readFileSync } from "node:fs";
 // KST 계산은 src/lib/date.ts 한 곳(2026-12-01 중복 정리). .ts 를 plain node 가 바로 읽는다(Node 22.18+ 타입 제거, 22.23·24 확인).
 // date.ts 는 import 가 없어야 한다. scripts/tests/date.test.mjs 가 plain node 로 읽히는지 지킨다.
 import { kstNow } from "../src/lib/date.ts";
+import { supabaseKey } from "./lib/supabase-key.mjs";
 
 // 크리덴셜 하드코딩 제거 — .env.local 또는 프로세스 환경변수에서 로드.
 function loadEnv() {
@@ -23,9 +24,9 @@ function loadEnv() {
 }
 const ENV = loadEnv();
 const SUPABASE_URL = ENV.NEXT_PUBLIC_SUPABASE_URL;
-const SUPABASE_KEY = ENV.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+const SUPABASE_KEY = supabaseKey(ENV);
 if (!SUPABASE_URL || !SUPABASE_KEY) {
-  console.error("환경변수 필요: NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY (.env.local 또는 export)");
+  console.error("환경변수 필요: NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY (.env.local 또는 export)");
   process.exit(1);
 }
 

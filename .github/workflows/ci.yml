@@ -35,3 +35,5 @@ jobs:
           # 빌드 시점엔 실제 값이 필요 없다(런타임에 읽음). 누락 시 빌드가 죽지 않도록 더미 주입.
           NEXT_PUBLIC_SUPABASE_URL: https://placeholder.supabase.co
           NEXT_PUBLIC_SUPABASE_ANON_KEY: placeholder
+          # 타입 검사가 메모리를 약 2GB 쓴다. 러너의 Node 기본 한도도 약 2GB 라 가끔 넘쳐 빌드가 죽는다(2026-12-31)
+          NODE_OPTIONS: --max-old-space-size=4096

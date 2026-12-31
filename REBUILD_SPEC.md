@@ -32,7 +32,7 @@
 
 ## Supabase Connection
 - URL: https://phcfydxgwkmjiogerqmm.supabase.co
-- Anon Key: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBoY2Z5ZHhnd2ttamlvZ2VycW1tIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzM1Njg4NjQsImV4cCI6MjA4OTE0NDg2NH0.M0ThTSK0kBvN71rccvzQpr3dQuL52oRs_Tj9MT7VWRg
+- 키: 저장소에 적지 않는다. 서버 전용 키는 Vercel 환경변수 `SUPABASE_SERVICE_ROLE_KEY`
 
 ## Brand Info
 - nutty (너티): 반려동물 간식 브랜드 - color #6366f1

@@ -1,6 +1,6 @@
 // 재고 화면 「가격」 보기 DB 연결 (2026-12-03). 규칙은 src/lib/price-board-core.ts · price-board-match.ts.
 // 표: docs/sql/2026-12-03-price-board.sql. ★ 이 표 셋(raw_listing_price · listing_map · price_change_log)은 관리자 키로만 만진다.
-//   위킵 매칭표·원가·판매 구성표·쿠팡 RG 매칭표는 기존 화면처럼 익명 키(src/lib/supabase.ts)로 읽는다.
+//   위킵 매칭표·원가·판매 구성표·쿠팡 RG 매칭표는 기존 화면처럼 src/lib/supabase.ts 로 읽는다.
 // 판매처(쿠팡·스마트스토어·카페24)는 여기서 부르지 않는다. 가격은 볼트 수집기가 PC 에서 읽어 /api/raw-ingest 로 보낸다
 //   (쿠팡 공식 API 는 허용 IP 가 PC 라 Vercel 서버에서는 403).
 import "server-only";
