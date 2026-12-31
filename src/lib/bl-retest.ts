@@ -31,7 +31,7 @@ const COUNT_KEYS = ["customers", "retest_30", "retest_90", "retest_180", "retest
 export const RETEST_COLUMNS = ["cohort_month", "seller_group", ...COUNT_KEYS, "as_of"] as const;
 const MAX_ROWS = 200;
 
-const isYmd = (v: unknown): v is string => {
+export const isYmd = (v: unknown): v is string => {
   if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
   const t = Date.parse(`${v}T00:00:00Z`);
   return Number.isFinite(t) && new Date(t).toISOString().slice(0, 10) === v;
