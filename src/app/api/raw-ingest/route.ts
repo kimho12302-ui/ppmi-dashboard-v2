@@ -13,6 +13,8 @@ import { REPURCHASE_SOURCE, validateRepurchaseRows } from "@/lib/brand-repurchas
 import { ingestRepurchase } from "@/lib/brand-repurchase-server";
 import { MARGIN_SOURCE, validateMarginRows } from "@/lib/margin";
 import { ingestMargin } from "@/lib/margin-server";
+import { MARGIN_CLOSE_SOURCE, validateCloseRows } from "@/lib/margin-close";
+import { ingestMarginClose } from "@/lib/margin-close-server";
 import { validateWekeepMapRows } from "@/lib/price-board-wekeep";
 
 // 원천(raw) 수집 값을 받는 자리. 2026-09-17 신설.
@@ -153,10 +155,20 @@ async function postImpl(req: NextRequest) {
     return NextResponse.json(res.body, { status: res.status });
   }
 
+  // 월 확정 마진(브랜드 × 달). 같은 달을 다시 보내면 새 값으로 바꾼다
+  if (body.source === MARGIN_CLOSE_SOURCE) {
+    const denied = collectorKeyDenied(req, false);
+    if (denied) return denied;
+    const v = validateCloseRows(body.rows, kstDate());
+    if (!v.ok) return NextResponse.json({ error: v.error, details: v.details }, { status: 400 });
+    const res = await ingestMarginClose(v.rows);
+    return NextResponse.json(res.body, { status: res.status });
+  }
+
   const source = body.source as Source | undefined;
   if (!source || !(source in TARGET)) {
     return NextResponse.json(
-      { error: `모르는 source: ${String(body.source)}`, allowed: [...Object.keys(TARGET), ...COLLECTOR_SOURCES, "listing-price", "wekeep-sku-mapping", RETEST_SOURCE, REPURCHASE_SOURCE, MARGIN_SOURCE] },
+      { error: `모르는 source: ${String(body.source)}`, allowed: [...Object.keys(TARGET), ...COLLECTOR_SOURCES, "listing-price", "wekeep-sku-mapping", RETEST_SOURCE, REPURCHASE_SOURCE, MARGIN_SOURCE, MARGIN_CLOSE_SOURCE] },
       { status: 400 }
     );
   }
@@ -195,4 +207,4 @@ async function postImpl(req: NextRequest) {
 
 // 5분 캐시·쓰기 후 무효화 (src/lib/api-cache.ts)
 export const POST = revalidateAfter(postImpl, ["raw_coupang_keyword", "raw_gfa_campaign", "raw_wekeep_snapshot", "raw_wekeep_daily",
-  "raw_coupang_rg_inventory", "coupang_rg_sku_map", "raw_saip_order_lines", "bl_retest_cohort", "brand_repurchase_cohort", "margin_daily", "sync_heartbeat"]);
+  "raw_coupang_rg_inventory", "coupang_rg_sku_map", "raw_saip_order_lines", "bl_retest_cohort", "brand_repurchase_cohort", "margin_daily", "pnl_close", "sync_heartbeat"]);

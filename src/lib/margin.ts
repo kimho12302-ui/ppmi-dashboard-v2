@@ -43,17 +43,18 @@ export type MarginRow = {
 /** 이익 표가 없을 때 보여 주는 옛 계산(매출 − 광고비 − 등록된 원가)의 이름. 수수료·배송비·부가세를 안 뺀 값이라 「이익」이라 부르지 않는다 */
 export const LEGACY_PROFIT_LABEL = "광고·원가만 뺀 금액";
 
-const ITEM_KEYS = MARGIN_ITEMS.map((i) => i.key);
+export const ITEM_KEYS = MARGIN_ITEMS.map((i) => i.key);
 export const MARGIN_COLUMNS = ["date", "brand", "revenue", "net", ...ITEM_KEYS, "profit", "uncosted_net", "uncosted_ads", "estimated", "held"] as const;
 const MAX_ROWS = 500;
 /** 원 단위 반올림으로 어긋날 수 있는 폭 */
-const ROUND_TOLERANCE = 10;
+export const ROUND_TOLERANCE = 10;
 
 export type MarginCheck = { ok: true; rows: MarginRow[] } | { ok: false; error: string; details: string[] };
 
 const isInt = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v);
-/** net 에서 항목을 차례로 뺀 값. 따로 없는 칸(null)은 다른 항목에 묶였거나 계산하지 않는 값이라 이익에도 없다 */
-const closing = (r: Pick<MarginRow, "net" | MarginItemKey>) => MARGIN_ITEMS.reduce((s, i) => s + i.sign * (r[i.key] ?? 0), r.net);
+/** 항목을 더하고 뺀 값과 profit 의 차이. 따로 없는 칸(null)은 다른 항목에 묶였거나 계산하지 않는 값이라 이익에도 없다 */
+export const closingGap = (r: { net: number; profit: number } & Record<MarginItemKey, number | null>) =>
+  MARGIN_ITEMS.reduce((s, i) => s + i.sign * (r[i.key] ?? 0), r.net) - r.profit;
 
 /** 적재 검사. 한 줄이라도 걸리면 통째로 거절한다. 오류 글에 값은 적지 않는다 */
 export function validateMarginRows(input: unknown, today: string): MarginCheck {
@@ -75,7 +76,7 @@ export function validateMarginRows(input: unknown, today: string): MarginCheck {
     if (!ITEM_KEYS.every((k) => r[k] === null || isInt(r[k]))) return bad("항목 칸은 정수 또는 null 이어야 함");
     if (typeof r.estimated !== "boolean" || typeof r.held !== "boolean") return bad("estimated·held 는 true 또는 false");
     const row = r as unknown as MarginRow;
-    if (Math.abs(closing(row) - row.profit) > ROUND_TOLERANCE) return bad("항목을 더하고 뺀 값이 profit 과 다름");
+    if (Math.abs(closingGap(row)) > ROUND_TOLERANCE) return bad("항목을 더하고 뺀 값이 profit 과 다름");
     const key = `${row.date}|${row.brand}`;
     if (seen.has(key)) return bad("같은 날짜·브랜드가 두 번 있음");
     seen.add(key);
