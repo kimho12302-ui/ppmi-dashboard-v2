@@ -26,6 +26,7 @@ import settings from "./screens/settings";
 import status from "./screens/status";
 import inventory from "./screens/inventory";
 import reviewcs from "./screens/reviewcs";
+import b2b from "./screens/b2b";
 
 export type { ScreenGuide, TourStep, ManualSection, Block } from "./types";
 export const COMMON = common;
@@ -47,6 +48,7 @@ const BY_PATH: Record<string, ScreenGuide> = {
   "/settings": settings,
   "/status": status,
   "/inventory": inventory,
+  "/b2b": b2b,
 };
 
 const BRANDS: Record<string, ScreenGuide> = {

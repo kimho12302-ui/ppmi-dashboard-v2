@@ -69,6 +69,8 @@ export const DATA_TAGS = [
   "raw_saip_order_lines",
   // 제품 정본 표 (2026-12-04, docs/sql/2026-12-04-product-master.sql). 광고·사입 화면 찾기 표(PRODUCT_MASTER_SOURCE=db)
   "product_master",
+  // 시험분석·펫세이프 문의 건수 손 입력 (2026-12-31, docs/sql/2026-12-31-b2b-inquiry.sql). 관리자 키로만 읽힘
+  "b2b_inquiry",
 ] as const;
 export type DataTag = (typeof DATA_TAGS)[number];
 
