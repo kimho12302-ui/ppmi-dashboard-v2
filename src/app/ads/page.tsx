@@ -13,7 +13,7 @@ import { NaverCampaignMultiples } from "@/components/judge/naver-campaign-multip
 import { CHANNEL_LABELS, BRAND_LABELS, channelColor, type DailyAdSpend } from "@/lib/types";
 import { useSearchParams, useRouter, usePathname } from "next/navigation";
 import { DeferredResponsiveContainer } from "@/components/deferred-chart";
-import { isPurchaseConversionMeasured, NAVER_ROAS_UNTRUSTED_ACCOUNTS } from "@/lib/conversion-tracking";
+import { isPurchaseConversionMeasured, reportedAdsByChannel, sumReportedAds, NAVER_ROAS_UNTRUSTED_ACCOUNTS } from "@/lib/conversion-tracking";
 import { AdsUtmSection } from "@/components/ads-utm-section";
 import { useConfig } from "@/hooks/use-config";
 import { daysBetween } from "@/lib/bucket";
@@ -46,23 +46,24 @@ const isViewTab = (v: string | null): v is ViewTab => !!v && VIEW_TABS.some((t) 
 // 매체 합산 (GA4 제외). 규칙 설명은 화면 쪽 「집계」 주석.
 function aggregateAds(rows: DailyAdSpend[]) {
   const nonGa4 = rows.filter((r) => !r.channel.startsWith("ga4_"));
-  const measured = nonGa4.filter((r) => isPurchaseConversionMeasured(r.channel, r.brand));
-  const sum = (list: DailyAdSpend[], k: "spend" | "clicks" | "impressions" | "conversion_value" | "conversions") =>
+  const sum = (list: DailyAdSpend[], k: "spend" | "clicks" | "impressions") =>
     list.reduce((acc, r) => acc + (Number(r[k]) || 0), 0);
   const spend = sum(nonGa4, "spend");
   const clicks = sum(nonGa4, "clicks");
   const impressions = sum(nonGa4, "impressions");
-  const convValue = sum(nonGa4, "conversion_value");
-  const conversions = sum(measured, "conversions");
-  const measuredSpend = sum(measured, "spend");
+  const { measuredConversions: conversions, measuredSpend, measuredValue: convValue, roas: reportedRoas } = sumReportedAds(nonGa4);
   return {
-    spend, clicks, impressions, convValue, conversions, measuredSpend,
-    reportedRoas: spend > 0 ? convValue / spend : 0,
+    spend, clicks, impressions, convValue, conversions, measuredSpend, reportedRoas,
     ctr: impressions > 0 ? (clicks / impressions) * 100 : 0,
     cpa: conversions > 0 ? measuredSpend / conversions : 0,
   };
 }
 
+/** 매체 ROAS 칸에 마우스를 올렸을 때의 설명 */
+function roasTitle(c: { roas: number | null; spend: number; excluded: string; why: string }): string | undefined {
+  if (c.excluded) return `${c.excluded} 제외: ${c.why}`;
+  return isRoasUntracked(c.roas, c.spend) ? "전환 추적 미연동: 성과 0이 아니라 측정 불가" : undefined;
+}
 
 export default function AdsPage() {
   return (
@@ -137,23 +138,28 @@ function AdsPageInner() {
 
   /* ── 채널별 집계 ── */
   const byChannel = useMemo(() => {
-    const map: Record<string, { spend: number; clicks: number; impressions: number; conversions: number; convValue: number; reach: number }> = {};
+    const map: Record<string, { spend: number; clicks: number; impressions: number; reach: number }> = {};
     for (const r of ads) {
-      if (!map[r.channel]) map[r.channel] = { spend: 0, clicks: 0, impressions: 0, conversions: 0, convValue: 0, reach: 0 };
+      if (!map[r.channel]) map[r.channel] = { spend: 0, clicks: 0, impressions: 0, reach: 0 };
       map[r.channel].spend += r.spend || 0;
       map[r.channel].clicks += r.clicks || 0;
       map[r.channel].impressions += r.impressions || 0;
-      map[r.channel].conversions += r.conversions || 0;
-      map[r.channel].convValue += r.conversion_value || 0;
       map[r.channel].reach += r.reach || 0;
     }
+    // 전환·전환매출·ROAS·CPA 는 구매 전환이 측정되는 줄만(밸런스랩 메타·네이버 제외). 측정되는 줄이 없으면 roas=null
+    const reported = new Map(reportedAdsByChannel(ads).map((c) => [c.channel, c]));
     return Object.entries(map)
       .map(([ch, v]) => ({
         channel: ch,
         label: channelMap[ch]?.label || CHANNEL_LABELS[ch] || ch,
         color: channelMap[ch]?.color || channelColor(ch),
         ...v,
-        roas: v.spend > 0 ? v.convValue / v.spend : 0,
+        conversions: reported.get(ch)?.measuredConversions ?? 0,
+        convValue: reported.get(ch)?.measuredValue ?? 0,
+        measuredSpend: reported.get(ch)?.measuredSpend ?? 0,
+        roas: reported.get(ch)?.roas ?? null,
+        excluded: (reported.get(ch)?.excludedBrands ?? []).map((b) => BRAND_LABELS[b] || b).join("·"),
+        why: (reported.get(ch)?.reasons ?? []).join(", "),
         ctr: v.impressions > 0 ? (v.clicks / v.impressions) * 100 : 0,
         cpc: v.clicks > 0 ? v.spend / v.clicks : 0,
       }))
@@ -193,7 +199,7 @@ function AdsPageInner() {
     const spendMap: Record<string, Record<string, number>> = {};
     const convMap: Record<string, Record<string, number>> = {};
     for (const r of ads) {
-      if (r.channel.startsWith("ga4_")) continue;
+      if (!isPurchaseConversionMeasured(r.channel, r.brand)) continue; // GA4·밸런스랩 메타·네이버 제외
       if (!spendMap[r.date]) { spendMap[r.date] = {}; convMap[r.date] = {}; }
       spendMap[r.date][r.channel] = (spendMap[r.date][r.channel] || 0) + (r.spend || 0);
       convMap[r.date][r.channel] = (convMap[r.date][r.channel] || 0) + (r.conversion_value || 0);
@@ -212,7 +218,9 @@ function AdsPageInner() {
   }, [ads, adDays, activeChannels]);
 
   // 범례로 매체 골라 보기. 두 그래프는 따로 고른다(ROAS 는 합계 없음, 광고비는 보이는 매체 합계)
-  const roasToggle = useSeriesToggle(activeChannels);
+  const roasChannels = useMemo(() => activeChannels.filter((ch) => byChannel.find((c) => c.channel === ch)?.roas !== null), [activeChannels, byChannel]);
+  const unmeasuredLabels = byChannel.filter((c) => c.spend > 0 && c.roas === null).map((c) => c.label);
+  const roasToggle = useSeriesToggle(roasChannels);
   const spendToggle = useSeriesToggle(activeChannels);
 
   if (loading) {
@@ -258,7 +266,7 @@ function AdsPageInner() {
           title="ROAS (실매출)"
           value={realKpi ? (realRoasOk ? `${realKpi.roas.toFixed(2)}x` : "-") : "…"}
           change={realRoasOk ? pctChange(realKpi.roas, realKpi.roasPrev) : undefined}
-          subtitle={`판매 원장 매출 ÷ 광고비${realRoasLabel ? ` (${realRoasLabel})` : ""} · 신고 ROAS(매체 합산, 중복 포함) ${totals.spend > 0 ? `${totals.reportedRoas.toFixed(2)}x` : "-"}`}
+          subtitle={`판매 원장 매출 ÷ 광고비${realRoasLabel ? ` (${realRoasLabel})` : ""} · 신고 ROAS(측정 매체 합산, 중복 포함) ${totals.spend > 0 ? formatRoas(totals.reportedRoas, totals.spend) : "-"}`}
         />
       </div>
       <div data-tour="ads-kpi-sub" className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
@@ -305,8 +313,8 @@ function AdsPageInner() {
                         <p>ROAS</p>
                         {/* 전환 미연동 채널을 0.00x 빨강으로 찍으면 "돈만 태우는 매체"로 오독된다.
                             '미연동'으로 구분해야 예산 삭감 판단이 왜곡되지 않는다(2026-08 리뷰). */}
-                        <p className={`font-medium ${isRoasUntracked(c.roas, c.spend) ? "text-muted-foreground/70 italic" : c.roas >= 3 ? "text-green-600" : c.roas >= 1 ? "text-yellow-600" : "text-red-500"}`}
-                          title={isRoasUntracked(c.roas, c.spend) ? "전환 추적 미연동: 성과 0이 아니라 측정 불가" : undefined}>
+                        <p className={`font-medium ${isRoasUntracked(c.roas, c.spend) ? "text-muted-foreground/70 italic" : (c.roas ?? 0) >= 3 ? "text-green-600" : (c.roas ?? 0) >= 1 ? "text-yellow-600" : "text-red-500"}`}
+                          title={roasTitle(c)}>
                           {formatRoas(c.roas, c.spend)}
                         </p>
                       </div>
@@ -319,19 +327,19 @@ function AdsPageInner() {
                       <div>
                         <p>전환</p>
                         <p className="font-medium text-foreground">
-                          {formatNumber(c.conversions)}
+                          {c.roas === null ? "-" : formatNumber(c.conversions)}
                         </p>
                       </div>
                       <div>
                         <p>전환매출</p>
                         <p className="font-medium text-foreground">
-                          {formatCurrency(c.convValue)}
+                          {c.roas === null ? "-" : formatCurrency(c.convValue)}
                         </p>
                       </div>
                       <div>
                         <p>CPA</p>
                         <p className="font-medium text-foreground">
-                          {c.conversions > 0 ? formatCurrency(Math.round(c.spend / c.conversions)) : "-"}
+                          {c.conversions > 0 ? formatCurrency(Math.round(c.measuredSpend / c.conversions)) : "-"}
                         </p>
                       </div>
                       <div>
@@ -341,6 +349,7 @@ function AdsPageInner() {
                         </p>
                       </div>
                     </div>
+                    {c.excluded && <p className="text-[11px] text-muted-foreground">전환·ROAS 는 {c.excluded} 제외{c.roas === null ? `(${c.why})` : ""}</p>}
                     {/* 비중 바 */}
                     {totals.spend > 0 && (
                       <div className="mt-1">
@@ -366,7 +375,7 @@ function AdsPageInner() {
           <Card data-tour="ads-roas-trend">
             <CardContent className="p-4">
               <h3 className="font-semibold">매체별 ROAS 트렌드</h3>
-              <p className="text-xs text-muted-foreground mt-0.5 mb-3">가로 = 날짜, 세로 = 매체가 신고한 전환매출 ÷ 그 매체 광고비(배). 매체끼리 더하면 안 됩니다. 점선 = 1.0x</p>
+              <p className="text-xs text-muted-foreground mt-0.5 mb-3">가로 = 날짜, 세로 = 매체가 신고한 전환매출 ÷ 그 매체 광고비(배). 매체끼리 더하면 안 됩니다. 점선 = 1.0x{unmeasuredLabels.length > 0 && `. 판단 불가라 선이 없는 매체: ${unmeasuredLabels.join(", ")}`}</p>
               <DeferredResponsiveContainer width="100%" height={280}>
                 <LineChart data={dailyRoas}>
                   <CartesianGrid {...gridProps} />
@@ -378,7 +387,7 @@ function AdsPageInner() {
                     formatter={(val) => (val == null ? "-" : `${Number(val).toFixed(2)}x`)}
                   />
                   <Legend {...legendProps} {...legendToggleProps(roasToggle)} />
-                  {activeChannels.map((ch) => (
+                  {roasChannels.map((ch) => (
                     <Line key={ch} type="monotone" dataKey={ch} name={channelMap[ch]?.label || CHANNEL_LABELS[ch] || ch} stroke={channelColor(ch)} strokeWidth={1.5} dot={false} isAnimationActive={false} hide={roasToggle.isHidden(ch)} {...activeDotProps} />
                   ))}
                 </LineChart>
@@ -460,11 +469,11 @@ function AdsPageInner() {
                       <td className="py-2 pr-4 text-right">{formatNumber(c.clicks)}</td>
                       <td className="py-2 pr-4 text-right">{formatPercent(c.ctr)}</td>
                       <td className="py-2 pr-4 text-right">{c.cpc > 0 ? formatCurrency(Math.round(c.cpc)) : "-"}</td>
-                      <td className="py-2 pr-4 text-right">{formatNumber(c.conversions)}</td>
-                      <td className="py-2 pr-4 text-right">{formatCurrency(c.convValue)}</td>
-                      <td className="py-2 pr-4 text-right">{c.conversions > 0 ? formatCurrency(Math.round(c.spend / c.conversions)) : "-"}</td>
-                      <td className={`py-2 text-right font-medium ${isRoasUntracked(c.roas, c.spend) ? "text-muted-foreground/70 italic" : c.roas >= 3 ? "text-green-600" : c.roas >= 1 ? "text-yellow-600" : "text-red-500"}`}
-                        title={isRoasUntracked(c.roas, c.spend) ? "전환 추적 미연동: 성과 0이 아니라 측정 불가" : undefined}>{formatRoas(c.roas, c.spend)}</td>
+                      <td className="py-2 pr-4 text-right">{c.roas === null ? "-" : formatNumber(c.conversions)}</td>
+                      <td className="py-2 pr-4 text-right">{c.roas === null ? "-" : formatCurrency(c.convValue)}</td>
+                      <td className="py-2 pr-4 text-right">{c.conversions > 0 ? formatCurrency(Math.round(c.measuredSpend / c.conversions)) : "-"}</td>
+                      <td className={`py-2 text-right font-medium ${isRoasUntracked(c.roas, c.spend) ? "text-muted-foreground/70 italic" : (c.roas ?? 0) >= 3 ? "text-green-600" : (c.roas ?? 0) >= 1 ? "text-yellow-600" : "text-red-500"}`}
+                        title={roasTitle(c)}>{formatRoas(c.roas, c.spend)}</td>
                     </tr>
                   ))}
               </tbody>
@@ -512,12 +521,15 @@ function NaverCampaignsSection({ brand, from, to }: { brand: string; from: strin
   );
   const [sort, setSort] = useState<"cost" | "clicks" | "ctr" | "conversions">("cost");
 
+  // 밸런스랩 계정은 장바구니 전환이 매출로 잡혀 전환·전환매출·ROAS 를 쓰지 않는다. 전환순에서는 맨 아래로 보낸다.
+  const untrusted = (c: NaverCampaign) => !!c.account && NAVER_ROAS_UNTRUSTED_ACCOUNTS.has(c.account);
+
   const campaigns = useMemo(() => {
     const list = data?.campaigns || [];
     return [...list].sort((a, b) => {
       if (sort === "clicks") return b.clicks - a.clicks;
       if (sort === "ctr") return b.ctr - a.ctr;
-      if (sort === "conversions") return b.conversions - a.conversions;
+      if (sort === "conversions") return Number(untrusted(a)) - Number(untrusted(b)) || (untrusted(a) ? b.cost - a.cost : b.conversions - a.conversions);
       return b.cost - a.cost;
     });
   }, [data, sort]);
@@ -582,11 +594,11 @@ function NaverCampaignsSection({ brand, from, to }: { brand: string; from: strin
                     <td className="py-2 pr-4 text-right">{formatNumber(c.clicks)}</td>
                     <td className="py-2 pr-4 text-right">{c.ctr.toFixed(2)}%</td>
                     <td className="py-2 pr-4 text-right">{formatCurrency(c.cpc)}</td>
-                    <td className="py-2 pr-4 text-right">{formatNumber(c.conversions)}</td>
-                    <td className="py-2 pr-4 text-right">{formatCurrency(c.convValue || 0)}</td>
+                    <td className="py-2 pr-4 text-right">{untrusted(c) ? "-" : formatNumber(c.conversions)}</td>
+                    <td className="py-2 pr-4 text-right">{untrusted(c) ? "-" : formatCurrency(c.convValue || 0)}</td>
                     {/* 위 스몰 멀티플과 같은 기준(NAVER_ROAS_UNTRUSTED_ACCOUNTS)으로 밸런스랩 계정은 판단 불가. */}
                     <td className="py-2 text-right">
-                      {c.account && NAVER_ROAS_UNTRUSTED_ACCOUNTS.has(c.account)
+                      {untrusted(c)
                         ? <span className="text-muted-foreground/70 italic" title="장바구니 전환이 매출로 잡혀 부풀려진 계정이라 ROAS 로 판단하지 않습니다">판단 불가</span>
                         : c.cost > 0 ? `${(c.roas || 0).toFixed(2)}x` : "-"}
                     </td>

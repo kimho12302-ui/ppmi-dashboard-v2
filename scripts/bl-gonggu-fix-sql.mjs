@@ -25,6 +25,7 @@ import { dirname, join } from "node:path";
 import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
+import { supabaseKey } from "./lib/supabase-key.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const require = createRequire(join(ROOT, "package.json"));
@@ -132,7 +133,7 @@ function loadEnv() {
 
 async function readDb() {
   const env = loadEnv();
-  const sb = createClient(env.NEXT_PUBLIC_SUPABASE_URL, env.NEXT_PUBLIC_SUPABASE_ANON_KEY);
+  const sb = createClient(env.NEXT_PUBLIC_SUPABASE_URL, supabaseKey(env));
   const out = [];
   for (let off = 0; ; off += 1000) {
     const { data, error } = await sb.from("product_sales").select("id,date,brand,category,product,channel,revenue,quantity,buyers,lineup")

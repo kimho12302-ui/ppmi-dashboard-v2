@@ -6,7 +6,7 @@
 //   (docs/sql/2026-12-03-price-board.sql, src/lib/price-board.ts). 제품 정본 product_master·product_master_log 도 같다
 //   (docs/sql/2026-12-04-product-master.sql, src/lib/product-master-server.ts). 시험분석·펫세이프 문의 건수 b2b_inquiry 도 같다
 //   (docs/sql/2026-12-31-b2b-inquiry.sql, src/app/api/b2b/route.ts). 이 열 표는 이 클라이언트(RLS 우회)로만 읽고 쓴다.
-// ★ 그 밖의 표에 쓰지 말 것. 기존 화면은 그대로 src/lib/supabase.ts(익명 키)를 쓴다.
+// 그 밖의 표는 src/lib/supabase.ts 를 쓴다(2026-12-31부터 같은 서버 전용 키). 이쪽은 키가 없을 때 null 을 돌려줘 「설정 필요」로 답하는 표용이다.
 // ★ 환경변수 이름에 NEXT_PUBLIC_ 을 붙이지 말 것(붙이면 브라우저 번들에 키가 들어간다).
 //   'server-only' 는 이 파일이 화면 코드에 import 되면 빌드를 실패시킨다(Next 내장 별칭).
 // 키가 없으면 import 할 때 죽지 않고 null 을 돌려준다. 라우트가 「설정 필요」로 답한다.

@@ -1,5 +1,6 @@
 "use client";
 
+import { NAVER_ROAS_UNTRUSTED_ACCOUNTS, ROAS_UNJUDGEABLE_LABEL, unmeasuredReason } from "@/lib/conversion-tracking";
 import { Suspense, useEffect, useMemo, useState } from "react";
 import { PageShell } from "@/components/page-shell";
 import { KpiCard } from "@/components/ui/kpi-card";
@@ -42,6 +43,9 @@ const PLATFORM_COLORS: Record<string, string> = {
   meta: AD_CHANNEL_COLORS.meta,
 };
 
+/** 매체 신고 전환으로 줄 세우는 정렬. 전환을 믿을 수 없는 계정에서는 고를 수 없다 */
+const CONVERSION_SORTS: ReadonlySet<string> = new Set(["conversions", "roas", "waste"]);
+
 type KeywordTab = "keywords" | "gsc" | "coupang" | "naver" | "demand";
 
 export default function KeywordsPage() {
@@ -82,6 +86,10 @@ function KeywordsInner() {
   }, [keywords]);
 
   /* 키워드 집계 */
+  // 밸런스랩 네이버 계정은 장바구니 전환이 매출로 잡혀 전환·전환매출·ROAS 로 키워드를 고를 수 없다(conversion-tracking.ts)
+  const roasUntrusted = NAVER_ROAS_UNTRUSTED_ACCOUNTS.has(brand)
+    && keywords.some((k) => k.platform.startsWith("naver") && (platformFilter === "all" || k.platform === platformFilter));
+  const effectiveSort = roasUntrusted && CONVERSION_SORTS.has(sortBy) ? "cost" : sortBy;
   const aggregated = useMemo(() => {
     const filtered = platformFilter === "all" ? keywords : keywords.filter((k) => k.platform === platformFilter);
     const map: Record<string, { keyword: string; platform: string; cost: number; clicks: number; impressions: number; conversions: number; convValue: number }> = {};
@@ -102,7 +110,7 @@ function KeywordsInner() {
         roas: v.cost > 0 ? v.convValue / v.cost : 0,
       }))
       .sort((a, b) => {
-        switch (sortBy) {
+        switch (effectiveSort) {
           case "cost": return b.cost - a.cost;
           case "clicks": return b.clicks - a.clicks;
           case "conversions": return b.conversions - a.conversions;
@@ -114,7 +122,7 @@ function KeywordsInner() {
         }
       })
       .slice(0, 50);
-  }, [keywords, platformFilter, sortBy]);
+  }, [keywords, platformFilter, effectiveSort]);
 
   /* KPI */
   const totals = useMemo(() => {
@@ -166,9 +174,9 @@ function KeywordsInner() {
     const byCost = [...aggregated].sort((a, b) => b.cost - a.cost).slice(0, 10);
     const byConv = [...aggregated].sort((a, b) => b.conversions - a.conversions).slice(0, 10);
     const convSet = new Set(byConv.map((k) => k.keyword));
-    const overlap = byCost.filter((k) => convSet.has(k.keyword)).map((k) => k.keyword);
+    const overlap = roasUntrusted ? [] : byCost.filter((k) => convSet.has(k.keyword)).map((k) => k.keyword);
     return { byCost, byConv, overlap };
-  }, [aggregated]);
+  }, [aggregated, roasUntrusted]);
 
   /* 파레토(2026-11-10): 광고비가 몇 개 키워드에 몰려 있나. 매체·키워드 쌍마다 기간 광고비를 더한다(위 「총 비용」과 같은 범위).
      매출(전환값) 기준은 쓰지 않는다: 메타 구매 귀속이 막혀 있고 네이버 SA 전환값은 매체 신고값이라 키워드끼리 나눠 갖는 실제 매출이 아니다. */
@@ -198,6 +206,10 @@ function KeywordsInner() {
         clicks: k.clicks,
       }));
   }, [aggregated]);
+
+  const showConv = totals.hasConvValue && !roasUntrusted;
+  const unjudged = roasUntrusted ? ROAS_UNJUDGEABLE_LABEL : "-";
+  const untrustedRow = (platform: string) => NAVER_ROAS_UNTRUSTED_ACCOUNTS.has(brand) && platform.startsWith("naver");
 
   if (loading) {
     return (
@@ -262,21 +274,21 @@ function KeywordsInner() {
         <KpiCard
           size="compact"
           title="전환매출"
-          value={totals.hasConvValue ? formatCurrency(totals.convValue) : "-"}
-          confidence={totals.hasConvValue || totals.empty ? undefined : { level: "unmeasurable", note: "전환매출 미수집: keyword_performance.conversion_value 컬럼 추가 필요" }}
+          value={showConv ? formatCurrency(totals.convValue) : unjudged}
+          confidence={roasUntrusted ? { level: "unmeasurable", note: unmeasuredReason("naver_search", brand) || "" } : totals.hasConvValue || totals.empty ? undefined : { level: "unmeasurable", note: "전환매출 미수집: keyword_performance.conversion_value 컬럼 추가 필요" }}
         />
         <KpiCard
           size="compact"
           title="ROAS"
-          value={totals.hasConvValue ? `${totals.roas.toFixed(2)}x` : "-"}
-          confidence={totals.hasConvValue || totals.empty ? undefined : { level: "unmeasurable", note: "전환매출이 없어 계산 불가" }}
+          value={showConv ? `${totals.roas.toFixed(2)}x` : unjudged}
+          confidence={roasUntrusted ? { level: "unmeasurable", note: "" } : totals.hasConvValue || totals.empty ? undefined : { level: "unmeasurable", note: "전환매출이 없어 계산 불가" }}
         />
         <KpiCard
           size="compact"
           title="매출 0 키워드 비용"
-          value={totals.hasConvValue ? formatCurrency(totals.wasted) : "-"}
-          subtitle={totals.hasConvValue ? "자를 후보" : undefined}
-          confidence={totals.hasConvValue || totals.empty ? undefined : { level: "unmeasurable", note: "전환매출이 없어 판별 불가" }}
+          value={showConv ? formatCurrency(totals.wasted) : unjudged}
+          subtitle={showConv ? "자를 후보" : undefined}
+          confidence={roasUntrusted ? { level: "unmeasurable", note: "" } : totals.hasConvValue || totals.empty ? undefined : { level: "unmeasurable", note: "전환매출이 없어 판별 불가" }}
         />
       </div>
 
@@ -306,16 +318,16 @@ function KeywordsInner() {
           ))}
         </div>
         <select
-          value={sortBy}
+          value={effectiveSort}
           onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
           className="text-xs px-2 py-1.5 rounded-md bg-muted border-none"
         >
           <option value="cost">비용순</option>
           <option value="clicks">클릭순</option>
-          <option value="conversions">전환순</option>
+          <option value="conversions" disabled={roasUntrusted}>전환순</option>
           <option value="ctr">CTR순</option>
-          <option value="roas">ROAS순</option>
-          <option value="waste">낭비순 (매출 0, 비용 큰 것)</option>
+          <option value="roas" disabled={roasUntrusted}>ROAS순</option>
+          <option value="waste" disabled={roasUntrusted}>낭비순 (매출 0, 비용 큰 것)</option>
         </select>
       </div>
 
@@ -360,10 +372,10 @@ function KeywordsInner() {
                   <td className="py-2 pr-4 text-right">{formatNumber(k.clicks)}</td>
                   <td className="py-2 pr-4 text-right hidden md:table-cell">{formatPercent(k.ctr)}</td>
                   <td className="py-2 pr-4 text-right hidden md:table-cell">{k.cpc > 0 ? formatCurrency(Math.round(k.cpc)) : "-"}</td>
-                  <td className="py-2 pr-4 text-right hidden md:table-cell">{formatNumber(k.conversions)}</td>
-                  <td className="py-2 pr-4 text-right hidden md:table-cell">{totals.hasConvValue ? (k.convValue > 0 ? formatCurrency(k.convValue) : "0원") : "-"}</td>
+                  <td className="py-2 pr-4 text-right hidden md:table-cell">{untrustedRow(k.platform) ? "-" : formatNumber(k.conversions)}</td>
+                  <td className="py-2 pr-4 text-right hidden md:table-cell">{untrustedRow(k.platform) ? ROAS_UNJUDGEABLE_LABEL : totals.hasConvValue ? (k.convValue > 0 ? formatCurrency(k.convValue) : "0원") : "-"}</td>
                   <td className="py-2 text-right num">
-                    {!totals.hasConvValue ? "-" : k.cost === 0 ? "-" : (
+                    {untrustedRow(k.platform) ? <span className="text-muted-foreground">{ROAS_UNJUDGEABLE_LABEL}</span> : !totals.hasConvValue ? "-" : k.cost === 0 ? "-" : (
                       <span style={{ color: k.roas >= 1 ? "var(--sig-ok)" : k.convValue === 0 ? "var(--sig-danger)" : "var(--sig-warn)" }}>
                         {k.roas.toFixed(2)}x
                       </span>
@@ -396,7 +408,7 @@ function KeywordsInner() {
                 <div><span className="text-muted-foreground">키워드 수</span><p className="font-bold">{formatNumber(g.data.count)}</p></div>
                 <div><span className="text-muted-foreground">비용</span><p className="font-bold">{formatCurrency(g.data.cost)}</p></div>
                 <div><span className="text-muted-foreground">클릭</span><p className="font-bold">{formatNumber(g.data.clicks)}</p></div>
-                <div><span className="text-muted-foreground">전환</span><p className="font-bold">{formatNumber(g.data.conversions)}</p></div>
+                <div><span className="text-muted-foreground">전환</span><p className="font-bold">{roasUntrusted ? ROAS_UNJUDGEABLE_LABEL : formatNumber(g.data.conversions)}</p></div>
               </div>
             </CardContent>
           </Card>
@@ -424,8 +436,9 @@ function KeywordsInner() {
           <Card>
             <CardContent className="p-4">
               <h4 className="font-semibold text-sm mb-2">🎯 전환 TOP 10</h4>
+              {roasUntrusted && <p className="text-sm text-muted-foreground">{ROAS_UNJUDGEABLE_LABEL}: {unmeasuredReason("naver_search", brand)}</p>}
               <div className="space-y-1">
-                {topComparison.byConv.map((k, i) => (
+                {!roasUntrusted && topComparison.byConv.map((k, i) => (
                   <div key={k.keyword} className={cn("flex items-center gap-2 text-sm py-1", topComparison.overlap.includes(k.keyword) && "bg-yellow-500/10 rounded px-1")}>
                     <span className="text-muted-foreground w-4">{i + 1}</span>
                     <span className="flex-1 truncate">{k.keyword}</span>

@@ -71,6 +71,8 @@ export const DATA_TAGS = [
   "product_master",
   // 시험분석·펫세이프 문의 건수 손 입력 (2026-12-31, docs/sql/2026-12-31-b2b-inquiry.sql). 관리자 키로만 읽힘
   "b2b_inquiry",
+  // 밸런스랩 재검사율 집계 (docs/sql/2027-01-bl-retest-cohort.sql)
+  "bl_retest_cohort",
 ] as const;
 export type DataTag = (typeof DATA_TAGS)[number];
 

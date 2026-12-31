@@ -33,3 +33,80 @@ export function isPurchaseConversionMeasured(channel: string, brand: string): bo
   if (channel.startsWith("naver_") && NAVER_ROAS_UNTRUSTED_ACCOUNTS.has(brand)) return false;
   return true;
 }
+
+// ── 매체 신고 ROAS (2026-12-31) ─────────────────────────────────────────
+// 신고 ROAS = 구매 전환이 측정되는 행의 전환매출 ÷ 같은 행의 광고비. 한 매체에 측정되는 브랜드와 안 되는 브랜드가
+// 섞이면(전체 보기) 안 되는 쪽은 분자·분모 모두에서 뺀다. 측정되는 광고비가 하나도 없으면 숫자가 아니라 null 이다.
+
+/** 신고 ROAS 를 낼 수 없을 때 숫자 자리에 쓰는 문구 */
+export const ROAS_UNJUDGEABLE_LABEL = "판단 불가";
+
+/** 매체 신고와 실제 판매를 견줄 때 통째로 빼는 브랜드(신고값의 일부라도 믿을 수 없는 브랜드) */
+export function isReportedRevenueUntrustedBrand(brand: string): boolean {
+  return META_PURCHASE_UNTRACKED_BRANDS.has(brand) || NAVER_ROAS_UNTRUSTED_ACCOUNTS.has(brand);
+}
+
+/** 왜 못 재는지. 측정되는 행이면 null */
+export function unmeasuredReason(channel: string, brand: string): string | null {
+  if (channel.startsWith("ga4_") || isPurchaseConversionMeasured(channel, brand)) return null;
+  if (channel === "meta") return "메타 픽셀의 구매 전환이 막혀 있어 성과 0이 아니라 측정 불가입니다";
+  return "장바구니 전환이 매출로 잡혀 전환매출이 부풀려집니다";
+}
+
+export interface AdConversionRow {
+  channel: string;
+  brand: string;
+  spend?: number | string | null;
+  conversions?: number | string | null;
+  conversion_value?: number | string | null;
+}
+
+export interface ReportedAds {
+  /** 전체 광고비(측정 안 되는 행 포함). 실제로 쓴 돈이라 빼지 않는다 */
+  spend: number;
+  /** 아래 셋은 구매 전환이 측정되는 행만 */
+  measuredSpend: number;
+  measuredConversions: number;
+  measuredValue: number;
+  /** measuredValue ÷ measuredSpend. 측정되는 광고비가 없는데 돈은 썼으면 null(판단 불가) */
+  roas: number | null;
+  /** 광고비는 있는데 전환을 못 재 뺀 브랜드 */
+  excludedBrands: string[];
+  /** 뺀 이유(중복 없이) */
+  reasons: string[];
+}
+
+/** 행들을 하나로 합친 신고 성과. GA4 행은 세지 않는다. */
+export function sumReportedAds(rows: readonly AdConversionRow[]): ReportedAds {
+  const out = { spend: 0, measuredSpend: 0, measuredConversions: 0, measuredValue: 0 };
+  const excluded = new Set<string>();
+  const reasons = new Set<string>();
+  for (const r of rows) {
+    if (r.channel.startsWith("ga4_")) continue;
+    const spend = Number(r.spend) || 0;
+    out.spend += spend;
+    if (isPurchaseConversionMeasured(r.channel, r.brand)) {
+      out.measuredSpend += spend;
+      out.measuredConversions += Number(r.conversions) || 0;
+      out.measuredValue += Number(r.conversion_value) || 0;
+    } else if (spend > 0) {
+      excluded.add(r.brand);
+      const why = unmeasuredReason(r.channel, r.brand);
+      if (why) reasons.add(why);
+    }
+  }
+  const roas = out.measuredSpend > 0 ? out.measuredValue / out.measuredSpend : excluded.size > 0 ? null : 0;
+  return { ...out, roas, excludedBrands: Array.from(excluded).sort(), reasons: Array.from(reasons) };
+}
+
+/** 매체별 신고 성과. 처음 나온 순서대로. */
+export function reportedAdsByChannel(rows: readonly AdConversionRow[]): (ReportedAds & { channel: string })[] {
+  const byChannel = new Map<string, AdConversionRow[]>();
+  for (const r of rows) {
+    if (r.channel.startsWith("ga4_")) continue;
+    const list = byChannel.get(r.channel);
+    if (list) list.push(r);
+    else byChannel.set(r.channel, [r]);
+  }
+  return Array.from(byChannel, ([channel, list]) => ({ channel, ...sumReportedAds(list) }));
+}

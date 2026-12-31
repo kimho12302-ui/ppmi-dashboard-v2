@@ -22,9 +22,9 @@ import { xAxisProps, yAxisProps, gridProps, legendProps, tooltipProps, barProps,
 
 interface FunnelStep { name: string; value: number; rate?: number | null; channels?: Record<string, number>; rateNote?: string | null; rateBase?: number; rateNum?: number; }
 interface TrendPoint { date: string; sessions: number; cart_adds: number; purchases: number; impressions: number; [key: string]: string | number; }
-interface ChannelFunnel { channel: string; sessions: number; cart_adds: number; purchases: number; repurchases: number; convRate: number; }
+interface ChannelFunnel { channel: string; sessions: number; cart_adds: number; purchases: number; convRate: number; }
 interface MetaAdRow { date: string; brand: string; impressions: number; clicks: number; conversions: number; conversion_value: number; reach: number; spend: number; }
-interface FunnelData { funnel: FunnelStep[]; trend: TrendPoint[]; channelFunnel: ChannelFunnel[]; repurchase: { value: number; rate: number }; metaAds: MetaAdRow[]; }
+interface FunnelData { funnel: FunnelStep[]; trend: TrendPoint[]; channelFunnel: ChannelFunnel[]; metaAds: MetaAdRow[]; }
 
 // 색은 src/lib/types.ts 한 곳(같은 판매처·매체 = 모든 화면 같은 색).
 const IMP_LABELS: Record<string, string> = { meta: "Meta", naver: "네이버", google: "구글", coupang: "쿠팡" };
@@ -40,7 +40,10 @@ const TREND_METRICS: { key: TrendMetric; label: string; axis: string; summable: 
   { key: "sessions", label: "유입", axis: "유입(세션) 수(판매처별로 쌓음)", summable: false,
     series: ["smartstore", "cafe24", "coupang"].map((k) => ({ key: `sessions_${k}`, label: CH_LABELS[k], color: SALES_CHANNEL_COLORS[k] })) },
   { key: "purchases", label: "구매", axis: "구매 수(판매처별로 쌓음)", summable: true,
-    series: ["smartstore", "cafe24", "coupang"].map((k) => ({ key: `purchases_${k}`, label: CH_LABELS[k], color: SALES_CHANNEL_COLORS[k] })) },
+    series: [
+      ...["smartstore", "cafe24", "coupang"].map((k) => ({ key: `purchases_${k}`, label: CH_LABELS[k], color: SALES_CHANNEL_COLORS[k] })),
+      { key: "purchases_other", label: "공구·기타", color: "var(--neutral-1)" },
+    ] },
 ];
 
 export default function FunnelPage() {
@@ -67,7 +70,6 @@ function FunnelInner() {
     return days.map((d) => byDate.get(d) || ({ date: d } as TrendPoint));
   }, [data, from, to]);
   const channelFunnel = data?.channelFunnel || [];
-  const repurchase = data?.repurchase || { value: 0, rate: 0 };
   // 원천별 평균 전환율(관리도 p̄). 단계표·관리도와 같은 주소라 요청은 한 번이다.
   // 판매 원장 마지막 날도 같은 응답에서 받는다(구매 추이에서 그 뒤 날짜를 비우는 데 쓴다).
   const { salesLastDate } = useSourceFunnels(brand || "all", from, to);
@@ -155,7 +157,7 @@ function FunnelInner() {
       <div className="grid grid-cols-3 gap-2.5" data-tour="funnel-kpis">
         <KpiCard size="compact" title="총 세션" value={formatNumber(sessionsStep?.value || 0)} />
         <KpiCard size="compact" title="장바구니 이탈률" value={abandonComputable ? `${abandonRate.toFixed(1)}%` : "산출 불가"} />
-        <KpiCard size="compact" title="총 구매" value={formatNumber(purchaseVal)} subtitle={repurchase.value > 0 ? `재구매 ${formatNumber(repurchase.value)}건 · ${repurchase.rate.toFixed(1)}%` : undefined} />
+        <KpiCard size="compact" title="총 구매" value={formatNumber(purchaseVal)} subtitle={["all", "balancelab"].includes(brand || "all") ? "재검사율은 밸런스랩 화면에서" : undefined} />
       </div>
       {cartNote && (
         <p className="text-xs text-muted-foreground -mt-2" data-tour="funnel-cart-note">
@@ -173,7 +175,7 @@ function FunnelInner() {
         <ConversionControlChart brand={brand || "all"} from={from} to={to} />
       </div>
 
-      {/* 일별 추이: 노출·유입·구매 중 하나를 골라 본다. 재구매는 퍼널 단계가 아니라 별도 수치라 위 구매 카드에 적는다. */}
+      {/* 일별 추이: 노출·유입·구매 중 하나를 골라 본다. 재구매는 여기서 다루지 않는다(2026-12-31, 분자와 분모의 범위가 달라 뺐다). */}
       {trend.length > 0 && (
         <Card data-tour="funnel-trend-impressions">
           <CardContent className="p-4">
@@ -233,7 +235,7 @@ function FunnelInner() {
                 </DeferredResponsiveContainer>
               </div>
               <div className="overflow-x-auto">
-                <p className="text-xs text-muted-foreground mb-3">채널별 퍼널 상세</p>
+                <p className="text-xs text-muted-foreground mb-3">채널별 퍼널 상세. 구매는 그 판매처 주문만 세고, 공구 채널과 기타 판매처는 넣지 않습니다</p>
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="text-left border-b text-muted-foreground">
@@ -241,7 +243,6 @@ function FunnelInner() {
                       <th className="pb-2 pr-4 text-right">유입</th>
                       <th className="pb-2 pr-4 text-right">장바구니</th>
                       <th className="pb-2 pr-4 text-right">구매</th>
-                      <th className="pb-2 pr-4 text-right">재구매</th>
                       <th className="pb-2 text-right">전환율</th>
                     </tr>
                   </thead>
@@ -252,7 +253,6 @@ function FunnelInner() {
                         <td className="py-2 pr-4 text-right">{formatNumber(ch.sessions)}</td>
                         <td className="py-2 pr-4 text-right">{formatNumber(ch.cart_adds)}</td>
                         <td className="py-2 pr-4 text-right">{formatNumber(ch.purchases)}</td>
-                        <td className="py-2 pr-4 text-right">{formatNumber(ch.repurchases)}</td>
                         {/* 색 기준(5%↑ 초록 등)은 뺐다. 원천마다 유입 측정법이 달라 같은 잣대로 칠할 수 없다. */}
                         <td className="py-2 text-right font-medium">
                           {ch.convRate.toFixed(2)}%
@@ -261,6 +261,9 @@ function FunnelInner() {
                     ))}
                   </tbody>
                 </table>
+                {["all", "balancelab"].includes(brand || "all") && (
+                  <p className="stamp text-muted-foreground mt-2">밸런스랩은 스마트스토어로 결제된 공구 주문이 섞여 있어, 공구 날은 스마트스토어 전환율이 튀어 보일 수 있습니다</p>
+                )}
               </div>
             </div>
           </CardContent>
