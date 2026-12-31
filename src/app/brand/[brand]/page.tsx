@@ -1,5 +1,7 @@
 "use client";
 
+import { ProfitKpi } from "@/components/profit-kpi";
+import { useMargin } from "@/hooks/use-margin";
 import { Suspense, useMemo, useState } from "react";
 import { PageShell } from "@/components/page-shell";
 import { KpiCard } from "@/components/ui/kpi-card";
@@ -96,6 +98,7 @@ function BarRow({ label, value, max, sub, color = "#2563eb" }: { label: string; 
 
 function BrandInner({ brand }: { brand: string }) {
   const { preset, from, to, isCustom, setPreset, setCustomRange } = useFilterParams();
+  const margin = useMargin(brand, from, to);
   const label = BRAND_LABELS[brand] || brand;
   const [gran, setGran] = useState<Gran>("day");
   const [dim, setDim] = useState<StackDim>("channel");
@@ -223,12 +226,12 @@ function BrandInner({ brand }: { brand: string }) {
       {/* 보조 지표는 폭을 묶는다. 전폭으로 늘리면 hero 와 무게가 같아져 계층이 무너진다. */}
       <div data-tour="brand-kpi-sub" className="grid grid-cols-2 gap-2.5 sm:max-w-lg">
         <KpiCard size="compact" title="주문 수" value={formatNumber(kpi?.orders || 0)} change={pct(kpi?.orders, kpi?.ordersPrev)} />
-        <KpiCard size="compact" title="이익" value={formatCurrency(kpi?.profit || 0)} change={pct(kpi?.profit, kpi?.profitPrev)} />
+        <ProfitKpi margin={margin} legacyProfit={kpi?.profit ?? 0} />
       </div>
       {hasGonggu && (
         <p data-tour="brand-gonggu-note" className="text-xs text-muted-foreground -mt-2">
           총매출 = 자체 {formatCurrency(detail?.selfSalesTotal || 0)} + 공구 {formatCurrency(detail?.gongguSalesTotal || 0)}
-          {" · "}ROAS·이익은 광고·원가와 대응하는 <b>자체매출</b> 기준입니다 (공구는 광고와 무관).
+          {" · "}ROAS는 광고와 대응하는 <b>자체매출</b> 기준입니다 (공구는 광고와 무관).
         </p>
       )}
 

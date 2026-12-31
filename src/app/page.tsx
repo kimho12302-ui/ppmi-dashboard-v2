@@ -1,5 +1,8 @@
 "use client";
 
+import { ProfitKpi } from "@/components/profit-kpi";
+import { useMargin } from "@/hooks/use-margin";
+import { LEGACY_PROFIT_LABEL, type MarginBrand } from "@/lib/margin";
 import { Suspense, useMemo, useState } from "react";
 import { PageShell } from "@/components/page-shell";
 import { KpiCard, type KpiConfidence } from "@/components/ui/kpi-card";
@@ -16,7 +19,7 @@ import { useConfig } from "@/hooks/use-config";
 import {
   BRAND_LABELS, CHANNEL_LABELS, SALES_CHANNEL_COLORS, brandColor, channelColor,
 } from "@/lib/types";
-import { formatCurrency, formatNumber, formatPercent, formatRoas, isRoasUntracked } from "@/lib/utils";
+import { formatCurrency, formatNumber, formatRoas, isRoasUntracked } from "@/lib/utils";
 import {
   Area, ComposedChart, ReferenceLine, XAxis, YAxis, Tooltip, CartesianGrid, Legend,
 } from "recharts";
@@ -88,6 +91,7 @@ function OverviewInner() {
   const { data, loading } = useFetch<DashboardData>(dashboardUrl(brand || "all", from, to));
   // 브랜드 상세는 로딩 화면 동안 마운트되지 않는다. 대시보드 응답을 기다리지 않게 같이 부른다.
   usePrefetch([brand && brand !== "all" ? brandDetailUrl(brand, from, to) : null]);
+  const margin = useMargin(brand || "all", from, to);
   const { data: status } = useDataStatus();
   const [selectedKpi, setSelectedKpi] = useState<KpiKey>(null);
 
@@ -251,19 +255,6 @@ function OverviewInner() {
   const roasThroughLabel = salesThroughLabel(roasThrough, to);
   const roasMeasurable = (kpi.adSpendToSales ?? kpi.adSpend) > 0 && roasThrough !== null;
 
-  // 이익: 원가 매칭이 안 된 품목은 원가 0으로 계산된다 → 이익이 과대.
-  const matchedPct = Math.round((kpi.matchedRate || 0) * 100);
-  const profitConfidence: KpiConfidence | undefined = useMemo(() => {
-    const notes: string[] = [];
-    if (kpi.matchedRate > 0 && kpi.matchedRate < 0.95) {
-      notes.push(`원가 매칭 ${matchedPct}%. 미매칭 품목은 원가 0으로 계산돼 이익이 과대 표시됩니다`);
-    }
-    if (salesGapDays > 0) notes.push(`판매 ${md(salesLastDate!)}까지`);
-    if (notes.length === 0) return undefined;
-    return { level: "partial", note: notes.join(" · ") };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [kpi.matchedRate, matchedPct, salesGapDays, salesLastDate]);
-
   // 목표는 "달" 단위로 등록된다.
   //  (a) 선택 기간의 from 이 속한 달의 목표를 쓴다
   //  (b) 기간이 두 달 이상 걸치면 비교 자체가 성립하지 않으므로 막대를 숨긴다(기본 30일은 대개 두 달에 걸친다.
@@ -313,7 +304,8 @@ function OverviewInner() {
     rows.push(`광고비,${kpi.adSpend},${kpi.adSpendPrev}`);
     rows.push(`ROAS${roasThroughLabel ? ` (${roasThroughLabel})` : ""},${kpi.roas.toFixed(2)},${kpi.roasPrev.toFixed(2)}`);
     rows.push(`주문수,${kpi.orders},${kpi.ordersPrev}`);
-    rows.push(`이익,${kpi.profit},${kpi.profitPrev}${kpi.profitPrevEstimated ? " (전기간은 원가율 가정 추정)" : ""}`);
+    if (margin.state !== "legacy") rows.push(`이익,${margin.data?.total.profit ?? "자료 없음"},`);
+    else rows.push(`${LEGACY_PROFIT_LABEL},${kpi.profit},${kpi.profitPrev}${kpi.profitPrevEstimated ? " (전기간은 원가율 가정 추정)" : ""}`);
     rows.push(`MER${roasThroughLabel ? ` (${roasThroughLabel})` : ""},${kpi.mer.toFixed(2)},${kpi.merPrev.toFixed(2)}`);
     rows.push("");
     rows.push("=== 일별 트렌드 ===");
@@ -346,11 +338,18 @@ function OverviewInner() {
   // 카드를 누르면 그 숫자의 분해. ROAS·MER 는 매체 신고값으로 쪼개면 합이 실매출 ROAS 와 맞지 않아 분해하지 않는다.
   const drilldownData = useMemo(() => {
     if (!selectedKpi) return null;
+    if (selectedKpi === "profit") {
+      const legacy = margin.state === "legacy";
+      const rows = brandBreakdown.flatMap((b) => {
+        const v = legacy ? b.profit : margin.data?.brands[b.brand as MarginBrand]?.profit;
+        return v === null || v === undefined ? [] : [{ label: b.label, color: b.color, value: v, formatted: formatCurrency(v) }];
+      });
+      return { title: `브랜드별 ${legacy ? LEGACY_PROFIT_LABEL : "이익"}`, rows };
+    }
     const configs: Record<string, { title: string; type: "brand" | "channel"; valueKey: string; format: (v: number) => string }> = {
       revenue: { title: "브랜드별 매출", type: "brand", valueKey: "revenue", format: formatCurrency },
       orders: { title: "브랜드별 주문 수", type: "brand", valueKey: "orders", format: formatNumber },
       adSpend: { title: "매체별 광고비", type: "channel", valueKey: "spend", format: formatCurrency },
-      profit: { title: "브랜드별 통상이익", type: "brand", valueKey: "profit", format: formatCurrency },
       aov: { title: "브랜드별 객단가", type: "brand", valueKey: "aov", format: (v) => formatCurrency(Math.round(v)) },
     };
     const c = configs[selectedKpi];
@@ -361,7 +360,7 @@ function OverviewInner() {
       title: c.title,
       rows: src.map((item) => ({ label: item.label, color: item.color, value: item[c.valueKey] as number, formatted: c.format(item[c.valueKey] as number) })),
     };
-  }, [selectedKpi, brandBreakdown, channelAds]);
+  }, [selectedKpi, brandBreakdown, channelAds, margin]);
 
   if (loading) {
     return (
@@ -371,7 +370,6 @@ function OverviewInner() {
     );
   }
 
-  const profitRateText = kpi.revenue > 0 ? `이익률 ${formatPercent((kpi.profit / kpi.revenue) * 100)}` : undefined;
 
   return (
     <PageShell title="Overview" description="PPMI 마케팅 대시보드 전체 현황">
@@ -401,11 +399,8 @@ function OverviewInner() {
       {/* MER 은 잡비가 있을 때만 나온다. 열 수를 고정하면 없는 날 오른쪽에 빈 칸이 남는다. */}
       <div data-tour="overview-kpi-sub" className={`grid grid-cols-2 gap-2.5 ${(kpi.miscCost || 0) > 0 ? "lg:grid-cols-4" : "lg:grid-cols-3"}`}>
         <KpiCard size="compact" title="주문 수" value={formatNumber(kpi.orders)} change={pctChange(kpi.ordersCmp ?? kpi.orders, kpi.ordersPrevCmp ?? kpi.ordersPrev)} changeLabel={changeLabel} confidence={quiet(revenueConfidence)} onClick={() => toggleKpi("orders")} active={selectedKpi === "orders"} />
-        {/* 이익률은 이익 카드 안에 적는다(같은 각주를 두 카드가 반복하던 것을 하나로).
-            직전 기간 이익은 원가율 가정 추정치라 증감률을 내지 않는다. */}
-        <KpiCard size="compact" title="이익" value={formatCurrency(kpi.profit)} subtitle={profitRateText}
-          change={kpi.profitPrevEstimated ? undefined : pctChange(kpi.profit, kpi.profitPrev)} changeLabel={kpi.profitPrevEstimated ? undefined : changeLabel}
-          confidence={profitConfidence} onClick={() => toggleKpi("profit")} active={selectedKpi === "profit"} />
+        {/* 이익은 일별 매출 보고 마진과 같은 기준(2026-12-31). 세 화면(Overview·브랜드·월별)이 같은 카드·같은 API 를 쓴다 */}
+        <ProfitKpi margin={margin} legacyProfit={kpi.profit} onClick={() => toggleKpi("profit")} active={selectedKpi === "profit"} />
         {/* MER은 매출/(매체비+잡비). 잡비가 0인 달에는 ROAS 와 같은 숫자라 잡비가 있을 때만 낸다. */}
         {(kpi.miscCost || 0) > 0 && (
           <KpiCard size="compact" title="MER" subtitle={roasThroughLabel ?? undefined} value={roasMeasurable ? `${(kpi.mer || 0).toFixed(2)}x` : "-"} change={roasMeasurable ? pctChange(kpi.mer, kpi.merPrev) : undefined} changeLabel={changeLabel} confidence={quiet(roasConfidence)} />

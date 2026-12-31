@@ -75,6 +75,10 @@ export const DATA_TAGS = [
   "bl_retest_cohort",
   // 사입 재구매·아이언펫 재검사 집계 (docs/sql/2027-01-brand-repurchase-cohort.sql)
   "brand_repurchase_cohort",
+  // 날짜 × 브랜드 이익 (docs/sql/2027-01-margin-daily.sql)
+  "margin_daily",
+  // 월 확정 마진 (pnl_ledger 는 늘 pnl_close 와 같이 바뀐다)
+  "pnl_close",
 ] as const;
 export type DataTag = (typeof DATA_TAGS)[number];
 
