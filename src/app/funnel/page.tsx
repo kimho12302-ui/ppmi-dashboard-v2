@@ -157,7 +157,7 @@ function FunnelInner() {
       <div className="grid grid-cols-3 gap-2.5" data-tour="funnel-kpis">
         <KpiCard size="compact" title="총 세션" value={formatNumber(sessionsStep?.value || 0)} />
         <KpiCard size="compact" title="장바구니 이탈률" value={abandonComputable ? `${abandonRate.toFixed(1)}%` : "산출 불가"} />
-        <KpiCard size="compact" title="총 구매" value={formatNumber(purchaseVal)} />
+        <KpiCard size="compact" title="총 구매" value={formatNumber(purchaseVal)} subtitle={["all", "balancelab"].includes(brand || "all") ? "재검사율은 밸런스랩 화면에서" : undefined} />
       </div>
       {cartNote && (
         <p className="text-xs text-muted-foreground -mt-2" data-tour="funnel-cart-note">
