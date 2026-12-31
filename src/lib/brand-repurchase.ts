@@ -37,6 +37,8 @@ export type RepurchaseRow = {
 
 const COUNT_KEYS = ["customers", ...REPURCHASE_WINDOWS.flatMap((w) => [`eligible_${w}`, `repeat_${w}`] as const)] as const;
 export const REPURCHASE_COLUMNS = ["brand", "cohort_month", "channel", ...COUNT_KEYS, "as_of"] as const;
+/** 관찰이 끝난 고객이 이보다 적으면 큰 숫자에 비율을 적지 않는다(1명이 20%를 넘게 움직임) */
+const MIN_HEADLINE = 5;
 const MAX_ROWS = 300;
 
 export type RepurchaseCheck = { ok: true; rows: RepurchaseRow[] } | { ok: false; error: string; details: string[] };
@@ -96,9 +98,10 @@ export function repurchaseHeadline(rows: readonly RepurchaseRow[], channel: Repu
   const used = inChannel(rows, channel).filter((r) => r[`eligible_${spec.main}`] > 0);
   const eligible = sum(used, `eligible_${spec.main}`), repeat = sum(used, `repeat_${spec.main}`);
   const months = used.map((r) => r.cohort_month).sort();
-  const range = wilson(repeat, eligible);
+  const enough = eligible >= MIN_HEADLINE;
+  const range = enough ? wilson(repeat, eligible) : null;
   const verdict: Verdict | null = !range || spec.target === null ? null : range.high < spec.target ? "missed" : range.low >= spec.target ? "reached" : "pending";
-  return { eligible, repeat, rate: eligible > 0 ? (repeat / eligible) * 100 : null, range, verdict, from: months[0] ?? null, to: months[months.length - 1] ?? null };
+  return { eligible, repeat, rate: enough ? (repeat / eligible) * 100 : null, range, verdict, from: months[0] ?? null, to: months[months.length - 1] ?? null };
 }
 
 /** done = 모두 관찰 끝, watching = 아직 지켜보는 중, gap = 날짜는 지났지만 기록이 빠져 못 본 고객이 있음 */

@@ -27,6 +27,7 @@ const ym = (d: string) => d.slice(0, 7);
 
 function headlineText(h: RepurchaseHeadline, days: number): string {
   if (!h.eligible) return `${days}일 관찰이 끝난 고객이 아직 없음`;
+  if (h.rate === null) return `${days}일 관찰이 끝난 고객이 ${h.eligible}명뿐이라 아직 비율을 내지 않음`;
   return `${h.eligible}명 중 ${h.repeat}명${h.range ? ` · 실제 범위 ${h.range.low.toFixed(1)} ~ ${h.range.high.toFixed(1)}%` : ""}`;
 }
 
@@ -96,7 +97,7 @@ export function BrandRepurchaseSection({ brand }: { brand: RepurchaseBrand }) {
                 </table>
               </div>
               <FinePrint id={`brand-repurchase-rule-${brand}`} className="mt-3" summary="수령인 번호가 같은 주문을 한 고객으로 봅니다">
-                {text.rule} 스마트스토어와 자사몰 주문만 셉니다. 쿠팡은 구매자를 알 수 없습니다. 스마트스토어의 취소 주문은 가려낼 수 없어 섞여 있고, 안심번호로 산 고객은 다시 사도 이어지지 않을 수 있습니다. 그래서 참고용 값입니다. 판매 기록이 빠진 기간이 있어, 첫 주문부터 정한 날까지 기록이 이어진 고객만 분모에 넣습니다. 「실제 범위」는 고객 수가 적어 실제 비율이 있을 수 있는 폭(95%)입니다.
+                {text.rule} 스마트스토어와 자사몰 주문만 셉니다. 쿠팡은 구매자를 알 수 없습니다. 번호가 없거나 안심번호인 주문은 뺍니다. 스마트스토어의 취소 주문은 가려낼 수 없어 섞여 있습니다. 판매 기록이 빠진 기간이 있어, 첫 주문부터 정한 날까지 기록이 이어진 고객만 분모에 넣습니다. 빠진 기간에 처음 산 고객은 그 뒤 주문이 「첫 주문」으로 보일 수 있습니다. 「실제 범위」는 고객 수가 적어 실제 비율이 있을 수 있는 폭(95%)입니다.
               </FinePrint>
             </CardContent></Card>
           </>

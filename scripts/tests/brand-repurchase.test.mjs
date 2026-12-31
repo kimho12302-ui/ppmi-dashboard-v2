@@ -22,6 +22,7 @@ test("아이언펫은 180일과 목표 30%로 판단", () => {
   assert.equal(at(40, 1).verdict, "missed");
   assert.equal(at(5, 1).verdict, "pending");
   assert.equal(at(0, 0).rate, null);
+  assert.deepEqual([at(4, 0).rate, at(4, 0).verdict, at(4, 0).eligible], [null, null, 4]);
 });
 
 test("표: 기록이 빠진 칸을 관찰 중이나 0%로 적지 않는다", () => {
