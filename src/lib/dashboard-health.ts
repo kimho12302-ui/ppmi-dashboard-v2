@@ -154,6 +154,7 @@ const HB_LABEL: Record<string, string> = {
   "saip-order-lines": "사입 발주 기록 (재고 그래프)",
   "bl-retest-cohort": "밸런스랩 재검사 집계 (밸런스랩 화면)",
   "brand-repurchase-cohort": "사입 재구매 · 아이언펫 재검사 집계 (사입 · 아이언펫 화면)",
+  "margin-daily": "이익 (일별 매출 보고 마진과 같은 계산)",
 };
 
 /**

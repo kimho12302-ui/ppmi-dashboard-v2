@@ -6,6 +6,8 @@ import { PageShell } from "@/components/page-shell";
 import { Card, CardContent } from "@/components/ui/card";
 import { useFetch, useFilterParams } from "@/hooks/use-dashboard-data";
 import { AD_CHANNEL_COLORS, BRAND_LABELS } from "@/lib/types";
+import { useMargin } from "@/hooks/use-margin";
+import { LEGACY_PROFIT_LABEL, MARGIN_ITEMS, marginNotes, type MarginSum } from "@/lib/margin";
 import { useConfig } from "@/hooks/use-config";
 import { formatCurrency, formatNumber, formatPercent, cn } from "@/lib/utils";
 import { kstDate } from "@/lib/date";
@@ -152,7 +154,7 @@ function MonthlyInner() {
       title="월별 요약"
       description={view === "pnl"
         ? "밸런스랩 제품별 손익 · 시트 「★브랜드별 매출」 밸런스랩 제품 블록을 판매 원장·광고비 원장으로 자동 계산"
-        : "월별 성과 요약 · 원가/배송비/이익 분석"}
+        : "월별 성과 요약 · 원가/이익 분석"}
       hideFilters
     >
       {/* Controls */}
@@ -194,11 +196,35 @@ function MonthlyInner() {
   );
 }
 
+/** 표의 이익·이익률 두 칸. 자료가 없으면 「-」, 며칠 빠졌으면 「일부」와 빠진 날(마우스를 올리면) */
+function ProfitCells({ sum, labelOf }: { sum: MarginSum | null; labelOf: (b: string) => string }) {
+  if (!sum || sum.profit === null) return <><td className="py-2 pr-3 text-right text-muted-foreground">-</td><td className="py-2 text-right text-muted-foreground">-</td></>;
+  const color = sum.profit >= 0 ? "text-emerald-600" : "text-red-500";
+  return (
+    <>
+      <td className={cn("py-2 pr-3 text-right font-medium whitespace-nowrap", color)} title={marginNotes(sum, labelOf).join(" · ") || undefined}>
+        {formatCurrency(sum.profit)}
+        {sum.missing.length > 0 && <span className="ml-1 text-[10px] font-normal text-muted-foreground">일부</span>}
+      </td>
+      <td className={cn("py-2 text-right", color)}>{sum.rate === null ? "-" : formatPercent(sum.rate)}</td>
+    </>
+  );
+}
+
 /** 요약 보기. 이 보기가 떠 있을 때만 월별 요약 API 를 부른다 */
 function SummaryView({ year, brandFilter }: { year: number; brandFilter: string }) {
   const { data, loading } = useFetch<MonthlyData>(
     `/api/monthly-summary?year=${year}&brand=${brandFilter}`
   );
+
+  // 이익은 일별 매출 보고 마진과 같은 기준(2026-12-31, /api/margin). 자료가 없는 달은 0 이 아니라 「-」
+  const margin = useMargin(brandFilter, `${year}-01-01`, `${year}-12-31`);
+  const legacy = margin.state === "legacy";
+  const marginByMonth = useMemo(() => new Map((margin.data?.months ?? []).map((m) => [m.month, m.sum])), [margin.data]);
+  const marginOf = (month: string): MarginSum | null => {
+    const s = marginByMonth.get(month);
+    return s && s.profit !== null ? s : null;
+  };
 
   const enterAnim = useEnterAnim();
   const [wfMonth, setWfMonth] = useState<string | null>(null);
@@ -222,7 +248,12 @@ function SummaryView({ year, brandFilter }: { year: number; brandFilter: string 
   // 표는 서버가 계산한 전월비가 있어 행을 끼워 넣지 않는다.
   const chartSummary = useMemo(() => {
     // 비율을 낼 수 없는 달(판매 집계일까지 광고비 0, 또는 판매 원장 조회 실패)은 ROAS 를 0 이 아니라 빈칸으로.
-    const summary = rawSummary.map((m) => (ratioOk(m) ? m : { ...m, roas: null as unknown as number }));
+    // 이익률은 이익 자료가 있는 달만. 없는 달은 선을 끊는다.
+    const summary = rawSummary.map((m) => ({
+      ...m,
+      ...(ratioOk(m) ? {} : { roas: null as unknown as number }),
+      ...(legacy ? {} : { profitRate: (marginByMonth.get(m.month)?.rate ?? null) as unknown as number }),
+    }));
     if (summary.length < 2) return summary as (Omit<MonthlySummary, "profitRate" | "roas"> & { profitRate: number | null; roas: number | null })[];
     const byMonth = new Map(summary.map((m) => [m.month, m]));
     const out: (Omit<MonthlySummary, "profitRate" | "roas"> & { profitRate: number | null; roas: number | null })[] = [];
@@ -238,24 +269,31 @@ function SummaryView({ year, brandFilter }: { year: number; brandFilter: string 
       mo += 1; if (mo > 12) { mo = 1; y += 1; }
     }
     return out;
-  }, [rawSummary]);
+  }, [rawSummary, legacy, marginByMonth]);
   const channelData = chartSummary.map((m) => ({ month: m.month, ...m.channelCosts }));
   // 워터폴 달 고르기: 매출이 있는 달만, 기본은 마지막으로 끝난 달(진행 중인 달은 판매 일부·광고비 전부라 이익이 왜곡된다)
-  const wfMonths = rawSummary.filter((m) => m.revenue > 0);
+  const wfMonths = rawSummary.filter((m) => m.revenue > 0 && (legacy || marginOf(m.month)));
   const wfDefault = [...wfMonths].reverse().find((m) => m.month !== inProgress?.month) ?? wfMonths[wfMonths.length - 1];
   const wfRow = wfMonths.find((m) => m.month === wfMonth) ?? wfDefault ?? null;
+  const wfSum = wfRow ? marginOf(wfRow.month) : null;
 
   // 이익 각주 (2026-11-04). 이익은 매출에서 광고비·잡비·원가·배송비를 뺀 값인데
   //  (1) 원가표에 없는 제품은 원가 0 으로 들어가 이익이 커 보이고(Overview 와 같은 매칭률 기준)
   //  (2) 배송비 원장이 비어 있으면 배송비가 전 달 0 으로 들어간다. 둘 다 숫자 옆에서 알려야 한다.
   const cogsMatchRate = data?.cogsMatchRate ?? null;
+  const labelOf = (b: string) => BRAND_LABELS[b] || b;
+  const total = margin.data?.total ?? null;
+  const totalNotes = margin.state === "error" ? ["이익 자료를 읽지 못했습니다"] : total ? marginNotes(total, labelOf) : [];
+  const ytdProfit = legacy ? ytd?.profit ?? null : total?.profit ?? null;
+  const ytdRate = legacy ? ytd?.profitRate ?? null : total?.rate ?? null;
+  const signColor = (v: number | null) => (v === null ? "text-muted-foreground" : v >= 0 ? "text-emerald-600" : "text-red-500");
   const profitNotes: string[] = [];
   // 늘 보이는 한 줄용 짧은 말(2026-12-03 「설명이 너무 많다」). 전문(profitNotes)은 「자세히」 안
   const profitShort: string[] = [];
   if (cogsMatchRate != null) {
     const pct = Math.round(cogsMatchRate * 100);
     profitNotes.push(cogsMatchRate < 0.95
-      ? `원가 매칭 ${pct}%: 원가표에 없는 제품 판매분은 원가 0으로 계산돼 이익이 실제보다 크게 표시됩니다`
+      ? `원가 매칭 ${pct}%: 원가표에 없는 제품 판매분은 원가 0으로 계산돼 금액이 실제보다 크게 표시됩니다`
       : `원가 매칭 ${pct}%`);
     profitShort.push(cogsMatchRate < 0.95 ? `원가 매칭 ${pct}%라 실제보다 크게 보임` : `원가 매칭 ${pct}%`);
   }
@@ -294,39 +332,40 @@ function SummaryView({ year, brandFilter }: { year: number; brandFilter: string 
             </Card>
             <Card>
               <CardContent className="p-4">
-                <p className="text-xs text-muted-foreground">YTD 이익{profitNotes.length > 0 && <sup>*</sup>}</p>
-                <p className={cn("text-xl font-bold", ytd.profit >= 0 ? "text-emerald-600" : "text-red-500")}>
-                  {formatCurrency(ytd.profit)}
+                <p className="text-xs text-muted-foreground">{legacy ? LEGACY_PROFIT_LABEL : total?.missing.length ? `이익 (자료 있는 ${total.days}일)` : "YTD 이익"}</p>
+                <p className={cn("text-xl font-bold", signColor(ytdProfit))}>
+                  {ytdProfit === null ? "-" : formatCurrency(ytdProfit)}
                 </p>
               </CardContent>
             </Card>
             <Card>
               <CardContent className="p-4">
-                <p className="text-xs text-muted-foreground">YTD 이익률{profitNotes.length > 0 && <sup>*</sup>}</p>
-                <p className={cn("text-xl font-bold", ytd.profitRate >= 0 ? "text-emerald-600" : "text-red-500")}>
-                  {formatPercent(ytd.profitRate)}
+                <p className="text-xs text-muted-foreground">{legacy ? "매출 대비" : "이익률 (부가세 뺀 매출 대비)"}</p>
+                <p className={cn("text-xl font-bold", signColor(ytdRate))}>
+                  {ytdRate === null ? "-" : formatPercent(ytdRate)}
                 </p>
               </CardContent>
             </Card>
           </div>
           {/* 이익 각주: YTD 카드와 아래 표의 월별 이익·이익률에 같이 걸린다 */}
-          {profitNotes.length > 0 && (
-            <FinePrint id="monthly-profit-note" tour="monthly-profit-note" summary={`* 이익·이익률: ${profitShort.join(" · ")}`}>
-              <p>* 이익·이익률(월별 표 포함): {profitNotes.join(" · ")}</p>
+          {margin.state !== "loading" && (
+            <FinePrint id="monthly-profit-note" tour="monthly-profit-note"
+              summary={legacy ? `${LEGACY_PROFIT_LABEL}: ${profitShort.join(" · ")}` : totalNotes[0] ? `이익: ${totalNotes.join(" · ")}` : "이익은 일별 매출 보고 마진과 같은 기준입니다"}>
+              {!legacy && <p>이익은 일별 매출 보고 마진과 같은 기준입니다. 부가세 뺀 매출에서 원가·판매 수수료·적립·물류비·광고비를 빼고 고객이 낸 배송비를 더합니다. 자료가 없는 달은 「-」입니다.</p>}
+              {legacy && <p>{LEGACY_PROFIT_LABEL}: 매출 − 광고비 − 원가 − 잡비 − 배송비 원장. 수수료와 부가세를 빼지 않아 실제 이익보다 큽니다. {profitNotes.join(" · ")}</p>}
             </FinePrint>
           )}
         </div>
       )}
 
-      {/* 워터폴(2026-11-10): 옛 「매출 vs 총비용」(묶음+쌓음 막대)을 대체. 한 달의 매출에서 비용을 하나씩 빼 이익까지 내려간다.
-          숫자는 서버 /api/monthly-summary 그 달 행 그대로(매출 − 원가 − 광고비 − 배송비 − 잡비 = 이익, 서버 profit 과 같은 등식). */}
+      {/* 워터폴(2026-11-10). 이익 자료가 있는 달만 고를 수 있다(2026-12-31). 이익 표가 아직 없을 때만 옛 계산을 옛 이름으로 그린다 */}
       <Card data-tour="monthly-chart-cost">
         <CardContent className="p-4">
           <div className="flex flex-wrap items-start justify-between gap-2 mb-1">
             <div>
-              <h3 className="font-semibold text-sm">매출에서 이익까지 · {wfRow ? `${Number(wfRow.month.slice(0, 4))}년 ${Number(wfRow.month.slice(5))}월` : "-"}</h3>
+              <h3 className="font-semibold text-sm">{legacy ? `매출에서 ${LEGACY_PROFIT_LABEL}까지` : "매출에서 이익까지"} · {wfRow ? `${Number(wfRow.month.slice(0, 4))}년 ${Number(wfRow.month.slice(5))}월` : "-"}</h3>
               <p className="text-xs text-muted-foreground mt-0.5">
-                맨 왼쪽 매출에서 원가·광고비·배송비·잡비를 차례로 빼면 맨 오른쪽 이익이 남습니다. 막대 위 숫자는 만 원, 마우스를 올리면 원 단위와 매출 대비 비율.
+                {legacy ? "수수료·물류비 자료가 아직 없어 광고비와 원가까지만 뺍니다." : "부가세를 뺀 매출에서 비용을 차례로 빼면 이익이 남습니다."} 막대 위 숫자는 만 원입니다.
               </p>
             </div>
             <label data-tour="monthly-waterfall-month" className="flex items-center gap-1.5 text-xs text-muted-foreground">
@@ -341,25 +380,38 @@ function SummaryView({ year, brandFilter }: { year: number; brandFilter: string 
           </div>
           {wfRow && wfRow.month === inProgress?.month && (
             <p className="text-xs text-amber-700 dark:text-amber-500 mb-1">
-              진행 중인 달이라 흐리게 그립니다. {inProgress.salesDays != null ? `판매는 ${inProgress.salesDays}일치만 들어왔고` : "판매가 며칠치 들어왔는지 조회하지 못했고"} 광고비는 오늘까지 쓴 돈 전부라 이익이 실제보다 작게 보입니다. 완료된 달과 견주지 마세요.
+              진행 중인 달이라 흐리게 그립니다. {wfSum ? "이익 자료가 들어온 날까지만 더한 값입니다." : `${inProgress.salesDays != null ? `판매는 ${inProgress.salesDays}일치만 들어왔고` : "판매가 며칠치 들어왔는지 조회하지 못했고"} 광고비는 오늘까지 쓴 돈 전부라 실제보다 작게 보입니다.`} 완료된 달과 견주지 마세요.
             </p>
           )}
-          {wfRow ? (
-            <WaterfallChart faded={wfRow.month === inProgress?.month} steps={[
-              { key: "revenue", label: "매출", amount: wfRow.revenue, kind: "start", note: "판매 원장 자체매출(공구 별도 판매처 행 제외)" },
-              { key: "cogs", label: "원가", amount: wfRow.cogs, kind: "minus", note: "원가표에 맞춘 제품 원가 합. 원가표에 없는 제품은 0 으로 들어갑니다" },
-              { key: "ad", label: "광고비", amount: wfRow.adSpend, kind: "minus", note: "그 달 매체 광고비 합(진행 중인 달은 오늘까지)" },
-              { key: "ship", label: "배송비", amount: wfRow.shippingCost, kind: "minus", note: "배송비 원장 합. 원장이 비어 있으면 0" },
-              { key: "misc", label: "잡비", amount: wfRow.miscCost ?? 0, kind: "minus", note: "잡비 원장(misc_costs) 합" },
-              { key: "profit", label: "이익", amount: wfRow.profit, kind: "result", note: profitNotes.length > 0 ? `* ${profitNotes.join(" · ")}` : undefined },
-            ]} />
-          ) : <p className="text-sm text-muted-foreground py-8 text-center">이 해에 매출이 기록된 달이 없습니다.</p>}
+          {margin.state === "loading" ? <div className="h-60 bg-muted rounded-lg animate-pulse" />
+            : !wfRow ? <p className="text-sm text-muted-foreground py-8 text-center">{margin.state === "error" ? "이익 자료를 읽지 못했습니다." : "이 해에 이익 자료가 있는 달이 없습니다."}</p>
+            : wfSum ? (
+              <div className="overflow-x-auto"><div className="min-w-[640px]">
+                <WaterfallChart faded={wfRow.month === inProgress?.month} steps={[
+                  { key: "net", label: "매출", amount: wfSum.net, kind: "start", note: "부가세를 뺀 매출. 원가를 모르는 매출은 넣지 않습니다" },
+                  ...MARGIN_ITEMS.flatMap((i) => {
+                    const v = wfSum.items[i.key];
+                    return v === null ? [] : [{ key: i.key, label: i.label, amount: i.sign === 1 ? -v : v, kind: "minus" as const }];
+                  }),
+                  { key: "profit", label: "이익", amount: wfSum.profit ?? 0, kind: "result", note: marginNotes(wfSum, labelOf).join(" · ") || undefined },
+                ]} />
+              </div></div>
+            ) : (
+              <WaterfallChart faded={wfRow.month === inProgress?.month} steps={[
+                { key: "revenue", label: "매출", amount: wfRow.revenue, kind: "start", note: "판매 원장 자체매출(부가세 포함, 공구 별도 판매처 행 제외)" },
+                { key: "cogs", label: "원가", amount: wfRow.cogs, kind: "minus", note: "원가표에 맞춘 제품 원가 합. 원가표에 없는 제품은 0 으로 들어갑니다" },
+                { key: "ad", label: "광고비", amount: wfRow.adSpend, kind: "minus", note: "그 달 매체 광고비 합(진행 중인 달은 오늘까지)" },
+                ...(wfRow.shippingCost ? [{ key: "ship", label: "배송비", amount: wfRow.shippingCost, kind: "minus" as const, note: "배송비 원장 합" }] : []),
+                ...(wfRow.miscCost ? [{ key: "misc", label: "잡비", amount: wfRow.miscCost, kind: "minus" as const, note: "잡비 원장(misc_costs) 합" }] : []),
+                { key: "profit", label: "남은 금액", amount: wfRow.profit, kind: "result", note: profitNotes.join(" · ") || undefined },
+              ]} />
+            )}
           <FinePrint id="monthly-waterfall" className="mt-2" summary="처음엔 마지막으로 끝난 달을 보여 줍니다">
-          <p>
-            처음엔 마지막으로 끝난 달을 보여 줍니다. 달별 비교는 아래 표와 이익률·ROAS 그래프로 합니다.
-            {profitNotes.length > 0 && <> 이익 *: {profitNotes.join(" · ")}.</>}
-            {wfRow && (wfRow.shippingCost === 0 || (wfRow.miscCost ?? 0) === 0) && <> 높이가 없는 칸은 그 달 그 원장이 0 원인 칸입니다(빼지 않고 자리를 둡니다).</>}
-          </p>
+            <p>
+              처음엔 마지막으로 끝난 달을 보여 줍니다. 달별 비교는 아래 표와 이익률·ROAS 그래프로 합니다.
+              {wfSum && <> 따로 계산하지 않는 항목은 막대를 그리지 않습니다. 검사 상품의 수수료는 원가에 들어 있습니다.</>}
+              {wfSum && marginNotes(wfSum, labelOf).length > 0 && <> {marginNotes(wfSum, labelOf).join(" · ")}.</>}
+            </p>
           </FinePrint>
         </CardContent>
       </Card>
@@ -370,7 +422,7 @@ function SummaryView({ year, brandFilter }: { year: number; brandFilter: string 
           <Card key={g.key}>
             <CardContent className="p-4">
               <h3 className="font-semibold text-sm mb-2">
-                {g.title}{g.key === "profitRate" && profitNotes.length > 0 && <sup>*</sup>}
+                {g.key === "profitRate" && legacy ? `${LEGACY_PROFIT_LABEL} 비율` : g.title}
                 {inProgress && <span className="ml-1 text-xs font-normal text-muted-foreground">(점선 원: 진행 중인 달)</span>}
               </h3>
               <ResponsiveContainer width="100%" height={140}>
@@ -440,11 +492,10 @@ function SummaryView({ year, brandFilter }: { year: number; brandFilter: string 
                 <th className="pb-2 pr-3 text-right">광고비중</th>
                 <th className="pb-2 pr-3 text-right">CAC</th>
                 <th className="pb-2 pr-3 text-right">원가</th>
-                <th className="pb-2 pr-3 text-right">배송비</th>
                 <th className="pb-2 pr-3 text-right">ROAS</th>
                 <th className="pb-2 pr-3 text-right">MER</th>
-                <th className="pb-2 pr-3 text-right">이익</th>
-                <th className="pb-2 text-right">이익률</th>
+                <th className="pb-2 pr-3 text-right">{legacy ? LEGACY_PROFIT_LABEL : "이익"}</th>
+                <th className="pb-2 text-right">{legacy ? "매출 대비" : "이익률"}</th>
               </tr>
             </thead>
             <tbody>
@@ -475,7 +526,6 @@ function SummaryView({ year, brandFilter }: { year: number; brandFilter: string 
                   </td>
                   <td className="py-2 pr-3 text-right">{!r.ratioUnknown && r.cac > 0 ? formatCurrency(Math.round(r.cac)) : "-"}</td>
                   <td className="py-2 pr-3 text-right">{formatCurrency(r.cogs)}</td>
-                  <td className="py-2 pr-3 text-right">{formatCurrency(r.shippingCost)}</td>
                   {/* 진행 중인 달 등 판매가 덜 들어온 달의 비율은 판매 원장 마지막 날까지의 광고비로 나눈다(「~M/D」, QA 3회차) */}
                   <td className={cn("py-2 pr-3 text-right whitespace-nowrap", !ratioOk(r) ? "text-muted-foreground" : r.roas >= 3 ? "text-emerald-600" : r.roas >= 1 ? "text-yellow-600" : "text-red-500")}
                     title={r.ratioThrough ? `판매 집계일 ${md(r.ratioThrough)}까지의 매출 ÷ 같은 날까지의 광고비. 광고비 칸은 그 달 전체 금액입니다` : undefined}>
@@ -483,17 +533,14 @@ function SummaryView({ year, brandFilter }: { year: number; brandFilter: string 
                     {r.ratioThrough && <span className="ml-1 text-[10px] text-muted-foreground">~{md(r.ratioThrough)}</span>}
                   </td>
                   <td className="py-2 pr-3 text-right text-muted-foreground">{ratioOk(r) ? `${(r.mer || 0).toFixed(2)}x` : "-"}</td>
-                  <td className={cn("py-2 pr-3 text-right font-medium", r.profit >= 0 ? "text-emerald-600" : "text-red-500")}>
-                    {formatCurrency(r.profit)}
-                  </td>
-                  <td className={cn("py-2 text-right", r.profitRate >= 0 ? "text-emerald-600" : "text-red-500")}>
-                    {formatPercent(r.profitRate)}
-                  </td>
+                  {legacy
+                    ? <><td className="py-2 pr-3 text-right">{formatCurrency(r.profit)}</td><td className="py-2 text-right">{formatPercent(r.profitRate)}</td></>
+                    : <ProfitCells sum={marginOf(r.month)} labelOf={labelOf} />}
                 </tr>
               ))}
               {reversed.length === 0 && (
                 <tr>
-                  <td colSpan={14} className="py-8 text-center text-muted-foreground">데이터 없음</td>
+                  <td colSpan={13} className="py-8 text-center text-muted-foreground">데이터 없음</td>
                 </tr>
               )}
             </tbody>

@@ -15,7 +15,7 @@ export interface CohortTable {
   setupMessage: string;
 }
 
-function setupWhy(t: CohortTable, error: { code?: string; message: string }): string | null {
+export function setupWhy(t: Pick<CohortTable, "setupMessage">, error: { code?: string; message: string }): string | null {
   if (isMissingTable(error)) return t.setupMessage;
   if (isPermissionDenied(error)) return WRONG_KEY_MESSAGE;
   return null;
