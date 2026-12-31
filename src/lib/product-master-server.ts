@@ -191,7 +191,7 @@ export async function salesCountOf(product: string): Promise<number | null> {
   return error ? null : count ?? 0;
 }
 
-/** 위킵 SKU 연결 판정기(구성표 · 위킵 매칭표는 익명 키로 읽는 표). 못 읽으면 null + 사유 */
+/** 위킵 SKU 연결 판정기(구성표 · 위킵 매칭표는 src/lib/supabase.ts 로 읽는 표). 못 읽으면 null + 사유 */
 export async function loadWekeepLinker(): Promise<{ link: ((r: PmRow) => WekeepLink) | null; error: string | null }> {
   if (isMockMode()) return { link: null, error: "로컬 모의 모드라 위킵 연결은 계산하지 않습니다" };
   try {

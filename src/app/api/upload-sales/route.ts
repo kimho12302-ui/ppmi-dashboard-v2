@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any, prefer-const */
 import { NextRequest, NextResponse } from "next/server";
 import { google, sheets_v4 } from "googleapis";
-import { createClient } from "@supabase/supabase-js";
+import { supabase } from "@/lib/supabase";
 import * as XLSX from "xlsx";
 import { triggerSheetSync } from "@/lib/github-dispatch";
 import { revalidateAfter } from "@/lib/api-cache";
@@ -10,8 +10,6 @@ import { GONGGU_LABEL, GONGGU_SCHEDULE_TABLE, resolveSalesLineup, type GongguWin
 
 export const maxDuration = 60;
 
-const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL || "";
-const SUPABASE_KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "";
 const STATS_SHEET_ID = "1FzxDCyR9FyAIduf7Q0lfUIOzvSqVlod21eOFqaPrXio";
 
 function getAuth() {
@@ -259,7 +257,6 @@ async function postImpl(request: NextRequest) {
     // 공구 일정표: 상품 목록에서 브랜드명이 「공동구매」인데 라인업(셀러)이 빈 코드가 있을 때만 읽는다.
     // 그 코드의 줄은 일정표로 셀러를 붙인다(없으면 '기타'). 안 붙이면 lineup 이 비어 같은 날 같은 상품의
     // 자체 줄과 한 행으로 합쳐지고 자체로 잡힌다. 표를 못 읽어도 업로드는 막지 않고 '기타' 로 간다.
-    const supabase = createClient(SUPABASE_URL, SUPABASE_KEY);
     let gongguSchedule: GongguWindow[] = [];
     let gongguScheduleWarning: string | null = null;
     const needsSchedule = Array.from(productListMap.values()).some(

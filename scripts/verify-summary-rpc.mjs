@@ -20,6 +20,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 // KST 계산은 src/lib/date.ts 한 곳(2026-12-01 중복 정리). .ts 를 plain node 가 바로 읽는다(Node 22.18+ 타입 제거, 22.23·24 확인).
 // date.ts 는 import 가 없어야 한다. scripts/tests/date.test.mjs 가 plain node 로 읽히는지 지킨다.
 import { kstDate } from "../src/lib/date.ts";
+import { supabaseHeaders, supabaseKey } from "./lib/supabase-key.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const SQL_FILE = join(ROOT, "docs", "sql", "2026-10-14-summary-rpc.sql");
@@ -52,9 +53,9 @@ function loadEnv() {
 
 function restStore() {
   const env = { ...loadEnv(), ...process.env };
-  const U = env.NEXT_PUBLIC_SUPABASE_URL, K = env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-  if (!U || !K) { console.error("NEXT_PUBLIC_SUPABASE_URL / ANON_KEY 를 .env.local 에서 못 찾음"); process.exit(1); }
-  const H = { apikey: K, Authorization: `Bearer ${K}`, "Content-Type": "application/json" };
+  const U = env.NEXT_PUBLIC_SUPABASE_URL, K = supabaseKey(env);
+  if (!U || !K) { console.error("NEXT_PUBLIC_SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY 를 .env.local 에서 못 찾음"); process.exit(1); }
+  const H = { ...supabaseHeaders(K), "Content-Type": "application/json" };
   const enc = (v) => encodeURIComponent(v);
   const toQs = (filters) => filters.map(([op, c, v]) => {
     if (op === "in") return `${c}=in.(${v.map((x) => `"${x}"`).map(enc).join(",")})`;

@@ -21,6 +21,7 @@
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { supabaseHeaders, supabaseKey } from "../lib/supabase-key.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, "..", "..");
@@ -223,12 +224,12 @@ function env() {
 
 async function ledgerProducts() {
   const e = env();
-  const url = e.NEXT_PUBLIC_SUPABASE_URL, key = e.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-  if (!url || !key) throw new Error(".env.local 에 Supabase 주소·anon 키가 없습니다");
+  const url = e.NEXT_PUBLIC_SUPABASE_URL, key = supabaseKey(e);
+  if (!url || !key) throw new Error(".env.local 에 Supabase 주소·서버 전용 키가 없습니다");
   const seen = new Map();
   for (let from = 0; ; from += 1000) {
     const r = await fetch(`${url}/rest/v1/product_sales?select=brand,product&date=gte.${SINCE}&order=id.asc`, {
-      headers: { apikey: key, Authorization: `Bearer ${key}`, Range: `${from}-${from + 999}` },
+      headers: { ...supabaseHeaders(key), Range: `${from}-${from + 999}` },
     });
     if (!r.ok) throw new Error(`product_sales 읽기 실패 ${r.status}: ${await r.text()}`);
     const rows = await r.json();

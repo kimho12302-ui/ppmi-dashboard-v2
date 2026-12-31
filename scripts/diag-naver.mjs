@@ -1,11 +1,12 @@
 import { readFileSync } from "node:fs";
 import { createClient } from "@supabase/supabase-js";
+import { supabaseKey } from "./lib/supabase-key.mjs";
 const env = {};
 for (const l of readFileSync(new URL("../.env.local", import.meta.url), "utf8").split("\n")) {
   const m = l.match(/^([A-Z0-9_]+)=(.*)$/);
   if (m) env[m[1]] = m[2].trim().replace(/^["']|["']$/g, "");
 }
-const sb = createClient(env.NEXT_PUBLIC_SUPABASE_URL, env.NEXT_PUBLIC_SUPABASE_ANON_KEY);
+const sb = createClient(env.NEXT_PUBLIC_SUPABASE_URL, supabaseKey(env));
 
 // 1) naver ad spend rows 06-07 ~ 06-12
 const { data: ad } = await sb.from("daily_ad_spend")
