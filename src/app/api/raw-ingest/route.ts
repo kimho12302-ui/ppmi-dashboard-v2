@@ -9,6 +9,8 @@ import { validateListingRows } from "@/lib/price-board-core";
 import { ingestListingPrice, ingestWekeepMapping } from "@/lib/price-board";
 import { RETEST_SOURCE, validateRetestRows } from "@/lib/bl-retest";
 import { ingestRetest } from "@/lib/bl-retest-server";
+import { REPURCHASE_SOURCE, validateRepurchaseRows } from "@/lib/brand-repurchase";
+import { ingestRepurchase } from "@/lib/brand-repurchase-server";
 import { validateWekeepMapRows } from "@/lib/price-board-wekeep";
 
 // 원천(raw) 수집 값을 받는 자리. 2026-09-17 신설.
@@ -129,10 +131,20 @@ async function postImpl(req: NextRequest) {
     return NextResponse.json(res.body, { status: res.status });
   }
 
+  // 2026-12-31 사입 재구매·아이언펫 재검사 집계(브랜드 × 첫 주문 월 × 판매처 사람 수). 규칙은 위와 같다
+  if (body.source === REPURCHASE_SOURCE) {
+    const denied = collectorKeyDenied(req, false);
+    if (denied) return denied;
+    const v = validateRepurchaseRows(body.rows, kstDate());
+    if (!v.ok) return NextResponse.json({ error: v.error, details: v.details }, { status: 400 });
+    const res = await ingestRepurchase(v.rows);
+    return NextResponse.json(res.body, { status: res.status });
+  }
+
   const source = body.source as Source | undefined;
   if (!source || !(source in TARGET)) {
     return NextResponse.json(
-      { error: `모르는 source: ${String(body.source)}`, allowed: [...Object.keys(TARGET), ...COLLECTOR_SOURCES, "listing-price", "wekeep-sku-mapping", RETEST_SOURCE] },
+      { error: `모르는 source: ${String(body.source)}`, allowed: [...Object.keys(TARGET), ...COLLECTOR_SOURCES, "listing-price", "wekeep-sku-mapping", RETEST_SOURCE, REPURCHASE_SOURCE] },
       { status: 400 }
     );
   }
