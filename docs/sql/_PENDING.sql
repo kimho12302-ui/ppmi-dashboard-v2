@@ -1,4 +1,10 @@
 -- ============================================================
+--  ★ 2026-12-31 추가: 「시험분석·펫세이프」 화면 월별 문의 건수 → 별도 파일 하나만 붙여넣으면 된다
+--    docs/sql/2026-12-31-b2b-inquiry.sql  (새 표 1개 b2b_inquiry_monthly, RLS 켬, anon·authenticated 권한 없음)
+--    안 돌려도 화면은 광고비만 보여 준다. 끝의 확인 줄이 rls true, open_grants 0 이면 정상
+-- ============================================================
+
+-- ============================================================
 --  ★ 2026-12-04 추가: 재고 화면 「가격」 보기 위킵 자동 연결 → 별도 파일 하나만 붙여넣으면 된다
 --    docs/sql/2026-12-04-wekeep-sku-mapping.sql  (표 2개 raw_wekeep_sku_mapping · listing_unlink, RLS 켬, anon·authenticated 권한 없음)
 --    ★ 2026-12-03-price-board.sql 뒤에 실행. 순서: 이 SQL → 대시보드 배포 → 볼트 수집기 첫 push(bin/wekeep-sku-mapping.mjs --from-file)
