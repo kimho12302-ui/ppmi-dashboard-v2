@@ -24,7 +24,8 @@ function setupWhy(error: { code?: string; message: string }): string | null {
   return null;
 }
 
-/** 한 요청 = 표 전체. 모든 줄에 같은 computed_at 을 달아 넣고 옛 줄을 지운다(지우기가 실패해도 읽는 쪽은 최신 묶음만 본다) */
+/** 한 요청 = 표 전체. 모든 줄에 같은 computed_at 을 달아 넣고, 이번에 안 온 달·판매처 줄만 지운다(지우기가 실패해도 읽는 쪽은 최신 묶음만 본다).
+ *  시각으로 지우지 않는다. 요청 둘이 겹치면 서로의 줄을 지워 표가 빌 수 있다. */
 export async function ingestRetest(rows: readonly RetestRow[]): Promise<{ status: number; body: Record<string, unknown> }> {
   const db = getSupabaseAdmin();
   if (!db) return { status: 503, body: { ok: false, error: KEY_MISSING_MESSAGE } };
@@ -35,8 +36,14 @@ export async function ingestRetest(rows: readonly RetestRow[]): Promise<{ status
     if (!why) console.error("[bl-retest 넣기]", error.code, error.message);
     return { status: why ? 503 : 500, body: { ok: false, error: why ?? "저장 실패" } };
   }
-  const { error: cleanErr } = await db.from(RETEST_TABLE).delete().lt("computed_at", computedAt);
-  if (cleanErr) console.error("[bl-retest 옛 줄 지우기]", cleanErr.code, cleanErr.message);
+  const keep = new Set(rows.map((r) => `${r.cohort_month}|${r.seller_group}`));
+  const { data: stored, error: listErr } = await db.from(RETEST_TABLE).select("cohort_month,seller_group").limit(1000);
+  if (listErr) console.error("[bl-retest 옛 줄 찾기]", listErr.code, listErr.message);
+  for (const s of stored ?? []) {
+    if (keep.has(`${s.cohort_month}|${s.seller_group}`)) continue;
+    const { error: cleanErr } = await db.from(RETEST_TABLE).delete().eq("cohort_month", s.cohort_month).eq("seller_group", s.seller_group);
+    if (cleanErr) console.error("[bl-retest 옛 줄 지우기]", cleanErr.code, cleanErr.message);
+  }
   const { error: hbErr } = await db.from("sync_heartbeat").upsert({
     source: RETEST_SOURCE, last_run: computedAt, last_success: computedAt, ok: true, rows_written: rows.length, latest_data_date: rows[0].as_of, note: null,
   }, { onConflict: "source" });
@@ -89,6 +96,13 @@ async function readSupplement(): Promise<BlRetestResponse["supplement"]> {
 }
 
 export async function loadBlRetest(): Promise<BlRetestResponse> {
-  const [cohorts, supplement] = await Promise.all([readCohorts(), readSupplement()]);
-  return { ...cohorts, supplement };
+  // 한쪽 조회가 실패해도 다른 쪽은 보인다
+  const [cohorts, supplement] = await Promise.allSettled([readCohorts(), readSupplement()]);
+  if (cohorts.status === "rejected") console.error("[bl-retest 재검사]", cohorts.reason);
+  if (supplement.status === "rejected") console.error("[bl-retest 영양제]", supplement.reason);
+  return {
+    ...(cohorts.status === "fulfilled" ? cohorts.value : { rows: [], setup: null }),
+    supplement: supplement.status === "fulfilled" ? supplement.value : null,
+    failed: { cohorts: cohorts.status === "rejected", supplement: supplement.status === "rejected" },
+  };
 }

@@ -53,6 +53,8 @@ export function BlRetestSection() {
           <Card><CardContent className="p-4 text-sm text-muted-foreground">불러오지 못했습니다 ({error}). 새로고침해 주세요</CardContent></Card>
         ) : loading && !data ? (
           <Card><CardContent className="p-4 text-sm text-muted-foreground">로딩 중...</CardContent></Card>
+        ) : data?.failed.cohorts ? (
+          <Card><CardContent className="p-4 text-sm text-muted-foreground">재검사율을 불러오지 못했습니다. 새로고침해 주세요</CardContent></Card>
         ) : data?.setup ? (
           <Card><CardContent className="p-4 text-sm text-muted-foreground">재검사율: {data.setup}</CardContent></Card>
         ) : (
@@ -99,6 +101,9 @@ export function BlRetestSection() {
             </CardContent></Card>
           </>
         )}
+        {data?.failed.supplement && (
+          <Card><CardContent className="p-4 text-sm text-muted-foreground">영양제 판매를 불러오지 못했습니다. 새로고침해 주세요</CardContent></Card>
+        )}
         {data?.supplement && <SupplementCard s={data.supplement} />}
       </div>
     </>
@@ -107,7 +112,7 @@ export function BlRetestSection() {
 
 function SupplementCard({ s }: { s: NonNullable<BlRetestResponse["supplement"]> }) {
   const rows: { label: string; key: keyof SupplementCounts }[] = [
-    { label: "영양제만 산 수량", key: "single" }, { label: "검사 + 맞춤 영양제 묶음", key: "bundle" }, { label: "검사 판매 수량(묶음 포함)", key: "exam" },
+    { label: "영양제 단품 판매", key: "single" }, { label: "검사 + 맞춤 영양제 묶음", key: "bundle" }, { label: "검사 판매(묶음 포함)", key: "exam" },
   ];
   return (
     <Card data-tour="brand-supplement"><CardContent className="p-4">

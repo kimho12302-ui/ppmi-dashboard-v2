@@ -69,6 +69,8 @@ export function validateRetestRows(input: unknown, today: string): RetestCheck {
     rows.push(n);
   });
   if (asOf.size > 1) details.push("as_of 가 줄마다 다름");
+  // 표 전체를 바꾸는 요청이라, 한쪽 판매처가 통째로 빠지면 잘린 것으로 보고 거절한다
+  if (!details.length && new Set(rows.map((r) => r.seller_group)).size < 2) details.push("스마트스토어와 공구 줄이 모두 있어야 함");
   if (details.length) return { ok: false, error: "검사에서 걸린 줄이 있어 아무것도 저장하지 않았습니다", details: details.slice(0, 20) };
   return { ok: true, rows };
 }
@@ -167,5 +169,7 @@ export interface BlRetestResponse {
   rows: RetestRow[];
   /** 표가 없거나 관리자 키가 없어 못 읽을 때 화면에 적는 이유 */
   setup: string | null;
+  /** 조회가 실패한 쪽 */
+  failed: { cohorts: boolean; supplement: boolean };
   supplement: { through: string; months3: SupplementCounts & { from: string }; year1: SupplementCounts & { from: string } } | null;
 }

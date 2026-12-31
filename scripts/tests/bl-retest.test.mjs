@@ -45,12 +45,12 @@ test("표: 30명 미만은 비율 없음, 관찰 중인 칸은 비율 없음, �
 
 test("적재 검사: 모르는 칸·틀린 크기 순서·겹친 줄은 통째로 거절하고 값을 오류에 싣지 않는다", () => {
   const today = "2026-12-31";
-  assert.equal(validateRetestRows([row("2026-01", "gonggu", 10, 1)], today).ok, true);
+  assert.equal(validateRetestRows([row("2026-01", "gonggu", 10, 1), row("2026-01", "smartstore", 5, 0)], today).ok, true);
   const leak = validateRetestRows([row("2026-01", "gonggu", 10, 1, { buyer_mobile: "010-0000-0000" })], today);
   assert.equal(leak.ok, false);
   assert.doesNotMatch(JSON.stringify(leak), /010/);
   for (const bad of [
-    [], null, [row("2026-01", "gonggu", 1, 2)], [row("2026-01", "wadiz", 10, 1)], [row("2026-01", "gonggu", 10, 1, { cohort_month: "2026-01-02" })],
+    [], null, [row("2026-01", "gonggu", 10, 1)], [row("2026-01", "gonggu", 1, 2)], [row("2026-01", "wadiz", 10, 1)], [row("2026-01", "gonggu", 10, 1, { cohort_month: "2026-01-02" })],
     [row("2026-01", "gonggu", 10, 1, { as_of: "2027-01-01" })], [row("2026-01", "gonggu", 10, 1, { customers: "10" })],
     [row("2026-01", "gonggu", 10, 1), row("2026-01", "gonggu", 10, 1)], [row("2026-01", "gonggu", 10, 1, { retest_180_ex14: 2 })],
     [row("2026-01", "gonggu", 10, 1), row("2026-02", "gonggu", 10, 1, { as_of: "2026-12-29" })],

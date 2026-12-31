@@ -8,7 +8,7 @@ import { loadBlRetest } from "@/lib/bl-retest-server";
 async function getImpl() {
   try {
     const body = await loadBlRetest();
-    return NextResponse.json(body, body.setup ? { headers: { [NO_CACHE_HEADER]: "1" } } : undefined);
+    return NextResponse.json(body, body.setup || body.failed.cohorts || body.failed.supplement ? { headers: { [NO_CACHE_HEADER]: "1" } } : undefined);
   } catch (error) {
     console.error("bl-retest API error:", error);
     return NextResponse.json({ error: "재검사 집계를 읽지 못했습니다" }, { status: 500 });

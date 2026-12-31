@@ -6,7 +6,7 @@
 --     셀러별로 나누지 않는다(분모가 작아 개인이 드러날 수 있음).
 --  ★ 보안: RLS 켜고 정책 없음, 익명·로그인 역할 권한 회수. 대시보드 서버만 관리자 키로 읽고 쓴다.
 --  실행: 대시보드 DB 의 Supabase > SQL Editor 에 전체를 붙여넣고 실행. 여러 번 실행해도 안전하다.
---  쓰는 쪽: POST /api/raw-ingest {source:'bl-retest-cohort', rows:[…]} (x-ppmi-key). 한 요청 = 표 전체. 매일 보낸다(며칠 안 오면 상태 화면이 수집 중단으로 띄운다).
+--  쓰는 쪽: POST /api/raw-ingest {source:'bl-retest-cohort', rows:[…]} (x-ppmi-key). 한 요청 = 표 전체. 매일 또는 매주 보낸다(8일 넘게 안 오면 상태 화면이 수집 중단으로 띄운다).
 --  읽는 쪽: GET /api/bl-retest (src/lib/bl-retest-server.ts). 가장 늦은 computed_at 줄만 읽는다.
 -- ============================================================
 create table if not exists bl_retest_cohort (
