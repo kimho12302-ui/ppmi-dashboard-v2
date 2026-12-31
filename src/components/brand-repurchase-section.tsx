@@ -14,9 +14,9 @@ import {
   type BrandRepurchaseResponse, type RepurchaseBrand, type RepurchaseCell, type RepurchaseChannel, type RepurchaseHeadline,
 } from "@/lib/brand-repurchase";
 
-const TEXT: Record<RepurchaseBrand, { word: string; first: string; rule: string }> = {
-  saip: { word: "재구매", first: "첫 주문", rule: "사입 상품이면 다른 제품을 사도 재구매로 셉니다. 샘플은 뺍니다." },
-  ironpet: { word: "재검사", first: "첫 검사", rule: "검사 키트만 셉니다. 주문이 적어 한두 명에 비율이 크게 바뀌니 「실제 범위」를 함께 봅니다." },
+const TEXT: Record<RepurchaseBrand, { word: string; first: string; again: string; rule: string }> = {
+  saip: { word: "재구매", first: "첫 주문", again: "다시 산", rule: "사입 상품이면 다른 제품을 사도 재구매로 셉니다. 샘플은 뺍니다." },
+  ironpet: { word: "재검사", first: "첫 검사", again: "다시 검사한", rule: "검사 키트만 셉니다. 주문이 적어 한두 명에 비율이 크게 바뀌니 「실제 범위」를 함께 봅니다." },
 };
 const CHANNELS: readonly { key: RepurchaseChannel; label: string }[] = [
   { key: "all", label: "전체" }, { key: "smartstore", label: "스마트스토어" }, { key: "cafe24", label: "자사몰" },
@@ -36,7 +36,7 @@ function Cell({ cell }: { cell: RepurchaseCell }) {
   return (
     <td className="py-2 pr-2 sm:pr-4 text-right num whitespace-nowrap">
       {cell.repeat} / {cell.eligible}
-      <span className="block text-xs text-muted-foreground">{cell.small ? "표본 적음" : pct(cell.rate)}</span>
+      <span className="block text-xs text-muted-foreground">{cell.small ? "표본 적음" : pct(cell.rate)}{cell.state === "gap" && <span className="block">일부 기록 빠짐</span>}</span>
     </td>
   );
 }
@@ -73,7 +73,7 @@ export function BrandRepurchaseSection({ brand }: { brand: RepurchaseBrand }) {
             </p>
             <Card><CardContent className="p-4">
               <div className="flex items-center justify-between flex-wrap gap-2 mb-3">
-                <h3 className="font-semibold text-sm">{text.first} 월별 {text.word} <span className="text-xs text-muted-foreground font-normal">다시 산 고객 / 관찰이 끝난 고객</span></h3>
+                <h3 className="font-semibold text-sm">{text.first} 월별 {text.word} <span className="text-xs text-muted-foreground font-normal">{text.again} 고객 / 관찰이 끝난 고객</span></h3>
                 {tabs.length > 1 && <ToggleButtons options={tabs} value={channel} onChange={setChannel} />}
               </div>
               <div className="overflow-x-auto">
@@ -97,7 +97,7 @@ export function BrandRepurchaseSection({ brand }: { brand: RepurchaseBrand }) {
                 </table>
               </div>
               <FinePrint id={`brand-repurchase-rule-${brand}`} className="mt-3" summary="수령인 번호가 같은 주문을 한 고객으로 봅니다">
-                {text.rule} 스마트스토어와 자사몰 주문만 셉니다. 쿠팡은 구매자를 알 수 없습니다. 번호가 없거나 안심번호인 주문은 뺍니다. 스마트스토어의 취소 주문은 가려낼 수 없어 섞여 있습니다. 판매 기록이 빠진 기간이 있어, 첫 주문부터 정한 날까지 기록이 이어진 고객만 분모에 넣습니다. 빠진 기간에 처음 산 고객은 그 뒤 주문이 「첫 주문」으로 보일 수 있습니다. 「실제 범위」는 고객 수가 적어 실제 비율이 있을 수 있는 폭(95%)입니다.
+                {text.rule} 스마트스토어와 자사몰 주문만 셉니다. 쿠팡은 구매자를 알 수 없습니다. 번호가 없거나 안심번호인 주문은 뺍니다. 스마트스토어의 취소 주문은 가려낼 수 없어 섞여 있습니다. 판매 기록이 빠진 기간이 있어, {text.first} 뒤 {spec.main}일째까지 기록이 이어진 고객만 분모에 넣습니다. 빠진 기간에 처음 산 고객은 그 뒤 주문이 「첫 주문」으로 보일 수 있습니다. 「실제 범위」는 고객 수가 적어 실제 비율이 있을 수 있는 폭(95%)입니다.
               </FinePrint>
             </CardContent></Card>
           </>
