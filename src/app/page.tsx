@@ -95,7 +95,8 @@ function OverviewInner() {
   const { data: targetsData } = useFetch<any>("/api/targets");
   // 이번 달 월말 예상 한 줄. 인사이트 「목표 대비 페이싱」과 같은 응답·같은 식이다(2026-12-31)
   const { data: pacing } = useFetch<MonthEndPacing>(pacingUrl(brand || "all"));
-  const monthEnd = pacing ? monthEndLine(pacing, formatCurrency) : null;
+  // 브랜드를 바꾼 직후에는 직전 브랜드의 응답이 남아 있다. 지금 고른 브랜드의 것만 쓴다
+  const monthEnd = pacing && pacing.brand === (brand || "all") ? monthEndLine(pacing, formatCurrency) : null;
   const { data: eventsData } = useFetch<{ events: { id: number; date: string; title: string; color: string }[] }>(
     `/api/events?from=${from}&to=${to}${brand && brand !== "all" ? `&brand=${brand}` : ""}`
   );

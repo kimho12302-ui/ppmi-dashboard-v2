@@ -14,6 +14,9 @@ export function projectMonthEnd({ daysInMonth, paceStatus, dailyAvg }: Projectio
 }
 
 export interface MonthEndPacing {
+  brand: string;
+  /** 판매가 이만큼 들어와야 월말을 말한다 */
+  minJudgeDays: number;
   month: string;
   daysInMonth: number;
   salesDays: number;
@@ -27,6 +30,8 @@ export interface MonthEndPacing {
 /** Overview 매출 카드 아래 한 줄. 말할 것이 없으면 null (초반, 판매 없음, 그 달 판매가 다 들어옴) */
 export function monthEndLine(p: MonthEndPacing, fmt: (v: number) => string): string | null {
   if (p.salesDaysRemaining <= 0) return null;
+  // paceStatus 의 "early" 는 매출 목표가 있을 때만 붙는다. 목표 없는 달·브랜드도 막으려고 판매 일수를 직접 본다
+  if (p.salesDays < p.minJudgeDays) return null;
   const v = projectMonthEnd({ daysInMonth: p.daysInMonth, paceStatus: p.paceStatus, dailyAvg: p.remaining.dailyAvgRevenue });
   if (v === null) return null;
   const goal = p.target.revenue > 0 ? ` (목표의 ${Math.round((v / p.target.revenue) * 100)}%)` : "";
