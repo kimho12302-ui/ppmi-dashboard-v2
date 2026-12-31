@@ -8,6 +8,7 @@ import { useFetch, useFilterParams } from "@/hooks/use-dashboard-data";
 import { AD_CHANNEL_COLORS, BRAND_LABELS } from "@/lib/types";
 import { useMargin } from "@/hooks/use-margin";
 import { LEGACY_PROFIT_LABEL, MARGIN_ITEMS, marginNotes, type MarginSum } from "@/lib/margin";
+import { MarginCloseCard } from "@/components/margin-close-card";
 import { useConfig } from "@/hooks/use-config";
 import { formatCurrency, formatNumber, formatPercent, cn } from "@/lib/utils";
 import { kstDate } from "@/lib/date";
@@ -415,6 +416,11 @@ function SummaryView({ year, brandFilter }: { year: number; brandFilter: string 
           </FinePrint>
         </CardContent>
       </Card>
+
+      {margin.state === "ready" && (
+        <MarginCloseCard year={year} brand={brandFilter}
+          endedMonths={(margin.data?.months ?? []).filter((m) => m.sum.profit !== null && m.month < kstDate().slice(0, 7)).map((m) => m.month)} />
+      )}
 
       {/* 이익률·ROAS: 단위가 달라 이중축이던 것을 단일축 미니 그래프 두 칸으로(2026-11-04) */}
       <div data-tour="monthly-chart-rate" className="grid grid-cols-1 sm:grid-cols-2 gap-4">
